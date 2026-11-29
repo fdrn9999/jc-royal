@@ -1,6 +1,6 @@
 import { expect, type Browser, type Page } from '@playwright/test';
 import { checkOrCall, signUp, sitWith, test, widerThanDevice } from './helpers';
-import { fold, openRoom, scene, shove, truth, watchShowdown } from './showdown-helpers';
+import { DRAWN, drawn, fold, openRoom, reached, RESULT, scene, shove, truth, watchShowdown } from './showdown-helpers';
 
 /**
  * The table's in-game UX, played for real by two members (A on a desktop or a phone, B on a desktop): a quick reaction
@@ -278,8 +278,8 @@ export async function bustScenario(browser: Browser, mobile: boolean) {
     expect(ms).toBeLessThanOrEqual(12_500);
     // The scene played whole, the loser in it to the end.
     const w = await scene(p);
-    expect(w.phases).toEqual(expect.arrayContaining(['title', 'reveal', 'settlement']));
-    const paid = w.snaps.find((s) => s.phase === 'settlement')!;
+    expect(drawn(w.phases.filter((x): x is string => !!x))).toEqual(DRAWN);
+    const paid = w.snaps.filter((s) => RESULT.includes(s.phase)).pop()!;
     expect(paid.seats[String(loserSeat)]).toMatchObject({ sd: 'in' });
   }
   test.info().annotations.push({ type: 'held', description: `bust seat kept after the banner: A ${held[0]} ms, B ${held[1]} ms` });
@@ -342,7 +342,7 @@ export async function paceScenario(browser: Browser, mobile: boolean) {
   await expect(a.page.getByTestId('winner-banner')).toBeVisible();
   await a.page.screenshot({ path: test.info().outputPath(`ux-${tag}-skipped.png`) });
   // B was not skipped: its scene went on to the pot's payment.
-  await expect.poll(async () => (await scene(b.page)).phases.slice(before)).toEqual(expect.arrayContaining(['settlement']));
+  await expect.poll(async () => reached((await scene(b.page)).phases.slice(before), 'settlement')).toBe(true);
   // The next hand: A acts in it as ever (a skipped scene costs no turn).
   const hands = ta.settled.length;
   await expect(async () => {
@@ -366,7 +366,8 @@ export async function paceScenario(browser: Browser, mobile: boolean) {
   const theirsBefore = (await scene(b.page)).phases.length;
   await toShowdown(3);
   await expect(a.page.getByTestId('winner-banner')).toBeVisible({ timeout: 3_000 });
-  await expect.poll(async () => (await scene(b.page)).phases.slice(theirsBefore)).toEqual(expect.arrayContaining(['title', 'settlement']));
+  await expect.poll(async () => reached((await scene(b.page)).phases.slice(theirsBefore), 'settlement')).toBe(true);
+  expect((await scene(b.page)).phases.slice(theirsBefore)).toContain('title');
   expect((await scene(a.page)).phases.slice(mineBefore).filter(Boolean)).toEqual([]);
   await expect(a.page.getByTestId('showdown-skip')).toHaveCount(0);
 }
