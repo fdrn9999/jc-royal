@@ -84,6 +84,13 @@ export function watchShowdown() {
   }).observe(document, { subtree: true, childList: true, attributes: true, attributeFilter: ['data-showdown'] });
 }
 
+/**
+ * How to wait for the scene's title: looked for in the page at each frame. The title is up for 0.57 s, and
+ * `waitForSelector` asks from outside every 0.5 s and a round trip, so the title can pass between two asks.
+ */
+export const TITLE_WAIT = { timeout: 200_000, polling: 'raf' } as const;
+export const titleUp = (p: Page) => p.waitForFunction(() => !!document.querySelector('[data-showdown="title"]'), null, TITLE_WAIT);
+
 export const scene = (p: Page) => p.evaluate(() => (window as unknown as { __sd: Watched }).__sd);
 
 /** The scenes the page has finished (each ends with the attribute gone). */

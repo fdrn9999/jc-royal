@@ -1,6 +1,6 @@
 import { expect } from '@playwright/test';
 import { checkOrCall, signUp, sitWith, standUp, test } from './helpers';
-import { DRAWN, drawn, expectLit, expectRestored, expectScene, fold, openRoom, phasesOf, scene, scenesDone, shootPhases, shove, sitRebuy, truth, watchShowdown } from './showdown-helpers';
+import { DRAWN, drawn, expectLit, expectRestored, expectScene, fold, openRoom, phasesOf, scene, scenesDone, shootPhases, shove, sitRebuy, titleUp, truth, watchShowdown } from './showdown-helpers';
 
 /**
  * The showdown's scene in a real browser, against what the room sent each page: it plays for the server's showdown
@@ -75,7 +75,7 @@ test('쇼다운 연출: 폴드 승리에는 없고, 쇼다운에서 한 번(회�
   // the next showdown (not replayed for a hand found settled), the other player sees it once as before.
   await c.page.emulateMedia({ reducedMotion: 'reduce' });
   await c.page.reload();
-  const reloaded = b.page.waitForSelector('[data-showdown="title"]', { timeout: 200_000 }).then(() => b.page.reload());
+  const reloaded = titleUp(b.page).then(() => b.page.reload());
   const next = () => ta.settled.find((h) => h.showdown && h.id !== hand.id);
   await expect(async () => {
     if (!next()) (await checkOrCall(a.page)) || (await checkOrCall(b.page));
