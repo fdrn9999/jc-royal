@@ -84,6 +84,13 @@ export function watchShowdown() {
   }).observe(document, { subtree: true, childList: true, attributes: true, attributeFilter: ['data-showdown'] });
 }
 
+/**
+ * How to wait for the scene's title: looked for in the page at each frame. The title is up for 0.57 s, and
+ * `waitForSelector` asks from outside every 0.5 s and a round trip, so the title can pass between two asks.
+ */
+export const TITLE_WAIT = { timeout: 200_000, polling: 'raf' } as const;
+export const titleUp = (p: Page) => p.waitForFunction(() => !!document.querySelector('[data-showdown="title"]'), null, TITLE_WAIT);
+
 export const scene = (p: Page) => p.evaluate(() => (window as unknown as { __sd: Watched }).__sd);
 
 /** The scenes the page has finished (each ends with the attribute gone). */
@@ -173,13 +180,31 @@ export const SEEN = ['title', 'reveal', 'highlight', 'settlement'];
 /** The scene's phases that last (SEEN), in the order they came. */
 export const lasting = (ph: string[]) => ph.filter((p) => SEEN.includes(p));
 
+/** The result on the table: standing before the chips move (`highlight`, 0.25 s) and while they are paid (`settlement`, 0.4 s). */
+export const RESULT = ['highlight', 'settlement'];
+
 /**
- * The phases every page draws, in order: SEEN but the quarter second the result stands before the chips move
- * (`highlight`). The scene is drawn where its clock stands (CueLayer), so a page held up that long (a loaded runner)
- * goes from the hands to the chips paid; the result it shows then is checked all the same (expectScene, expectLit).
+ * What every page draws, in order: the title, the hands, the result. The scene is drawn where its clock stands
+ * (CueLayer), so a page held up for a quarter second or more (a loaded runner) can pass by one half of the result,
+ * `highlight` or `settlement`; either is the result, and what it shows is checked all the same (expectScene, expectLit).
  */
-export const DRAWN = SEEN.filter((p) => p !== 'highlight');
-export const drawn = (ph: string[]) => ph.filter((p) => DRAWN.includes(p));
+export const DRAWN = ['title', 'reveal', 'result'];
+export const drawn = (ph: string[]) =>
+  ph.map((p) => (RESULT.includes(p) ? 'result' : p)).filter((p, i, all) => DRAWN.includes(p) && p !== all[i - 1]);
+
+/** The scene begun in `ph` has come to `phase` or gone past it (or ended), whether or not the page drew `phase` itself. */
+export const reached = (ph: (string | null)[], phase: string) => {
+  let begun = false;
+  for (const p of ph) {
+    if (p === null) {
+      if (begun) return true;
+    } else {
+      begun = true;
+      if (ORDER.indexOf(p) >= ORDER.indexOf(phase)) return true;
+    }
+  }
+  return false;
+};
 
 export function phasesOf(w: Watched, n: number): string[] {
   const out: string[][] = [[]];
@@ -330,14 +355,39 @@ export async function shove(page: Page): Promise<boolean> {
   return false;
 }
 
-/** Takes a picture of the page at each phase of its next scene (each as soon as the page has entered it). */
+/**
+ * Takes a picture of the page at each phase of its next scene (each as soon as the page has entered it). A phase the
+ * page passed by (held up for longer than the phase) is not waited for: the wait would keep the test from the table
+ * until the seats' clocks had run out.
+ */
 export async function shootPhases(page: Page, prefix: string, from: number) {
   const seen: string[] = [];
   for (const ph of ['dimming', 'title', 'reveal', 'highlight', 'settlement', 'restore']) {
-    const ok = await page
-      .waitForFunction(([n, p]) => (window as unknown as { __sd: { phases: (string | null)[] } }).__sd.phases.slice(n as number).includes(p as string), [from, ph] as const, { timeout: 150_000, polling: 'raf' })
-      .then(() => true, () => false);
-    if (!ok) break;
+    const at = await page
+      .waitForFunction(
+        ([n, p, order]) => {
+          const s = (window as unknown as { __sd: { phases: (string | null)[] } }).__sd.phases.slice(n as number);
+          if (s.includes(p as string)) return 'in';
+          let begun = false;
+          for (const x of s) {
+            if (x === null) {
+              if (begun) return 'past';
+            } else {
+              begun = true;
+              if ((order as string[]).indexOf(x) > (order as string[]).indexOf(p as string)) return 'past';
+            }
+          }
+          return false;
+        },
+        [from, ph, ORDER] as const,
+        { timeout: 150_000, polling: 'raf' },
+      )
+      .then((h) => h.jsonValue() as Promise<string>, () => null);
+    if (!at) break;
+    if (at === 'past') {
+      seen.push(`${ph}:passed`);
+      continue;
+    }
     const now = await page.getByTestId('table').getAttribute('data-showdown').catch(() => null);
     await page.screenshot({ path: `test-results/${prefix}-${ph}.png` }).catch(() => {});
     seen.push(`${ph}:${now ?? 'over'}`);

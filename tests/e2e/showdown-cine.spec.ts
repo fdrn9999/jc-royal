@@ -1,6 +1,6 @@
 import { expect } from '@playwright/test';
 import { checkOrCall, signUp, sitWith, standUp, test } from './helpers';
-import { DRAWN, drawn, expectLit, expectRestored, expectScene, fold, openRoom, phasesOf, scene, scenesDone, shootPhases, shove, sitRebuy, truth, watchShowdown } from './showdown-helpers';
+import { DRAWN, drawn, expectLit, expectRestored, expectScene, fold, openRoom, phasesOf, RESULT, scene, scenesDone, shootPhases, shove, sitRebuy, titleUp, truth, watchShowdown } from './showdown-helpers';
 
 /**
  * The showdown's scene in a real browser, against what the room sent each page: it plays for the server's showdown
@@ -75,7 +75,7 @@ test('쇼다운 연출: 폴드 승리에는 없고, 쇼다운에서 한 번(회�
   // the next showdown (not replayed for a hand found settled), the other player sees it once as before.
   await c.page.emulateMedia({ reducedMotion: 'reduce' });
   await c.page.reload();
-  const reloaded = b.page.waitForSelector('[data-showdown="title"]', { timeout: 200_000 }).then(() => b.page.reload());
+  const reloaded = titleUp(b.page).then(() => b.page.reload());
   const next = () => ta.settled.find((h) => h.showdown && h.id !== hand.id);
   await expect(async () => {
     if (!next()) (await checkOrCall(a.page)) || (await checkOrCall(b.page));
@@ -170,8 +170,8 @@ test('쇼다운 연출: 칩을 모두 잃은 플레이어가 자리에서 일어
     const w = await scene(p);
     // The whole scene, the loser's seat in it to the end (their hand was turned over: all in).
     expectScene(w, 0, t.settled.find((h) => h.id === hand!.id)!, t.mySeat === loser ? null : t.mySeat);
-    expect(phasesOf(w, 0)).toEqual(expect.arrayContaining(['title', 'reveal', 'settlement']));
-    const paid = w.snaps.find((s) => s.phase === 'settlement')!;
+    expect(drawn(phasesOf(w, 0))).toEqual(DRAWN);
+    const paid = w.snaps.filter((s) => RESULT.includes(s.phase)).pop()!;
     expect(paid.seats[String(loser)], 'the loser is still drawn while the pot is paid').toMatchObject({ sd: 'in' });
     expect(paid.seats[String(loser)]!.cards).toHaveLength(2);
     // Once it is over the seat is free, as the room said.
