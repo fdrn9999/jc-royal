@@ -5,7 +5,7 @@
  * room can safely retry after a crash or an eviction between the D1 write and
  * its own storage write.
  */
-import { achievementsForHand, applyLedger, botStatsIncrement, challengeStatements, HAND_STATS_SQL, handStatsIncrements, LEDGER_GUARD, opsUpserts, SOCIAL_POLICY_JSON, statsDay, type LedgerOp, type OpsCount, type TimeBankMetric } from '@jc/db';
+import { achievementsForHand, applyLedger, botStatsIncrement, challengeStatements, HAND_STATS_SQL, handStatsIncrements, LEDGER_GUARD, opsUpserts, settleLedger, SOCIAL_POLICY_JSON, statsDay, type LedgerOp, type OpsCount, type TimeBankMetric } from '@jc/db';
 import type { HandRecord } from '@jc/poker-engine';
 import { BOT_LEVELS, BOT_TABLE_STYLES, CHALLENGE_ACHIEVEMENT_AT, CHALLENGES, toSocialPolicy, bgmOf, type BgmId, type BotLevel, type BotTableStyle, type SocialPolicy, type TimeBankPolicy } from '@jc/types';
 import { DETAIL_STATS_SQL, detailStatsBinds } from './detail-stats';
@@ -160,9 +160,53 @@ async function accountActive(d1: D1Database, userId: string): Promise<boolean> {
   return r?.status === 'active';
 }
 
+/** A member's sign-in, as SQL over its id in `at`. */
+const SIGN_IN = (at: string) => `SELECT 1 FROM sessions WHERE id = ${at} AND kind = 'user'`;
+
+/** Whether the sign-in a connection was opened with is still there (a suspended account is the ledger's to refuse). */
+export async function signInExists(d1: D1Database, sessionId: string): Promise<boolean> {
+  return (await d1.prepare(SIGN_IN('?1')).bind(sessionId).first()) !== null;
+}
+
+/** A cookie's value as the api's parser (Hono's) reads it: the first well-formed one, without quotes, decoded. */
+function cookieOf(header: string, name: string): string | null {
+  for (const pair of header.split(';')) {
+    const at = pair.indexOf('=');
+    if (at === -1 || pair.slice(0, at).trim() !== name) continue;
+    const value = pair.slice(at + 1).trim().replace(/^"(.*)"$/, '$1');
+    if (!/^[ !#-:<-[\]-~]*$/.test(value)) continue;
+    try {
+      return decodeURIComponent(value);
+    } catch {
+      return null;
+    }
+  }
+  return null;
+}
+
+/**
+ * The sign-in of a handshake whose api did not name it (one a deploy has yet to replace): read from the session cookie
+ * the browser sent, which every api passes along, as resolveSession does. Null when it is none of this member's.
+ */
+export async function signInOf(d1: D1Database, userId: string, cookies: string | null): Promise<string | null> {
+  const token = cookieOf(cookies ?? '', 'jc_sid');
+  if (!token || token.length > 100) return null;
+  const hash = new Uint8Array(await crypto.subtle.digest('SHA-256', new TextEncoder().encode(token)));
+  const tokenHash = btoa(String.fromCharCode(...hash)).replace(/\+/g, '-').replace(/\//g, '_').replace(/=+$/, '');
+  const row = await d1
+    .prepare(`SELECT id FROM sessions WHERE token_hash = ?1 AND user_id = ?2 AND kind = 'user' AND expires_at > ?3`)
+    .bind(tokenHash, userId, Date.now())
+    .first<{ id: string }>();
+  return row?.id ?? null;
+}
+
+/** For `buyIn`: in the statement that takes the chips, the sign-in they are taken on is still there. */
+export const signInGuard = (sessionId: string): LedgerOp['guard'] => ({ sql: `EXISTS (${SIGN_IN('?10')})`, params: [sessionId] });
+
 /**
  * Debits the wallet and opens a table session atomically. `guard` adds conditions to the ledger statement (see
- * LedgerOp.guard): a table bot's buy-in uses it (bots.ts), and its refusal reads as 'insufficient_balance'.
+ * LedgerOp.guard): the member's sign-in, and for a table bot's buy-in its policy (bots.ts). Its refusal reads as
+ * 'insufficient_balance'.
  */
 export async function buyIn(
   d1: D1Database,
@@ -192,6 +236,7 @@ export async function buyIn(
       ],
     );
     if (r.status === 'insufficient') return { ok: false, code: (await accountActive(d1, p.userId)) ? 'insufficient_balance' : 'suspended' };
+    if (r.status === 'duplicate' && r.amount === 0) throw new Error('the buy-in was given up on');
     return { ok: true, balanceAfter: r.balanceAfter };
   } catch (e) {
     // Unique (table_id, user_id) WHERE status='seated' — the batch rolled back entirely.
@@ -200,10 +245,12 @@ export async function buyIn(
   }
 }
 
-/** Was this buy-in committed? Used to reconcile seats reserved before a crash. */
-export async function buyInCommitted(d1: D1Database, tableSessionId: string): Promise<boolean> {
-  const r = await d1.prepare(`SELECT 1 AS ok FROM chip_ledger WHERE idempotency_key = ?1`).bind(`buyin:${tableSessionId}`).first();
-  return !!r;
+/**
+ * Whether a buy-in whose outcome is unknown (a seat reserved before a crash or a failed call) took the chips. One that
+ * did not is given up on for good (settleLedger): the caller frees the seat.
+ */
+export async function settleBuyIn(d1: D1Database, p: { userId: string; tableId: string; tableSessionId: string }): Promise<boolean> {
+  return (await settleLedger(d1, { userId: p.userId, type: 'buy_in', idempotencyKey: `buyin:${p.tableSessionId}`, tableId: p.tableId, refId: p.tableSessionId })) !== null;
 }
 
 /**
@@ -220,12 +267,22 @@ export async function topUp(
     (ledgerId) => [d1.prepare(`UPDATE table_sessions SET buy_in = buy_in + ?1 WHERE id = ?2 AND ${LEDGER_GUARD}`).bind(p.amount, p.tableSessionId, ledgerId)],
   );
   if (r.status === 'insufficient' && !(await accountActive(d1, p.userId))) return 'suspended';
+  if (r.status === 'duplicate' && r.amount === 0) throw new Error('the top-up was given up on');
   return r.status;
 }
 
 /**
- * The chips a committed top-up took from the wallet, or null if this key was never committed. Used to settle one whose
- * outcome is unknown after a crash or a failed call, and to recognise a request that was already counted.
+ * The chips a top-up whose outcome is unknown (after a crash or a failed call) took from the wallet, or null for none:
+ * one that took nothing is given up on for good (settleLedger).
+ */
+export async function settleTopUp(d1: D1Database, p: { userId: string; tableId: string; tableSessionId: string; key: string }): Promise<number | null> {
+  const moved = await settleLedger(d1, { userId: p.userId, type: 'top_up', idempotencyKey: p.key, tableId: p.tableId, refId: p.tableSessionId });
+  return moved === null ? null : -moved;
+}
+
+/**
+ * The chips a committed top-up took from the wallet, to recognise a request that was already counted: 0 for an attempt
+ * given up on, null for a key the ledger has not seen.
  */
 export async function committedTopUp(d1: D1Database, key: string): Promise<number | null> {
   const r = await d1.prepare(`SELECT -amount AS amount FROM chip_ledger WHERE idempotency_key = ?1`).bind(key).first<{ amount: number }>();

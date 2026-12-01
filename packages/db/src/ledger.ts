@@ -42,7 +42,8 @@ export interface LedgerOp {
 
 export type LedgerResult =
   | { status: 'applied'; ledgerId: string; balanceAfter: number }
-  | { status: 'duplicate'; ledgerId: string; balanceAfter: number }
+  /** `amount`: what the original row moved; 0 for an operation that was given up on (see settleLedger). */
+  | { status: 'duplicate'; ledgerId: string; amount: number; balanceAfter: number }
   | { status: 'insufficient' };
 
 /** Statement factory for extra writes that must commit atomically with the ledger row. */
@@ -65,13 +66,40 @@ export async function applyLedger(d1: D1Database, op: LedgerOp, extra?: GuardedS
        WHERE id = ?2 AND EXISTS (SELECT 1 FROM chip_ledger WHERE id = ?3)`,
     )
     .bind(op.amount, op.userId, ledgerId);
-  const read = d1.prepare(`SELECT id, balance_after FROM chip_ledger WHERE idempotency_key = ?1`).bind(op.idempotencyKey);
+  const read = d1.prepare(`SELECT id, amount, balance_after FROM chip_ledger WHERE idempotency_key = ?1`).bind(op.idempotencyKey);
 
   const results = await d1.batch([insert, update, ...(extra ? extra(ledgerId) : []), read]);
-  const row = (results[results.length - 1]!.results as { id: string; balance_after: number }[])[0];
+  const row = (results[results.length - 1]!.results as { id: string; amount: number; balance_after: number }[])[0];
   if (!row) return { status: 'insufficient' };
   if (row.id === ledgerId) return { status: 'applied', ledgerId, balanceAfter: row.balance_after };
-  return { status: 'duplicate', ledgerId: row.id, balanceAfter: row.balance_after };
+  return { status: 'duplicate', ledgerId: row.id, amount: row.amount, balanceAfter: row.balance_after };
+}
+
+/** The memo of a row that only takes the key of an operation given up on (its amount is 0). */
+export const LEDGER_VOID_MEMO = 'not taken';
+
+/**
+ * What an operation whose outcome is unknown moved (its D1 call failed, or the caller died waiting for it), or null for
+ * nothing. An operation the ledger does not have is given up on in the same statement: a row of 0 chips takes its key, so
+ * a write of it still on its way to D1 finds the key taken and changes nothing (its other statements hang on its own
+ * row). Asking without taking the key would leave that write free to land after the caller had acted on "nothing".
+ */
+export async function settleLedger(
+  d1: D1Database,
+  op: Pick<LedgerOp, 'userId' | 'type' | 'idempotencyKey' | 'tableId' | 'refId'>,
+): Promise<number | null> {
+  const [, read] = await d1.batch([
+    d1
+      .prepare(
+        `INSERT INTO chip_ledger (id, user_id, type, amount, balance_after, table_id, ref_id, idempotency_key, memo)
+         SELECT ?1, id, ?2, 0, balance, ?3, ?4, ?5, ?6 FROM users WHERE id = ?7
+         ON CONFLICT(idempotency_key) DO NOTHING`,
+      )
+      .bind(crypto.randomUUID(), op.type, op.tableId ?? null, op.refId ?? null, op.idempotencyKey, LEDGER_VOID_MEMO, op.userId),
+    d1.prepare(`SELECT amount FROM chip_ledger WHERE idempotency_key = ?1`).bind(op.idempotencyKey),
+  ]);
+  // (No row at all: the account is gone, and the ledger refuses an operation without one.)
+  return (read!.results as { amount: number }[])[0]?.amount || null;
 }
 
 /** SQL guard to append to extra statements: only write if the ledger row exists. */

@@ -22,9 +22,6 @@ import {
   blindsAt,
   botBuyInOf,
   botPlayOf,
-  type BotLevel,
-  type BotProfile,
-  type BotStyle,
   ClientMessageSchema,
   isVipColor,
   MEMBER_IDLE_CLOSE_MS,
@@ -35,33 +32,22 @@ import {
   reactionWait,
   shownRole,
   TIME_BANK_MIN_USE_MS,
-  timeBankRulesFor,
   TOURNAMENT_FINISH_LINGER_MS,
-  tournamentTimeBankRules,
   type ChatMessage,
   type ClientMessage,
   type ErrorCode,
-  type HandStage,
   type LegalOption,
-  bgmOf,
   type MaxSeats,
   type MonitorRoom,
-  type MonitorSeat,
   type NoticeCode,
   type PreActionKind,
-  type PublicRole,
-  type SeatView,
   type ServerMessage,
   type SocialPolicy,
   type TableCue,
   type TableView,
-  type TimeBankRules,
-  type TournamentTableView,
-  type VipColor,
 } from '@jc/types';
 import {
   buyIn,
-  buyInCommitted,
   cashOut,
   committedTopUp,
   loadMaintenance,
@@ -70,6 +56,11 @@ import {
   oneAtATime,
   publishLiveStats,
   recordHand,
+  settleBuyIn,
+  settleTopUp,
+  signInExists,
+  signInGuard,
+  signInOf,
   topUp,
   walletBalance,
   type LiveStats,
@@ -80,15 +71,42 @@ import {
 import { botBuyIn, botEvent, pickBot, readBotProfiles, within, type BotEventKind } from './bots';
 import { botManners, emptyManners } from './bot-manners';
 import { addShown, afterHandMs } from './muck';
-import { keptRabbitFor, keepRabbit, type KeptRabbit } from './rabbit';
+import { keptRabbitFor, keepRabbit } from './rabbit';
 import { addHand, OPP_STATS_KEY, readOppStats, statsBySeat, type OppStats } from './opp-stats';
-import { countHand, countMove, type BotStatsAcc, type BotStatsFlush } from './bot-stats';
+import { countHand, countMove } from './bot-stats';
 import { LobbyFeed, placesMoved, placesOf } from './lobby-feed';
 import { tellFriendsSat } from './friend-table';
 import { publishToAll, publishToUsers } from './realtime-publish';
+import { liveSessionsSql, REVOKE_WINDOW_MS, revokes, SWEEP_CHUNK, SWEEP_MS, SWEEP_RETRY_MS, sweepMsOf, type Revoke } from './realtime-rules';
 import { publishToAdmins } from './admin-monitor-publish';
-import { bustOut, markAborted, playersLeft, runClock, seedTourney, stopClock, syncTournament, tournamentHandMeta, type TournamentHandMeta, type TournamentRow, type TourneyState } from './tournament';
-import type { MttAnswer, MttReport, MttSeat } from './mtt';
+import { bustOut, markAborted, runClock, seedTourney, stopClock, syncTournament, tournamentHandMeta, type TournamentRow, type TourneyState } from './tournament';
+import type { MttAnswer, MttSeat } from './mtt';
+import { adminStatus, monitorSummary, type RoomOps } from './room-admin-view';
+import {
+  botsAllowed,
+  botSeat,
+  dealsNow,
+  dealtInAt,
+  eligibleSeats,
+  foldedOut,
+  handHasPlayer,
+  handHolds,
+  hasAccess,
+  inMaintenance,
+  mayEnter,
+  muckOf,
+  mustRefuse,
+  nextBankRules,
+  openSeats,
+  OVERDUE_MS,
+  revealedSeats,
+  seatIndexOf,
+  spectatorsOf,
+  unfinishedWork,
+  type RoomNow,
+} from './room-facts';
+import { BANK_KEEP_MAX, BANK_KEEP_MS, CommandError, emptyRoom, SignedOut, type Attachment, type Identity, type KeptTable, type Notice, type RoomState, type SeatState, type UnrecordedHand } from './room-state';
+import { shownLine, tableView } from './room-view';
 
 export interface Env {
   DB: D1Database;
@@ -101,190 +119,6 @@ export interface Env {
   /** The table rooms (a tournament's coordinator wakes its tables up) and the coordinators (coordinator.ts). */
   TABLES?: DurableObjectNamespace;
   TOURNAMENTS?: DurableObjectNamespace;
-}
-
-interface Identity {
-  userId: string;
-  nickname: string;
-  avatarUrl: string | null;
-  role: string;
-  /**
-   * The VIP name color the api read from D1 for this connection (shownVip), absent when the member has none. Only a
-   * look: no rule of the table reads it.
-   */
-  vip?: string;
-  /** Join code hash of the ticket this connection brought (verified by the api), or null. */
-  codeHash: string | null;
-  /** When the api verified the session this connection opened with (absent from older api builds). */
-  authAt?: number;
-}
-
-interface Attachment extends Identity {
-  connId: string;
-  connectedAt: number;
-  /** An admin ended this connection: it is closing, and anything it still sends is ignored. */
-  kicked?: boolean;
-}
-
-interface SeatState {
-  userId: string;
-  nickname: string;
-  avatarUrl: string | null;
-  /** Staff only: set at sit, then brought up to date by `refreshRole`. */
-  role?: PublicRole;
-  /** VIP members only: set at sit, then brought up to date at each handshake and by `refreshVip`. Shown, never played on. */
-  vip?: VipColor;
-  stack: number;
-  tableSessionId: string;
-  /** 'pending' while the buy-in is being committed to D1; 'cashing' while cashing out. */
-  phase: 'pending' | 'seated' | 'cashing';
-  buyIn: number;
-  sittingOut: boolean;
-  sitOutSince: number | null;
-  leaveAfterHand: boolean;
-  timeouts: number;
-  joinedAt: number;
-  /**
-   * A top-up in flight. 'queued' waits for the hand the player is in to end (nothing taken yet); 'debiting' is being
-   * written to D1, and after a restart or a failed call the ledger key decides whether the chips arrived. 'debiting'
-   * is only ever set for a key the ledger did not have yet, so a committed key found here has not been counted.
-   * `auto` marks an automatic rebuy or top-up (`autoBuy`).
-   */
-  topUp?: { key: string; amount: number; state: 'queued' | 'debiting'; auto?: boolean } | null;
-  /**
-   * The automatic chip policy the player turned on for this seat only: a rebuy after busting, or a top-up back to a
-   * target after a hand that left the stack below its trigger — never both. It lasts while they keep the seat.
-   */
-  autoBuy?: AutoBuyPolicy | null;
-  /** Rooms before `autoBuy` kept an automatic rebuy here; taken over when the room loads, never written. */
-  autoRebuy?: { amount: number; cap: number; spent: number } | null;
-  /** The last hand after which `autoBuy` took chips at this seat: at most once per hand, whichever policy it has. */
-  autoHand?: string | null;
-  /**
-   * What the player chose for their next turn of this street, with the amount they faced when choosing. `progress`
-   * carries it out when the turn comes, only as a check or a fold the engine still allows.
-   */
-  preAction?: { handId: string; stage: HandStage; kind: PreActionKind; toCall: number } | null;
-  /** Ids of the player's recent pre-action requests: one sent again is answered, not applied again. */
-  preReqs?: string[];
-  /**
-   * A table bot of this level (bots.ts), not a member. It acts on its turn from what its seat sees (`playBotTurn`), never
-   * times out or sits out, and leaves through `leaveAfterHand` like a member — but plays the hand out first.
-   */
-  bot?: BotLevel;
-  /** The style the bot plays the current hand in, fixed with its level at the deal (`startHand`); absent: `styleFor`. */
-  botStyle?: BotStyle;
-  /**
-   * The bot account's own settings (bot_profiles) as D1 last showed them: read when it sits down and by
-   * `syncBotProfiles`, applied over the table's at the next deal. Null: none, it follows the table.
-   */
-  botProfile?: BotProfile | null;
-  /**
-   * The member's time bank at this table: ms left, and hands dealt in since the last refill. Given at their first hand
-   * (`dealTimeBanks`), kept when they leave the seat (`keepBank`). Never on a bot.
-   */
-  bank?: { ms: number; hands: number } | null;
-}
-
-/**
- * A multi-table tournament's table (docs/TOURNAMENT_MTT.md): it plays the seats its coordinator gives it and reports
- * every hand back. The tournament (`RoomState.tourney`) is then the coordinator's, as it last answered.
- */
-interface RoomMtt {
-  /** The roster revision this table last seated (told with every call). */
-  applied: number;
-  /** This table's hands, and the last one's report until the coordinator has taken it. */
-  seq: number;
-  report: MttReport | null;
-  /** A call is owed (a hand to report, a wake-up, a call that failed): `unfinishedWork` retries it. */
-  due: boolean;
-  /** Answered since the last hand: the next deal may go ahead (not while it is the final table waiting for players). */
-  ready: boolean;
-  hold: boolean;
-  /** The final table, its seats drawn. */
-  final: boolean;
-  /** Tables still open. */
-  tables: number;
-  /** Players this table let go, and to which table (each is shown their own: the page follows them there). */
-  movedTo: Record<string, string>;
-}
-
-/** A word for one player about a top-up or rebuy the room carried out on its own. */
-type Notice = { userId: string; code: NoticeCode; amount?: number };
-
-interface RoomState {
-  v: 1;
-  seats: (SeatState | null)[];
-  buttonSeat: number | null;
-  handNumber: number;
-  /** `codeHash`: the join code the player held when joining a private table (absent on entries from older builds). */
-  waitlist: { userId: string; nickname: string; codeHash?: string | null }[];
-  reservation: { userId: string; nickname: string; seatIndex: number; until: number } | null;
-  nextHandAt: number | null;
-  closing: boolean;
-  closed: boolean;
-  /** Recent sit/leave request ids (idempotency for client retries). */
-  recentReqs: string[];
-  /** Last hand whose result was applied to seats and recorded (idempotent finalisation). */
-  settledHandId: string | null;
-  /**
-   * Players of the settled hand whose losing showdown hand stays face down where the rules allow it (HandEngine.handView):
-   * everyone dealt in, since auto-muck always applies (a hand settled before then keeps those who had the old setting
-   * on). Fixed when it settled, with the record, so the result shown and the hand history agree.
-   */
-  muck?: { handId: string; ids: string[] } | null;
-  /**
-   * Cards players chose to show after the settled hand (`show`), by user id and card position. Kept until the next deal
-   * and never part of the hand's record or replay.
-   */
-  shown?: { handId: string; cards: Record<string, number[]> } | null;
-  /**
-   * The rabbit hunt of the hand before the one on the table (rabbit.ts): what its deck held for the rest of its board,
-   * for the players it dealt in, for a short while after the next deal, so a request that the deal overtook is still
-   * answered. Read only, like the hunt itself; gone when the next hand settles.
-   */
-  lastRabbit?: KeptRabbit | null;
-  version: number;
-  /** Member rooms: since when nobody has been seated (the room closes itself after MEMBER_IDLE_CLOSE_MS). */
-  emptySince?: number | null;
-  /** When the room closed; its chat is dropped once players can no longer report from it. */
-  closedAt?: number | null;
-  /** Shorter empty-room timeout for local test runs (never in production). */
-  idleCloseMs?: number;
-  /**
-   * The join code hash (null: public) the waitlist was last checked against. When the table's code or privacy changes,
-   * waitlist entries made with another code are dropped. Undefined until a room first loads under this build.
-   */
-  accessHash?: string | null;
-  /**
-   * Members an admin disconnected here, with when (pruned after KICK_WINDOW_MS). A connection whose session the api
-   * checked before that moment is refused: a handshake already on its way when the admin acted does not get back in.
-   */
-  kicks?: Record<string, number>;
-  /** No bot joins before this (a join failed: the fund or the service's bot count used up, D1 unreachable). */
-  botRetryAt?: number | null;
-  /** Bot joins that failed in a row, for the back-off. */
-  botFails?: number;
-  /** The bots' statistics of the members (`oppStats`) were written here: the table's closing deletes them. */
-  oppStats?: boolean;
-  /**
-   * The time bank rules the current (or last) hand was dealt with; null or absent: none. Fixed at the deal, so a policy
-   * changed during a hand applies from the next one and never moves a deadline already running.
-   */
-  bankRules?: TimeBankRules | null;
-  /** Time banks of members who gave up their seat here, with when (kept BANK_KEEP_MS): sitting down again brings them back. */
-  banks?: Record<string, { ms: number; hands: number; at: number }>;
-  /** The current hand's time bank counters, moved into its record when it settles (statistics only). */
-  tbCount?: { handId: string; n: Partial<Record<TimeBankMetric, number>> } | null;
-  /** The table bots' play since it was last moved into a hand's record (bot-stats.ts; statistics only). */
-  botStats?: BotStatsAcc | null;
-  /**
-   * The Sit & Go this table plays (tournament tables only: tournament.ts, docs/TOURNAMENT.md). Seeded from D1 once; from
-   * then on the room's own state leads, and D1 only brings an operator's pause request and an abort.
-   */
-  tourney?: TourneyState | null;
-  /** A multi-table tournament's table: what its coordinator last answered (`mttSync`). */
-  mtt?: RoomMtt | null;
 }
 
 const FIRST_HAND_DELAY_MS = 2_500;
@@ -305,13 +139,12 @@ const OPS_FLUSH_MS = 10_000;
 const KICK_WINDOW_MS = 60_000;
 /** Clock difference allowed between the api and the room when comparing a handshake's `authAt` with a disconnect. */
 const KICK_SKEW_MS = 2_000;
-/** A turn this far past its deadline, or a next hand this late, means the room's timer did not run. */
-const OVERDUE_MS = 5_000;
+/** The close of a connection whose sign-in is over (endSignedOut). */
+const SIGNED_OUT_CLOSE = 4005;
 /** How long a bot takes over its turn (at most half the turn): long enough to read the table, never the whole clock. */
 const BOT_THINK_MS = { min: 700, max: 2_200 };
 /** Back-off after a failed bot join, doubling with each failure in a row up to the maximum. */
 const BOT_RETRY_MS = { first: 60_000, max: 30 * 60_000 };
-/** A bot sits down with this many big blinds, within the table's buy-in range. */
 /** The seated bots' settings are read again at a deal this long after the last read, should a change not have reached the room. */
 const BOT_SYNC_MS = 5 * 60_000;
 /**
@@ -319,43 +152,20 @@ const BOT_SYNC_MS = 5 * 60_000;
  * the settings the seats have and the next deal reads again.
  */
 const BOT_SYNC_WAIT_MS = 2_000;
-/** A member's time bank is kept this long after they leave their seat (and for at most this many members per room). */
-const BANK_KEEP_MS = 6 * 60 * 60_000;
-const BANK_KEEP_MAX = 100;
+/** How long a room woken in the middle of a hand waits for its table's settings before it goes on with the ones it had. */
+const LOAD_WAIT_MS = 2_000;
+/** Storage key of the table's settings as last read (`keepTable`). */
+const TABLE_KEY = 'table';
 /** While the control center follows a room, its summary goes to the console at most this often (as the lobby's counts). */
 const MONITOR_PUSH_MS = 1_000;
 /** The longest one rooms read follows a room for: the console asks again while the table stays open on screen. */
 const MONITOR_FOLLOW_MAX_MS = 120_000;
 const MONITOR_UNTIL_KEY = 'monitor-until';
 
-/** A finished hand kept in room storage until its D1 record is written. */
-interface UnrecordedHand {
-  handNumber: number;
-  record: HandRecord;
-  log: PersistedHand;
-  /** Table bots dealt in (absent from hands kept by older builds: none). */
-  bots?: number;
-  /** The hand's time bank counters, for the day's statistics (absent: none). */
-  timeBank?: Partial<Record<TimeBankMetric, number>>;
-  /** The bots' play summed up to this hand, per day, for the statistics (absent: none). */
-  botStats?: BotStatsFlush[];
-  /** A tournament's hand: its tournament and what it was dealt under (absent: a cash hand). */
-  tournament?: { id: string; meta: TournamentHandMeta };
-}
-
 /** A chat line's id from its sender and request id: a line sent again is recognised without storing anything more. */
 async function chatLineId(userId: string, reqId: string): Promise<string> {
   const d = new Uint8Array(await crypto.subtle.digest('SHA-256', new TextEncoder().encode(`${userId}:${reqId}`)));
   return Array.from(d.subarray(0, 16), (b) => b.toString(16).padStart(2, '0')).join('');
-}
-
-class CommandError extends Error {
-  constructor(
-    public code: ErrorCode,
-    message: string,
-  ) {
-    super(message);
-  }
 }
 
 export class TableRoom extends DurableObject<Env> {
@@ -365,6 +175,8 @@ export class TableRoom extends DurableObject<Env> {
   private hand: HandEngine | null = null;
   private chat: ChatMessage[] = [];
   private loaded = false;
+  /** Until when a room playing on without D1 (`readTable`) does not ask it again. */
+  private loadRetryAt = 0;
   private queue: Promise<unknown> = Promise.resolve();
   private buckets = new Map<string, { tokens: number; at: number }>();
   /** When each player last sent quick reactions (by player, so a second tab does not double the rate). Memory only. */
@@ -401,6 +213,8 @@ export class TableRoom extends DurableObject<Env> {
   private maintApplied = 0;
   /** Whether the views last sent showed maintenance under way (its start is announced by the alarm). */
   private maintShown = false;
+  /** The turn (hand and its version) a table bot could not move on. */
+  private botStuck: string | null = null;
   /** The bots' statistics of the members (`oppStats`), read from storage the first time a table with bots needs them. */
   private opp: OppStats | null = null;
   private oppRead = false;
@@ -414,6 +228,11 @@ export class TableRoom extends DurableObject<Env> {
   /** The next summary push (at most one a MONITOR_PUSH_MS), and when the last one went. Memory only. */
   private monitorTimer: ReturnType<typeof setTimeout> | null = null;
   private monitorSentAt = 0;
+  /** Sign-outs of the last REVOKE_WINDOW_MS, for handshakes the api checked just before them. Memory only. */
+  private signOuts: Revoke[] = [];
+  /** The read of the connections' sign-ins under way (checkSignIns), and how long not to start another after a failure. */
+  private signInCheck: Promise<void> | null = null;
+  private signInRetryAt = 0;
 
   constructor(ctx: DurableObjectState, env: Env) {
     super(ctx, env);
@@ -460,10 +279,13 @@ export class TableRoom extends DurableObject<Env> {
     if (!this.tableId) throw new CommandError('not_found', 'table not initialised');
     if (!this.loaded || !this.table) {
       const read = ++this.maintReads;
-      const { table: t, maintenance } = await loadTable(this.env.DB, this.tableId);
+      const found = await this.readTable(read);
+      if (!found) return;
+      const { table: t, maintenance } = found;
       if (!t) throw new CommandError('not_found', 'table not found');
       this.table = t;
       this.takeMaint(maintenance, read);
+      await this.keepTable(t, maintenance);
       if (this.room.seats.length !== t.maxSeats) {
         // Room created before config load: size the seat array once.
         const seats: (SeatState | null)[] = Array.from({ length: t.maxSeats }, (_, i) => this.room.seats[i] ?? null);
@@ -491,16 +313,46 @@ export class TableRoom extends DurableObject<Env> {
         this.fault('recovery failed; will retry', e);
       }
       if (this.hand?.isSettled && this.room.settledHandId !== this.hand.handId) await this.settle([]);
-      if (this.unfinishedWork()) {
+      if (unfinishedWork(this.table, this.room, this.hand, this.unrecorded.size)) {
         await this.finishWorkSafely();
         await this.schedule();
-      }
+      } else if (this.room.waitlist.length > 0) await this.schedule();
       // A tournament woken by its first visitor (the api's `reload` did not reach it) deals without waiting for one.
       if (tourneyChanged) {
-        if (!this.dealsNow()) await this.stopTourneyClock();
+        if (!dealsNow(this.state(), Date.now())) await this.stopTourneyClock();
         await this.afterChange();
       }
     }
+  }
+
+  /**
+   * The table as D1 has it, for `ensureLoaded`. A room woken in the middle of a hand does not stop it for a D1 that
+   * fails or does not answer: null then, and the hand goes on with the settings last read (`keepTable`). The room still
+   * counts as not loaded, so D1 is asked again every RETRY_MS, and always before another hand is dealt.
+   */
+  private async readTable(read: number): Promise<Awaited<ReturnType<typeof loadTable>> | null> {
+    const playing = !!this.hand && !this.hand.isSettled;
+    if (playing && this.table && Date.now() < this.loadRetryAt) return null;
+    try {
+      const found = loadTable(this.env.DB, this.tableId!);
+      return await (playing ? within(found, LOAD_WAIT_MS) : found);
+    } catch (e) {
+      const kept = playing ? await this.ctx.storage.get<KeptTable>(TABLE_KEY) : undefined;
+      if (!kept) throw e;
+      this.fault('table load failed; the hand goes on', e);
+      this.loadRetryAt = Date.now() + RETRY_MS;
+      this.table = { ...kept.table, tournament: null };
+      this.takeMaint(kept.maintenance, read);
+      await this.schedule();
+      return null;
+    }
+  }
+
+  /** Notes the table's settings for a wake-up D1 does not answer. (A tournament's state is the room's own by then.) */
+  private async keepTable(t: TableRow, maintenance: Maintenance | null) {
+    const { tournament: _live, ...table } = t;
+    const next: KeptTable = { table, maintenance };
+    if (JSON.stringify(await this.ctx.storage.get<KeptTable>(TABLE_KEY)) !== JSON.stringify(next)) await this.ctx.storage.put(TABLE_KEY, next);
   }
 
   private async save(extra: Record<string, unknown> = {}) {
@@ -547,50 +399,32 @@ export class TableRoom extends DurableObject<Env> {
     return new Set(this.sockets(exclude).map((ws) => this.att(ws).userId));
   }
 
-  /**
-   * Who is watching: members connected here, neither seated nor on the waitlist (counted apart), at a table that shows
-   * its hands to them. At a table without spectators the ones connected are there for a seat, not to watch.
-   */
-  private spectatorsOf(connected: Iterable<string>): number {
-    if (!this.table?.allowSpectators) return 0;
-    const waiting = new Set(this.room.waitlist.map((w) => w.userId));
-    let n = 0;
-    for (const u of new Set(connected)) if (this.seatIndexOf(u) === null && !waiting.has(u)) n++;
-    return n;
+  // What the room shows is made from its state alone (room-view.ts, room-admin-view.ts), and so are the answers its
+  // commands go by (room-facts.ts).
+
+  private state(): RoomNow {
+    return { table: this.table!, room: this.room, hand: this.hand, maint: this.maint };
   }
 
-  private seatIndexOf(userId: string): number | null {
-    const i = this.room.seats.findIndex((s) => s?.userId === userId);
-    return i === -1 ? null : i;
+  private view(a: Attachment, connected: Set<string>): TableView {
+    return tableView(this.state(), a, connected, Date.now());
+  }
+
+  private async roomOps(): Promise<RoomOps> {
+    return { connected: this.connectedUsers(), connections: this.sockets().length, unrecorded: this.unrecorded.size, alarmAt: await this.ctx.storage.getAlarm() };
+  }
+
+  private async adminStatus() {
+    const ops = await this.roomOps();
+    return adminStatus(this.state(), ops, Date.now());
+  }
+
+  private async monitorSummary(): Promise<MonitorRoom> {
+    const ops = await this.roomOps();
+    return monitorSummary(this.state(), ops, Date.now());
   }
 
   // ------------------------------------------------------------------ private tables
-
-  /**
-   * Whether a join code hash lets `userId` in: public table, the member room's own host, or the current code. A private
-   * tournament's table has no code: its players (also those out of it) watch it, nobody else.
-   */
-  private mayEnter(userId: string, codeHash: string | null | undefined): boolean {
-    const t = this.table!;
-    if (!t.isPrivate) return true;
-    if (t.roomType === 'member' && t.createdBy === userId) return true;
-    if (t.roomType === 'tournament') return !!this.room.tourney?.players[userId];
-    return !!codeHash && codeHash === t.joinCodeHash;
-  }
-
-  /**
-   * May this connection sit or join the waitlist? A waitlist place counts as well: it was taken with the code, and a
-   * code change drops places taken with the old one (enforceAccess).
-   */
-  private hasAccess(a: Identity): boolean {
-    return this.mayEnter(a.userId, a.codeHash ?? null) || this.room.waitlist.some((w) => w.userId === a.userId);
-  }
-
-  /** Private tables without spectators (and private tournaments' tables) admit only people with access, besides those already seated. */
-  private mustRefuse(a: Identity): boolean {
-    const t = this.table!;
-    return t.isPrivate && (!t.allowSpectators || t.roomType === 'tournament') && this.seatIndexOf(a.userId) === null && !this.hasAccess(a);
-  }
 
   private refuse(ws: WebSocket) {
     this.send(ws, { t: 'error', code: 'join_code_required', message: 'join code required' });
@@ -616,19 +450,21 @@ export class TableRoom extends DurableObject<Env> {
       await this.ctx.storage.put('room', this.room);
     } else if (this.room.accessHash !== current) {
       this.room.accessHash = current;
-      this.room.waitlist = this.room.waitlist.filter((w) => this.mayEnter(w.userId, w.codeHash));
+      this.room.waitlist = this.room.waitlist.filter((w) => mayEnter(this.table!, this.room, w.userId, w.codeHash));
       if (this.room.reservation && !this.room.waitlist.some((w) => w.userId === this.room.reservation!.userId)) this.room.reservation = null;
       await this.save();
     }
-    for (const ws of this.sockets()) if (this.mustRefuse(this.att(ws))) this.refuse(ws);
+    for (const ws of this.sockets()) if (mustRefuse(this.table!, this.room, this.att(ws))) this.refuse(ws);
   }
 
   private broadcast(cues: TableCue[] = [], exclude?: WebSocket) {
-    this.maintShown = this.inMaintenance();
+    this.maintShown = inMaintenance(this.maint, Date.now());
     const connected = this.connectedUsers(exclude);
+    // The hand is hidden from someone not seated where spectators are not allowed, and so is what happens in it.
+    const outside = this.table?.allowSpectators ? cues : cues.filter((q) => q.kind === 'seat' || q.kind === 'leave');
     for (const ws of this.sockets(exclude)) {
       const a = this.att(ws);
-      this.send(ws, { t: 'state', state: this.view(a, connected), cues });
+      this.send(ws, { t: 'state', state: this.view(a, connected), cues: seatIndexOf(this.room, a.userId) === null ? outside : cues });
     }
     void this.publishStats();
     this.toMonitor();
@@ -678,7 +514,7 @@ export class TableRoom extends DurableObject<Env> {
       playing: !!this.hand,
       waitlist: this.room.waitlist.length,
       waitlistUsers: this.room.waitlist.map((w) => w.userId),
-      spectators: this.spectatorsOf(conns),
+      spectators: spectatorsOf(this.table, this.room, conns),
       connections: conns.length,
     };
     const key = JSON.stringify(stats);
@@ -824,15 +660,27 @@ export class TableRoom extends DurableObject<Env> {
       if (!identity.userId) return new Response('bad identity', { status: 400 });
       // The web client marks a connection it opens again after losing one (useTableSocket).
       const retry = url.searchParams.get('r') === '1';
+      if (identity.sessionId === undefined) {
+        try {
+          identity.sessionId = (await signInOf(this.env.DB, identity.userId, request.headers.get('cookie'))) ?? undefined;
+        } catch (e) {
+          console.warn('table handshake sign-in read failed', tableId, e instanceof Error ? e.message : String(e));
+          return new Response('sign-in unknown', { status: 503 });
+        }
+        if (identity.sessionId === undefined) return this.refuseSignedOut();
+      }
       return this.run(async () => {
         await this.ensureLoaded(tableId);
         if (this.room.closed) return new Response('table closed', { status: 410 });
         // The api read the role and VIP color from D1 for this handshake: a seat taken under older ones shows the current.
         const roleChanged = this.setSeatRole(identity.userId, identity.role);
         if (this.setSeatVip(identity.userId, identity.vip) || roleChanged) await this.save();
-        return this.openSocket(identity, retry);
+        return this.openSocket(identity, retry, sweepMsOf(request.headers.get('x-jc-sweep-ms')));
       });
     }
+
+    // Asked of every room with connections: a room that has none of this sign-in's does nothing at all.
+    if (kind === 'internal' && action === 'sign-out') return Response.json({ ok: true, sockets: this.signOut(url.searchParams) });
 
     if (kind === 'internal') {
       return this.run(async () => {
@@ -858,6 +706,7 @@ export class TableRoom extends DurableObject<Env> {
             if (t) {
               const social = this.table?.social;
               this.table = t;
+              await this.keepTable(t, maintenance);
               // Quick reactions or staff badges changed: the views broadcast below show them, the chat is sent again.
               this.takeSocial(social, t.social);
               // Maintenance an admin planned, moved or ended (this broadcast and afterChange show it and deal again).
@@ -865,7 +714,7 @@ export class TableRoom extends DurableObject<Env> {
               // A tournament's pause or resume (from the next hand), or its abort (which comes with the close below).
               await this.takeTourney(t.tournament);
               if (this.room.mtt?.due) await this.mttSync();
-              if (!this.dealsNow()) await this.stopTourneyClock();
+              if (!dealsNow(this.state(), Date.now())) await this.stopTourneyClock();
               if (t.status === 'closing' && !this.room.closed) await this.beginClose();
               // A room an older build closed before telling D1.
               else if (this.room.closed && t.status !== 'closed') {
@@ -881,7 +730,7 @@ export class TableRoom extends DurableObject<Env> {
                 await this.save();
               }
             }
-            if (this.maintShown && !this.inMaintenance()) await this.offerFreedSeat();
+            if (this.maintShown && !inMaintenance(this.maint, Date.now())) await this.offerFreedSeat();
             this.broadcast();
             // (A table resumed after a pause or a maintenance deals again from here.)
             await this.afterChange();
@@ -889,7 +738,7 @@ export class TableRoom extends DurableObject<Env> {
               ok: true,
               appliesFrom: this.hand ? 'next hand' : 'now',
               paused: !!this.table?.handsPaused,
-              maintenance: this.inMaintenance(),
+              maintenance: inMaintenance(this.maint, Date.now()),
               handInProgress: !!this.hand && !this.hand.isSettled,
             });
           }
@@ -904,10 +753,7 @@ export class TableRoom extends DurableObject<Env> {
             return Response.json({ ok: true, closed: this.room.closed, handInProgress: !!this.hand });
           case 'mtt-poke':
             // The tournament's coordinator has something for this table: it calls back now, or once the hand is over.
-            if (this.room.mtt && !this.room.closed) {
-              this.room.mtt.due = true;
-              await this.mttSync();
-            }
+            if (this.room.mtt && !this.room.closed && !(await this.mttSync())) await this.schedule();
             return Response.json({ ok: true });
           case 'kick':
             return Response.json(
@@ -927,7 +773,7 @@ export class TableRoom extends DurableObject<Env> {
             return Response.json({ ok: true, seated: await this.refreshVip(url.searchParams.get('user') ?? '', url.searchParams.get('vip') ?? '') });
           case 'muck':
             // An api from before auto-muck always applied pushing a member's setting: there is none to change now.
-            return Response.json({ ok: true, seated: this.seatIndexOf(url.searchParams.get('user') ?? '') !== null });
+            return Response.json({ ok: true, seated: seatIndexOf(this.room, url.searchParams.get('user') ?? '') !== null });
           default:
             return new Response('not found', { status: 404 });
         }
@@ -936,10 +782,10 @@ export class TableRoom extends DurableObject<Env> {
     return new Response('not found', { status: 404 });
   }
 
-  private openSocket(identity: Identity, retry = false): Response {
+  private openSocket(identity: Identity, retry = false, checkMs: number | null = null): Response {
     const pair = new WebSocketPair();
     const [client, server] = [pair[0], pair[1]];
-    if (this.mustRefuse(identity)) {
+    if (mustRefuse(this.table!, this.room, identity)) {
       // Accepted only to tell the client why (close 4003), so it asks for the code instead of reconnecting. Not
       // hibernatable and never counted as a connection; another tab of the same user is left alone.
       server.accept();
@@ -953,6 +799,10 @@ export class TableRoom extends DurableObject<Env> {
       this.endConnection(server, 'disconnected');
       return new Response(null, { status: 101, webSocket: client });
     }
+    if (this.signOuts.some((r) => Date.now() - r.at < REVOKE_WINDOW_MS && revokes(r, { ...identity, authAt: identity.authAt ?? 0 }, true))) {
+      // Authorised before its sign-in ended.
+      return this.refuseSignedOut();
+    }
     // One live connection per user: a new tab replaces the old one.
     for (const ws of this.sockets()) {
       if (this.att(ws).userId === identity.userId) {
@@ -964,7 +814,7 @@ export class TableRoom extends DurableObject<Env> {
         }
       }
     }
-    const attachment: Attachment = { ...identity, connId: crypto.randomUUID(), connectedAt: Date.now() };
+    const attachment: Attachment = { ...identity, connId: crypto.randomUUID(), connectedAt: Date.now(), ...(checkMs ? { checkMs } : {}) };
     this.ctx.acceptWebSocket(server, [identity.userId]);
     server.serializeAttachment(attachment);
     // Written with the occupancy the broadcast below publishes.
@@ -972,7 +822,7 @@ export class TableRoom extends DurableObject<Env> {
     const connected = this.connectedUsers();
     connected.add(identity.userId);
     this.send(server, { t: 'state', state: this.view(attachment, connected), cues: [] });
-    this.send(server, { t: 'chatHistory', messages: this.chat.map((l) => this.shownLine(l)) });
+    this.send(server, { t: 'chatHistory', messages: this.chat.map((l) => shownLine(l, this.table?.social)) });
     // Others see the (re)connection.
     this.broadcast();
     return new Response(null, { status: 101, webSocket: client });
@@ -1003,6 +853,7 @@ export class TableRoom extends DurableObject<Env> {
       this.send(ws, { t: 'pong', at: Date.now() });
       return;
     }
+    void this.checkSignIns();
     await this.run(async () => {
       // (Also a command that was waiting here when the admin's disconnect ran.)
       if (this.att(ws).kicked) return;
@@ -1010,6 +861,10 @@ export class TableRoom extends DurableObject<Env> {
         await this.ensureLoaded();
         await this.handle(ws, a, msg);
       } catch (e) {
+        if (e instanceof SignedOut) {
+          ws.serializeAttachment({ ...this.att(ws), kicked: true });
+          return this.endSignedOut(ws);
+        }
         const reqId = 'reqId' in msg ? msg.reqId : 'intentId' in msg ? msg.intentId : undefined;
         if (e instanceof CommandError) this.send(ws, { t: 'error', code: e.code, message: e.message, ...(reqId ? { reqId } : {}) });
         else {
@@ -1024,6 +879,7 @@ export class TableRoom extends DurableObject<Env> {
 
   override async webSocketClose(ws: WebSocket, code: number) {
     if (code === 1006 || code === 1011) this.countDrop(ws);
+    this.buckets.delete(this.att(ws).connId);
     try {
       ws.close(code === 1005 ? 1000 : code, 'closing');
     } catch {
@@ -1075,7 +931,7 @@ export class TableRoom extends DurableObject<Env> {
         if (now - (this.chattedAt.get(a.userId) ?? 0) < 1_000) throw new CommandError('rate_limited', 'slow down');
         this.chattedAt.set(a.userId, now);
         if (this.chattedAt.size > 100) for (const [u, at] of this.chattedAt) if (now - at >= 1_000) this.chattedAt.delete(u);
-        const isSeated = this.seatIndexOf(a.userId) !== null;
+        const isSeated = seatIndexOf(this.room, a.userId) !== null;
         if (!isSeated && !t.allowSpectators) throw new CommandError('forbidden', 'spectator chat is disabled');
         const role = publicRole(a.role);
         // The line keeps the VIP color it was posted with (like its role).
@@ -1083,7 +939,7 @@ export class TableRoom extends DurableObject<Env> {
         const line: ChatMessage = { id, userId: a.userId, nickname: a.nickname, ...(role ? { role } : {}), ...(vip ? { vip } : {}), text: msg.text, at: now };
         this.chat = [...this.chat, line].slice(-CHAT_HISTORY);
         await this.ctx.storage.put('chat', this.chat);
-        const shown = this.shownLine(line);
+        const shown = shownLine(line, this.table?.social);
         for (const s of this.sockets()) this.send(s, { t: 'chat', message: shown });
         return this.ack(ws, msg.reqId);
       }
@@ -1091,7 +947,7 @@ export class TableRoom extends DurableObject<Env> {
         // Shown for a moment and gone: nothing is stored, and nothing about the hand or the seat changes.
         const rules = reactionRulesOf(t.social);
         if (!rules) throw new CommandError('reactions_off', 'quick reactions are off');
-        const i = this.seatIndexOf(a.userId);
+        const i = seatIndexOf(this.room, a.userId);
         if (i === null || this.room.seats[i]!.phase !== 'seated') throw new CommandError('forbidden', 'not seated');
         const now = Date.now();
         const times = this.reactedAt.get(a.userId) ?? [];
@@ -1115,6 +971,7 @@ export class TableRoom extends DurableObject<Env> {
         return;
       case 'topUp':
         if (this.room.recentReqs.includes(msg.reqId)) return this.send(ws, { t: 'ack', reqId: msg.reqId });
+        await this.assertSignedIn(a);
         await this.topUp(a.userId, msg.amount, msg.reqId);
         this.send(ws, { t: 'ack', reqId: msg.reqId });
         return;
@@ -1130,6 +987,8 @@ export class TableRoom extends DurableObject<Env> {
       case 'autoRebuy':
       case 'autoBuy':
         if (this.room.recentReqs.includes(msg.reqId)) return this.send(ws, { t: 'ack', reqId: msg.reqId });
+        // The table will take chips by itself later, so the sign-in that asks for it counts now.
+        if (msg.t === 'autoRebuy' ? msg.on : msg.policy.mode !== 'off') await this.assertSignedIn(a);
         if (msg.t === 'autoRebuy') this.setAutoRebuy(a.userId, msg);
         else this.seatedSeat(a.userId).autoBuy = this.autoBuyPolicy(msg.policy);
         this.remember(msg.reqId);
@@ -1140,9 +999,11 @@ export class TableRoom extends DurableObject<Env> {
       case 'sitOut':
       case 'sitIn': {
         if (msg.reqId && this.room.recentReqs.includes(msg.reqId)) return this.ack(ws, msg.reqId);
-        const i = this.seatIndexOf(a.userId);
+        const i = seatIndexOf(this.room, a.userId);
         const seat = i === null ? null : this.room.seats[i];
         if (!seat || seat.phase !== 'seated') throw new CommandError('forbidden', 'not seated');
+        // Already so: nothing to store or show (and a sit-out goes on from when it began).
+        if (seat.sittingOut === (msg.t === 'sitOut') && (seat.sittingOut || seat.timeouts === 0)) return this.ack(ws, msg.reqId);
         seat.sittingOut = msg.t === 'sitOut';
         seat.sitOutSince = seat.sittingOut ? Date.now() : null;
         seat.timeouts = 0;
@@ -1156,21 +1017,28 @@ export class TableRoom extends DurableObject<Env> {
       case 'waitlist': {
         if (msg.reqId && this.room.recentReqs.includes(msg.reqId)) return this.ack(ws, msg.reqId);
         const w = this.room.waitlist.filter((x) => x.userId !== a.userId);
+        // Not on it (a reserved seat is kept only for someone who is): nothing to store or show.
+        if (!msg.join && w.length === this.room.waitlist.length && this.room.reservation?.userId !== a.userId) return this.ack(ws, msg.reqId);
         if (msg.join) {
-          if (this.seatIndexOf(a.userId) !== null) throw new CommandError('already_seated', 'already seated');
+          if (seatIndexOf(this.room, a.userId) !== null) throw new CommandError('already_seated', 'already seated');
           // (Leaving the waitlist stays possible.)
-          if (this.inMaintenance()) throw new CommandError('maintenance', 'service maintenance: no new entries');
-          if (!this.hasAccess(a)) throw new CommandError('join_code_required', 'join code required');
-          // A place kept from before (re-joining) keeps the code it was taken with.
-          const kept = this.room.waitlist.find((x) => x.userId === a.userId)?.codeHash;
-          w.push({ userId: a.userId, nickname: a.nickname, codeHash: this.mayEnter(a.userId, a.codeHash) ? a.codeHash : kept });
+          if (inMaintenance(this.maint, Date.now())) throw new CommandError('maintenance', 'service maintenance: no new entries');
+          if (!hasAccess(this.table!, this.room, a)) throw new CommandError('join_code_required', 'join code required');
+          // Someone on it already keeps their place (re-joining), and the code it was taken with when they have no other.
+          const at = this.room.waitlist.findIndex((x) => x.userId === a.userId);
+          const kept = this.room.waitlist[at];
+          const codeHash = mayEnter(this.table!, this.room, a.userId, a.codeHash) ? a.codeHash : kept?.codeHash;
+          if (kept && kept.nickname === a.nickname && kept.codeHash === codeHash) return this.ack(ws, msg.reqId);
+          w.splice(kept ? at : w.length, 0, { userId: a.userId, nickname: a.nickname, codeHash });
         }
         this.room.waitlist = w;
+        if (!msg.join) this.dropReservation(a.userId);
         if (msg.reqId) this.remember(msg.reqId);
         await this.save();
         this.broadcast();
-        // A table bot may give its seat up to a member now waiting (or another may sit once nobody waits).
-        if (this.table?.bots.enabled) await this.schedule();
+        // An open seat may now be the waitlist's (`offerHeldSeat`), and a table bot may give its seat up to a member now
+        // waiting (or another may sit once nobody waits).
+        await this.schedule();
         return this.ack(ws, msg.reqId);
       }
       case 'action':
@@ -1184,7 +1052,7 @@ export class TableRoom extends DurableObject<Env> {
         return;
       case 'muck': {
         // A page from before auto-muck always applied sending its setting: acknowledged, and nothing changes.
-        if (this.seatIndexOf(a.userId) === null) throw new CommandError('forbidden', 'not seated');
+        if (seatIndexOf(this.room, a.userId) === null) throw new CommandError('forbidden', 'not seated');
         return this.ack(ws, msg.reqId);
       }
       case 'show': {
@@ -1192,7 +1060,7 @@ export class TableRoom extends DurableObject<Env> {
         // the table until the next deal: by a player dealt in at the seat they hold, whether they folded, won uncontested
         // or lost and kept their hand face down. A card already shown, or a hand the showdown showed, changes nothing.
         // Only what is shown changes: the result, the stacks, the record and the ledger were settled before.
-        const i = this.seatIndexOf(a.userId);
+        const i = seatIndexOf(this.room, a.userId);
         if (i === null) throw new CommandError('forbidden', 'not seated');
         const h = this.hand;
         if (!h || !h.isSettled || this.room.settledHandId !== h.handId) throw new CommandError('conflict', 'no finished hand to show');
@@ -1202,7 +1070,7 @@ export class TableRoom extends DurableObject<Env> {
         const prev = this.room.shown?.handId === h.handId ? this.room.shown.cards : {};
         const mine = prev[a.userId] ?? [];
         const next = addShown(mine, msg.card);
-        if (!this.revealedSeats(h).has(i) && next !== mine) {
+        if (!revealedSeats(this.room, h).has(i) && next !== mine) {
           this.room.shown = { handId: h.handId, cards: { ...prev, [a.userId]: [...next] } };
           await this.save();
           this.broadcast();
@@ -1214,7 +1082,7 @@ export class TableRoom extends DurableObject<Env> {
         // river (settled, the next not dealt), to the player who asks and nobody else. Read from the kept hand, so the
         // same every time and after a restart; nothing is written: no state, no result, no record, no deck, no chips.
         // While a hand is played `isSettled` is false: the cards to come are told to nobody.
-        const i = this.seatIndexOf(a.userId);
+        const i = seatIndexOf(this.room, a.userId);
         if (i === null) throw new CommandError('forbidden', 'not seated');
         const h = this.hand;
         if (!h || !h.isSettled || this.room.settledHandId !== h.handId || msg.handId !== h.handId) {
@@ -1225,17 +1093,12 @@ export class TableRoom extends DurableObject<Env> {
           if (kept.seats[a.userId] !== i) throw new CommandError('forbidden', 'not dealt in');
           return this.send(ws, { t: 'rabbit', reqId: msg.reqId, handId: kept.handId, cards: kept.cards });
         }
-        if (!this.dealtInAt(h, a.userId, i)) throw new CommandError('forbidden', 'not dealt in');
+        if (!dealtInAt(h, a.userId, i)) throw new CommandError('forbidden', 'not dealt in');
         const cards = h.rabbitHunt();
         if (!cards) throw new CommandError('conflict', 'the board is complete');
         return this.send(ws, { t: 'rabbit', reqId: msg.reqId, handId: h.handId, cards });
       }
     }
-  }
-
-  /** The hand dealt this player in at the seat they hold now. */
-  private dealtInAt(h: HandEngine, userId: string, seatIndex: number): boolean {
-    return !!h.holeCardsOf(userId) && h.startingSeats.find((p) => p.playerId === userId)?.seatIndex === seatIndex;
   }
 
   private remember(reqId: string) {
@@ -1253,21 +1116,21 @@ export class TableRoom extends DurableObject<Env> {
     if (t.roomType === 'tournament') throw new CommandError('tournament_table', 'not at a tournament table');
     if (this.room.closing || this.room.closed || t.status !== 'open') throw new CommandError('table_closed', 'table is closed');
     if (t.entryBlocked) throw new CommandError('entry_blocked', 'new entries are blocked');
-    if (this.inMaintenance()) throw new CommandError('maintenance', 'service maintenance: no new entries');
+    if (inMaintenance(this.maint, Date.now())) throw new CommandError('maintenance', 'service maintenance: no new entries');
     if (!codeOk) throw new CommandError('join_code_required', 'join code required');
     if (seatIndex < 0 || seatIndex >= t.maxSeats) throw new CommandError('bad_request', 'invalid seat');
-    if (this.seatIndexOf(userId) !== null) throw new CommandError('already_seated', 'already seated');
+    if (seatIndexOf(this.room, userId) !== null) throw new CommandError('already_seated', 'already seated');
     // Someone who folded and left is still in the hand's record and its final stacks (`settle` copies them by player):
     // a new seat of theirs would be overwritten.
-    if (this.handHasPlayer(userId)) throw new CommandError('hand_in_progress', 'the hand you left is still being played');
-    if (this.room.seats[seatIndex] || this.handHolds(seatIndex)) throw new CommandError('seat_taken', 'seat taken');
+    if (handHasPlayer(this.hand, userId)) throw new CommandError('hand_in_progress', 'the hand you left is still being played');
+    if (this.room.seats[seatIndex] || handHolds(this.hand, seatIndex)) throw new CommandError('seat_taken', 'seat taken');
   }
 
   /** A held reservation or a waitlist that covers every open seat keeps others out. */
   private assertNoWaitlistPriority(userId: string) {
     const res = this.room.reservation;
     if (res && res.until > Date.now() && res.userId !== userId) throw new CommandError('seat_taken', 'a seat is reserved for the waitlist');
-    if (!res && this.room.waitlist.length > 0 && this.room.waitlist[0]!.userId !== userId && this.openSeats() <= this.room.waitlist.length) {
+    if (!res && this.room.waitlist.length > 0 && this.room.waitlist[0]!.userId !== userId && openSeats(this.room, this.hand) <= this.room.waitlist.length) {
       throw new CommandError('seat_taken', 'waitlist has priority');
     }
   }
@@ -1277,7 +1140,7 @@ export class TableRoom extends DurableObject<Env> {
    * The wallet is not checked (the api compares it with the table's minimum) and nothing is held: `sit` re-checks.
    */
   private seatCheck(userId: string): { ok: true; seatIndex: number } | { ok: false; code: ErrorCode } {
-    const free = this.room.seats.findIndex((s, i) => !s && i < this.table!.maxSeats && !this.handHolds(i));
+    const free = this.room.seats.findIndex((s, i) => !s && i < this.table!.maxSeats && !handHolds(this.hand, i));
     try {
       if (free < 0) throw new CommandError('seat_taken', 'no free seat');
       this.assertSeatFree(userId, !this.table!.isPrivate, free);
@@ -1298,7 +1161,7 @@ export class TableRoom extends DurableObject<Env> {
   private holdings(
     userId: string,
   ): { seated: false } | { seated: true; tableSessionId: string; stack: number; stable: boolean; inHand: boolean; settled: string | null } {
-    const i = this.seatIndexOf(userId);
+    const i = seatIndexOf(this.room, userId);
     const s = i === null ? null : this.room.seats[i]!;
     // Tournament chips are not the member's chips.
     if (!s || this.table?.roomType === 'tournament') return { seated: false };
@@ -1307,14 +1170,14 @@ export class TableRoom extends DurableObject<Env> {
       tableSessionId: s.tableSessionId,
       stack: s.stack,
       stable: s.phase === 'seated' && s.topUp?.state !== 'debiting',
-      inHand: this.handHasPlayer(userId),
+      inHand: handHasPlayer(this.hand, userId),
       settled: this.room.settledHandId,
     };
   }
 
   private async sit(a: Attachment, seatIndex: number, amount: number, reqId: string, auto?: AutoBuyRequest) {
     const t = this.table!;
-    this.assertSeatFree(a.userId, this.hasAccess(a), seatIndex);
+    this.assertSeatFree(a.userId, hasAccess(this.table!, this.room, a), seatIndex);
     if (!Number.isSafeInteger(amount) || amount < t.minBuyIn || amount > t.maxBuyIn) throw new CommandError('buyin_out_of_range', 'buy-in out of range');
     this.assertNoWaitlistPriority(a.userId);
     // Checked before anything is taken: a policy the table refuses refuses the buy-in with it.
@@ -1340,20 +1203,22 @@ export class TableRoom extends DurableObject<Env> {
       joinedAt: Date.now(),
       ...(autoBuy ? { autoBuy } : {}),
     };
+    if (a.sessionId === undefined) throw new SignedOut();
+    const guard = signInGuard(a.sessionId);
     // Reserve the seat durably before touching the wallet (crash safety).
     this.room.seats[seatIndex] = seat;
     await this.save();
     // If this throws, the outcome is unknown: the seat stays pending and the retry alarm asks the ledger
     // (recoverPendingSeats).
-    const r = await buyIn(this.env.DB, { userId: a.userId, tableId: t.id, tableSessionId, seatIndex, amount });
+    const r = await buyIn(this.env.DB, { userId: a.userId, tableId: t.id, tableSessionId, seatIndex, amount, guard });
     if (!r.ok) {
       this.room.seats[seatIndex] = null;
       await this.save();
+      if (r.code === 'insufficient_balance') await this.assertSignedIn(a);
       throw new CommandError(r.code, r.code === 'insufficient_balance' ? 'not enough chips in wallet' : r.code === 'suspended' ? 'account suspended' : 'already seated at this table');
     }
     seat.phase = 'seated';
-    this.room.waitlist = this.room.waitlist.filter((w) => w.userId !== a.userId);
-    if (this.room.reservation?.userId === a.userId) this.room.reservation = null;
+    this.leaveWaitlist(a.userId);
     this.remember(reqId);
     await this.save();
     this.walletMoved(seat);
@@ -1370,10 +1235,6 @@ export class TableRoom extends DurableObject<Env> {
     }
     this.broadcast([{ kind: 'seat', seatIndex, nickname: a.nickname }]);
     await this.afterChange();
-  }
-
-  private openSeats() {
-    return this.room.seats.filter((s, i) => !s && !this.handHolds(i)).length;
   }
 
   /**
@@ -1396,17 +1257,18 @@ export class TableRoom extends DurableObject<Env> {
       if (!s) continue;
       if (s.phase === 'pending') {
         changed = true;
-        if (!(await buyInCommitted(this.env.DB, s.tableSessionId))) {
+        if (!(await settleBuyIn(this.env.DB, { userId: s.userId, tableId: this.tableId!, tableSessionId: s.tableSessionId }))) {
           this.room.seats[i] = null;
           continue;
         }
         s.phase = 'seated';
+        this.leaveWaitlist(s.userId);
         this.walletMoved(s);
       }
       // A player in the hand being played waits for it to end, except one who folded and left: their cash-out cut
       // short is finished here (the seat kept the stack to pay, top-up included). One not begun is `standFolded`'s,
       // which takes the stack from the hand.
-      if (this.handHasPlayer(s.userId) && !(s.phase === 'cashing' && this.foldedOut(s))) continue;
+      if (handHasPlayer(this.hand, s.userId) && !(s.phase === 'cashing' && foldedOut(this.table, this.hand, s))) continue;
       if (await this.resolveTopUp(s)) changed = true;
       if (s.phase === 'cashing') {
         await this.cashOutSeat(s);
@@ -1447,34 +1309,6 @@ export class TableRoom extends DurableObject<Env> {
     this.published(publishToUsers(this.env, [seat.userId], { scope: 'user', type: 'wallet.changed' }));
   }
 
-  private handHasPlayer(userId: string) {
-    return !!this.hand && !this.hand.isSettled && this.hand.startingSeats.some((s) => s.playerId === userId);
-  }
-
-  /**
-   * A seat the hand being played was dealt to, now empty (its player folded and left): nobody sits there until the hand
-   * ends, so the hand's seats and the room's stay the same players.
-   */
-  private handHolds(i: number) {
-    const h = this.hand;
-    return !!h && !h.isSettled && h.startingSeats.some((p) => p.seatIndex === i);
-  }
-
-  /**
-   * A member at a cash table who folded in the hand being played: their stack is final (the pot pays only players
-   * still in), so their stand-up need not wait for the hand to end. Table bots play their hand out, and tournament
-   * chips stay in the tournament, so neither gets up early.
-   */
-  private foldedOut(s: SeatState) {
-    const h = this.hand;
-    return !!h && !h.isSettled && !s.bot && this.table?.roomType !== 'tournament' && h.hasFolded(s.userId);
-  }
-
-  /** A seat whose stand-up or cash-out waits for the hand being played to end. */
-  private waitsForHand(s: SeatState) {
-    return this.handHasPlayer(s.userId) && !this.foldedOut(s);
-  }
-
   /**
    * Stands up, mid-hand, the members who asked to leave and have folded: their final stack goes back to the wallet
    * (the chips they put in stay in the pot for the others) and the hand plays on without them. Their seat stays out of
@@ -1489,7 +1323,7 @@ export class TableRoom extends DurableObject<Env> {
     const notices: Notice[] = [];
     for (let i = 0; i < this.room.seats.length; i++) {
       const s = this.room.seats[i];
-      if (!s || s.phase !== 'seated' || !s.leaveAfterHand || !this.foldedOut(s)) continue;
+      if (!s || s.phase !== 'seated' || !s.leaveAfterHand || !foldedOut(this.table, this.hand, s)) continue;
       const stack = h.finalStacks().get(s.userId);
       if (stack === undefined) continue;
       s.stack = stack;
@@ -1506,16 +1340,17 @@ export class TableRoom extends DurableObject<Env> {
   }
 
   private async leave(userId: string, reqId?: string) {
-    const i = this.seatIndexOf(userId);
+    const i = seatIndexOf(this.room, userId);
     if (i === null) {
-      this.room.waitlist = this.room.waitlist.filter((w) => w.userId !== userId);
+      this.leaveWaitlist(userId);
       await this.save();
       this.broadcast();
+      await this.schedule();
       return;
     }
     const seat = this.room.seats[i]!;
     if (reqId) this.remember(reqId);
-    if (this.handHasPlayer(userId)) {
+    if (handHasPlayer(this.hand, userId)) {
       // Leaving mid-hand folds the hand: at once when it is the player's turn, else when their turn comes (`progress`).
       // Once folded they stand up without waiting for the hand (`standFolded`); a player all in stays in it and stands
       // up after settlement.
@@ -1527,7 +1362,7 @@ export class TableRoom extends DurableObject<Env> {
       } else {
         // Leaving again after a cash-out that failed mid-hand tries it again now, as it does between hands (with any
         // other seat waiting on the same retry).
-        const retry = seat.phase === 'cashing' && this.foldedOut(seat) ? await this.recoverPendingSeats() : null;
+        const retry = seat.phase === 'cashing' && foldedOut(this.table, this.hand, seat) ? await this.recoverPendingSeats() : null;
         this.broadcast(retry?.cues ?? []);
         if (retry) this.notify(retry.notices);
         await this.standFolded();
@@ -1564,7 +1399,7 @@ export class TableRoom extends DurableObject<Env> {
     // A seat whose buy-in D1 never confirmed (the call failed) may have brought nothing: only the ledger says whether
     // it did, and paying out a buy-in never taken would create chips. If that read fails too the seat stays pending
     // for `recoverPendingSeats`.
-    if (seat.phase !== 'pending' || (await buyInCommitted(this.env.DB, seat.tableSessionId))) {
+    if (seat.phase !== 'pending' || (await settleBuyIn(this.env.DB, { userId: seat.userId, tableId: this.tableId!, tableSessionId: seat.tableSessionId }))) {
       // Chips from a top-up whose outcome is unknown are counted first; one still waiting for a hand is simply
       // dropped, since nothing was taken for it.
       await this.resolveTopUp(seat);
@@ -1577,7 +1412,7 @@ export class TableRoom extends DurableObject<Env> {
     this.room.seats[i] = null;
     // During maintenance nobody could take it in time: the waitlist is offered the seat when it ends. A seat the hand
     // still holds (its player folded and left) is offered when the hand ends (`settle`).
-    if (this.room.waitlist.length > 0 && !this.room.closing && !this.inMaintenance() && !this.handHolds(i)) {
+    if (this.room.waitlist.length > 0 && !this.room.closing && !inMaintenance(this.maint, Date.now()) && !handHolds(this.hand, i)) {
       const head = this.room.waitlist[0]!;
       this.room.reservation = { userId: head.userId, nickname: head.nickname, seatIndex: i, until: Date.now() + RESERVATION_MS };
     }
@@ -1587,7 +1422,7 @@ export class TableRoom extends DurableObject<Env> {
   // ------------------------------------------------------------------ top-ups & automatic chip policy (rebuy, top-up)
 
   private seatedSeat(userId: string): SeatState {
-    const i = this.seatIndexOf(userId);
+    const i = seatIndexOf(this.room, userId);
     const seat = i === null ? null : this.room.seats[i]!;
     if (!seat || seat.phase !== 'seated') throw new CommandError('forbidden', 'not seated');
     return seat;
@@ -1603,7 +1438,7 @@ export class TableRoom extends DurableObject<Env> {
     const seat = this.seatedSeat(userId);
     if (this.room.closing || this.room.closed || t.status !== 'open') throw new CommandError('table_closed', 'table is closed');
     if (seat.leaveAfterHand) throw new CommandError('forbidden', 'leaving after this hand');
-    const inHand = this.handHasPlayer(userId);
+    const inHand = handHasPlayer(this.hand, userId);
     // Commands run one at a time, so a top-up still marked as debiting here is one whose D1 call failed: settle it
     // first (between hands only — chips never join a stack mid-hand).
     if (seat.topUp?.state === 'debiting') {
@@ -1611,12 +1446,16 @@ export class TableRoom extends DurableObject<Env> {
       await this.resolveTopUp(seat);
       await this.save();
     }
-    const key = `topup:${seat.tableSessionId}:${reqId}`;
-    // A request the room no longer remembers (only the last 200 ids are kept) but the ledger has: already counted.
-    if ((await committedTopUp(this.env.DB, key)) !== null) {
-      this.remember(reqId);
-      await this.save();
-      return;
+    let key = `topup:${seat.tableSessionId}:${reqId}`;
+    for (let taken; (taken = await committedTopUp(this.env.DB, key)) !== null; ) {
+      // A request the room no longer remembers (only the last 200 ids are kept) but the ledger has: already counted.
+      if (taken > 0) {
+        this.remember(reqId);
+        await this.save();
+        return;
+      }
+      // An attempt that was given up on took nothing and never will: the same request sent again is the next attempt.
+      key += '+';
     }
     const stack = inHand ? (this.hand!.finalStacks().get(userId) ?? seat.stack) : seat.stack;
     if (stack + amount < t.minBuyIn || stack + amount > t.maxBuyIn) throw new CommandError('buyin_out_of_range', 'the stack would leave the buy-in range');
@@ -1677,7 +1516,7 @@ export class TableRoom extends DurableObject<Env> {
   private async resolveTopUp(seat: SeatState): Promise<boolean> {
     const p = seat.topUp;
     if (p?.state !== 'debiting') return false;
-    const taken = await committedTopUp(this.env.DB, p.key);
+    const taken = await settleTopUp(this.env.DB, { userId: seat.userId, tableId: this.tableId!, tableSessionId: seat.tableSessionId, key: p.key });
     if (taken !== null) {
       this.addChips(seat, taken, p.auto);
       this.walletMoved(seat);
@@ -1736,7 +1575,7 @@ export class TableRoom extends DurableObject<Env> {
     const notices: Notice[] = [];
     if (this.room.closing || t.status !== 'open' || t.roomType === 'tournament') return notices;
     for (const s of this.room.seats) {
-      if (!s || s.phase !== 'seated' || this.handHasPlayer(s.userId)) continue;
+      if (!s || s.phase !== 'seated' || handHasPlayer(this.hand, s.userId)) continue;
       try {
         if (await this.resolveTopUp(s)) await this.save();
         const q = s.topUp;
@@ -1842,15 +1681,17 @@ export class TableRoom extends DurableObject<Env> {
 
   private async action(ws: WebSocket, userId: string, msg: Extract<ClientMessage, { t: 'action' }>) {
     const h = this.hand;
+    // The client chose the id: kept as this player's, apart from the others' and from the moves the room makes itself.
+    const intentId = `${userId}:${msg.intentId}`;
     // Sent again because its answer was lost: it already counted, so only the answer is repeated.
-    if (h && h.handId === msg.handId && h.hasApplied(msg.intentId)) {
+    if (h && h.handId === msg.handId && h.hasApplied(intentId)) {
       this.ops.add('action_dup');
       void this.publishStats();
       return this.ack(ws, msg.intentId);
     }
     if (!h || h.isSettled || h.handId !== msg.handId) throw new CommandError('conflict', 'no such hand in progress');
     if (msg.seq !== h.version) throw new CommandError('stale_version', 'table state changed; refresh and retry');
-    await this.applyAction(userId, { type: msg.type, amount: msg.amount }, msg.intentId);
+    await this.applyAction(userId, { type: msg.type, amount: msg.amount }, intentId);
     this.ack(ws, msg.intentId);
   }
 
@@ -1861,7 +1702,7 @@ export class TableRoom extends DurableObject<Env> {
       const code: ErrorCode = r.code === 'duplicate' ? 'duplicate' : r.code === 'not_your_turn' ? 'not_your_turn' : r.code === 'hand_over' ? 'conflict' : 'illegal_action';
       throw new CommandError(code, r.reason);
     }
-    const seat = this.room.seats[this.seatIndexOf(userId)!];
+    const seat = this.room.seats[seatIndexOf(this.room, userId)!];
     if (seat) seat.timeouts = 0;
     await this.progress(r.cues);
   }
@@ -1874,6 +1715,7 @@ export class TableRoom extends DurableObject<Env> {
   private async preAction(ws: WebSocket, userId: string, msg: Extract<ClientMessage, { t: 'preAction' }>) {
     const seat = this.seatedSeat(userId);
     if (seat.preReqs?.includes(msg.reqId)) return this.ack(ws, msg.reqId);
+    const before = seat.preAction;
     if (msg.kind === 'check' && msg.toCall > 0) throw new CommandError('bad_request', 'a check cannot be kept against a bet');
     if (msg.kind === 'fold' && msg.toCall === 0) throw new CommandError('bad_request', 'a fold is kept only against a bet');
     seat.preReqs = [...(seat.preReqs ?? []), msg.reqId].slice(-16);
@@ -1883,10 +1725,14 @@ export class TableRoom extends DurableObject<Env> {
       const me = this.facing(h, userId);
       if (me && me.toCall === msg.toCall) kept = { handId: h.handId, stage: h.stage, kind: msg.kind, toCall: me.toCall };
     }
-    seat.preAction = kept;
-    await this.save();
+    // As it was (the same chosen again, or nothing cleared): nothing to store or show.
+    const same = before ? !!kept && before.handId === kept.handId && before.stage === kept.stage && before.kind === kept.kind && before.toCall === kept.toCall : !kept;
+    if (!same) {
+      seat.preAction = kept;
+      await this.save();
+    }
     this.ack(ws, msg.reqId);
-    this.sendView(userId);
+    if (!same) this.sendView(userId);
     if (msg.kind && !kept) this.notify([{ userId, code: 'preaction_cancelled' }]);
   }
 
@@ -1896,7 +1742,7 @@ export class TableRoom extends DurableObject<Env> {
     const i = h.seatOf(userId);
     const me = i === null ? undefined : info.get(i);
     if (!me?.inHand || me.folded || me.allIn) return null;
-    return { toCall: Math.max(0, ...[...info.values()].map((x) => x.streetBet)) - me.streetBet };
+    return { toCall: h.betToMatch() - me.streetBet };
   }
 
   /**
@@ -1929,7 +1775,7 @@ export class TableRoom extends DurableObject<Env> {
       // Players who left / sit out act instantly instead of burning the clock. (A table bot on its way out plays the
       // hand out: it leaves for the table's sake, not because it stopped playing.)
       const actor = h.actorId();
-      const seat = actor ? this.room.seats[this.seatIndexOf(actor) ?? -1] : null;
+      const seat = actor ? this.room.seats[seatIndexOf(this.room, actor) ?? -1] : null;
       if (actor && seat && seat.leaveAfterHand && !seat.bot) {
         const r = await h.act(actor, { type: 'fold' }, `leave-fold-${h.version}`, now);
         if (r.ok) cues.push(...r.cues);
@@ -1990,7 +1836,7 @@ export class TableRoom extends DurableObject<Env> {
       for (const s of this.room.seats) if (s && stacks.has(s.userId)) s.stack = stacks.get(s.userId)!;
       this.room.settledHandId = h.handId;
       this.room.lastRabbit = null;
-      this.room.nextHandAt = now + afterHandMs(h.startingSeats.some((p) => !this.botSeat(p.playerId)), { ...h.ending(), runout: ranOut(cues), bust: h.startingSeats.some((p) => stacks.get(p.playerId) === 0) });
+      this.room.nextHandAt = now + afterHandMs(h.startingSeats.some((p) => !botSeat(this.room, p.playerId)), { ...h.ending(), runout: ranOut(cues), bust: h.startingSeats.some((p) => stacks.get(p.playerId) === 0) });
       this.room.muck = { handId: h.handId, ids: h.startingSeats.map((p) => p.playerId) };
       // A tournament hand's result is the tournament's — places for those who lost their last chip, the winner once one
       // player is left — written to D1 below. Its record (hand history, replay, tournament statistics) is kept only by
@@ -2007,7 +1853,7 @@ export class TableRoom extends DurableObject<Env> {
       }
       if (recorded) {
         const key = `${UNRECORDED_PREFIX}${String(this.room.handNumber).padStart(10, '0')}`;
-        const entry: UnrecordedHand = { handNumber: this.room.handNumber, record: h.record(now, this.muckOf(h)), log: h.persist(), tournament: recorded };
+        const entry: UnrecordedHand = { handNumber: this.room.handNumber, record: h.record(now, muckOf(this.room, h)), log: h.persist(), tournament: recorded };
         await this.save({ [key]: entry });
         this.unrecorded.add(key);
       } else await this.save();
@@ -2018,25 +1864,25 @@ export class TableRoom extends DurableObject<Env> {
       for (const s of this.room.seats) if (s && s.phase !== 'cashing' && stacks.has(s.userId)) s.stack = stacks.get(s.userId)!;
       this.room.settledHandId = h.handId;
       this.room.lastRabbit = null;
-      this.room.nextHandAt = now + afterHandMs(h.startingSeats.some((p) => !this.botSeat(p.playerId)), { ...h.ending(), runout: ranOut(cues), bust: h.startingSeats.some((p) => stacks.get(p.playerId) === 0) });
+      this.room.nextHandAt = now + afterHandMs(h.startingSeats.some((p) => !botSeat(this.room, p.playerId)), { ...h.ending(), runout: ranOut(cues), bust: h.startingSeats.some((p) => stacks.get(p.playerId) === 0) });
       this.room.muck = { handId: h.handId, ids: h.startingSeats.map((p) => p.playerId) };
       // The record is kept with the result until D1 has it, so a failed write (or a crash) is retried, never lost.
       const key = `${UNRECORDED_PREFIX}${String(this.room.handNumber).padStart(10, '0')}`;
-      const botIds = new Set(h.startingSeats.filter((p) => this.botSeat(p.playerId)).map((p) => p.playerId));
+      const botIds = new Set(h.startingSeats.filter((p) => botSeat(this.room, p.playerId)).map((p) => p.playerId));
       const bots = botIds.size;
       this.refillTimeBanks(h);
       const tb = this.room.tbCount?.handId === h.handId ? this.room.tbCount.n : null;
       this.room.tbCount = null;
       const entry: UnrecordedHand = {
         handNumber: this.room.handNumber,
-        record: h.record(now, this.muckOf(h)),
+        record: h.record(now, muckOf(this.room, h)),
         log: h.persist(),
         ...(bots ? { bots } : {}),
         ...(tb ? { timeBank: tb } : {}),
       };
       // The bots' play for the admin console, counted and saved with the result like the time bank's (statistics only).
       try {
-        const levelOf = (id: string) => (botIds.has(id) ? (this.botSeat(id)?.bot ?? undefined) : undefined);
+        const levelOf = (id: string) => (botIds.has(id) ? (botSeat(this.room, id)?.bot ?? undefined) : undefined);
         const counted = countHand(this.room.botStats, entry.record, h.rules.bigBlind, levelOf, now, this.room.closing);
         this.room.botStats = counted.acc;
         if (counted.flush.length) entry.botStats = counted.flush;
@@ -2095,7 +1941,7 @@ export class TableRoom extends DurableObject<Env> {
       }
     }
     const reserved = this.room.reservation;
-    if (heldFree && !this.inMaintenance()) await this.offerFreedSeat();
+    if (heldFree && !inMaintenance(this.maint, Date.now())) await this.offerFreedSeat();
     if (left.length || notices.length || this.room.reservation !== reserved) this.broadcast(left);
     this.notify(notices);
     if (this.room.closing) await this.continueCloseSafely();
@@ -2103,26 +1949,6 @@ export class TableRoom extends DurableObject<Env> {
   }
 
   // ------------------------------------------------------------------ hands & timers
-
-  private eligibleSeats(): number[] {
-    const out: number[] = [];
-    // A tournament player who is away is dealt in all the same (see `progress`).
-    const tourney = this.table?.roomType === 'tournament';
-    this.room.seats.forEach((s, i) => {
-      if (s && s.phase === 'seated' && s.stack > 0 && (tourney || (!s.sittingOut && !s.leaveAfterHand))) out.push(i);
-    });
-    return out;
-  }
-
-  /**
-   * Service maintenance under way: no one new sits down or joins the waitlist and no new hand is dealt. A hand already
-   * running plays out, and seated players keep their seats, top up and leave as usual. The table's own pause, entry
-   * block and close are separate and stay as they are.
-   */
-  private inMaintenance(now = Date.now()): boolean {
-    const m = this.maint;
-    return !!m && m.startsAt <= now && now < m.endsAt;
-  }
 
   /** Takes on what a maintenance read found, unless a later read was already taken. Returns whether it changed. */
   private takeMaint(m: Maintenance | null, read: number): boolean {
@@ -2136,7 +1962,7 @@ export class TableRoom extends DurableObject<Env> {
   /** A maintenance window an occupancy write found planned, moved or ended: shown, and the alarm set for it. */
   private async maintenanceChanged() {
     if (!this.table || this.room.closed) return;
-    if (this.maintShown && !this.inMaintenance()) await this.offerFreedSeat();
+    if (this.maintShown && !inMaintenance(this.maint, Date.now())) await this.offerFreedSeat();
     this.broadcast();
     await this.afterChange();
   }
@@ -2144,15 +1970,39 @@ export class TableRoom extends DurableObject<Env> {
   /** A seat freed during maintenance, when the waitlist was not offered it (see `standUp`), is offered once it ends. */
   private async offerFreedSeat() {
     if (this.room.reservation || this.room.waitlist.length === 0 || this.room.closing) return;
-    const free = this.room.seats.findIndex((s, i) => !s && !this.handHolds(i));
+    const free = this.room.seats.findIndex((s, i) => !s && !handHolds(this.hand, i));
     if (free < 0) return;
     const head = this.room.waitlist[0]!;
     this.room.reservation = { userId: head.userId, nickname: head.nickname, seatIndex: free, until: Date.now() + RESERVATION_MS };
     await this.save();
   }
 
+  /**
+   * The waitlist keeps everyone else out once it covers every open seat (`assertNoWaitlistPriority`): its head is then
+   * held one of them for a while, so a member who went away loses their place when the hold runs out instead of keeping
+   * the table shut. Called wherever the alarm is set, which is after anything that can bring that about.
+   */
+  private async offerHeldSeat() {
+    const t = this.table;
+    if (!t || !this.loaded || t.roomType === 'tournament' || t.status !== 'open' || t.entryBlocked || inMaintenance(this.maint, Date.now())) return;
+    if (openSeats(this.room, this.hand) > this.room.waitlist.length) return;
+    const held = this.room.reservation;
+    await this.offerFreedSeat();
+    if (this.room.reservation !== held) this.broadcast();
+  }
+
+  /** Takes a member off the waitlist, with the seat held for them if there is one. */
+  private leaveWaitlist(userId: string) {
+    this.room.waitlist = this.room.waitlist.filter((w) => w.userId !== userId);
+    this.dropReservation(userId);
+  }
+
+  private dropReservation(userId: string) {
+    if (this.room.reservation?.userId === userId) this.room.reservation = null;
+  }
+
   private async afterChange() {
-    if (!this.hand && this.eligibleSeats().length >= 2 && !this.room.nextHandAt && !this.room.closing && this.dealsNow()) {
+    if (!this.hand && eligibleSeats(this.table, this.room).length >= 2 && !this.room.nextHandAt && !this.room.closing && dealsNow(this.state(), Date.now())) {
       this.room.nextHandAt = Date.now() + FIRST_HAND_DELAY_MS;
       await this.save();
     }
@@ -2165,11 +2015,11 @@ export class TableRoom extends DurableObject<Env> {
     this.notify(await this.applyTopUps(this.room.settledHandId));
     // Cards shown after the last hand go with its result.
     this.room.shown = null;
-    const dealt = this.eligibleSeats();
+    const dealt = eligibleSeats(this.table, this.room);
     // A paused table deals nothing until an admin resumes it (`reload` then schedules the next hand), nor does any table
     // during maintenance (the alarm at its end does). Table bots never play a hand among themselves.
     const members = dealt.filter((i) => !this.room.seats[i]!.bot).length;
-    if (dealt.length < 2 || members === 0 || this.room.closing || t.status !== 'open' || !this.dealsNow()) {
+    if (dealt.length < 2 || members === 0 || this.room.closing || t.status !== 'open' || !dealsNow(this.state(), Date.now())) {
       this.room.nextHandAt = null;
       this.hand = null;
       // A tournament's level clock waits for the next deal (stopped before the view goes out, which shows the time kept).
@@ -2224,23 +2074,6 @@ export class TableRoom extends DurableObject<Env> {
     if (tn?.dirty) await this.syncTourney();
   }
 
-  /**
-   * Whether the table may deal now: not paused by an admin, no maintenance under way and, at a tournament table, the
-   * tournament running without an operator's pause and someone still in who is not away. Players who are all away
-   * would only post and fold the blinds to each other for ever (the last level stays), so the table waits — its level
-   * clock stopped — until one of them is back (`sitIn`).
-   */
-  private dealsNow(): boolean {
-    const t = this.table!;
-    if (t.handsPaused || this.inMaintenance()) return false;
-    if (t.roomType !== 'tournament') return true;
-    const tn = this.room.tourney;
-    // A multi-table tournament's table waits for its coordinator's answer after every hand (its seats may change).
-    const m = this.room.mtt;
-    if (m && (!m.ready || m.report || m.hold)) return false;
-    return !!tn && tn.status === 'running' && !tn.pauseRequested && this.room.seats.some((s) => !!s && s.phase === 'seated' && s.stack > 0 && !s.sittingOut);
-  }
-
   // ------------------------------------------------------------------ tournament
 
   /**
@@ -2263,7 +2096,7 @@ export class TableRoom extends DurableObject<Env> {
       if (seeded.status === 'running') {
         for (const e of row.entries) {
           const stack = e.stack ?? row.startStack;
-          if (e.status !== 'playing' || stack <= 0 || this.seatIndexOf(e.userId) !== null) continue;
+          if (e.status !== 'playing' || stack <= 0 || seatIndexOf(this.room, e.userId) !== null) continue;
           if (mtt && e.tableId !== this.tableId) continue;
           const free = e.seat !== null && e.seat >= 0 && e.seat < this.room.seats.length && !this.room.seats[e.seat] ? e.seat : this.room.seats.findIndex((x) => !x);
           if (free < 0) continue;
@@ -2494,37 +2327,6 @@ export class TableRoom extends DurableObject<Env> {
     };
   }
 
-  /** The tournament as the table shows it to `userId`. */
-  private tourneyView(userId: string): TournamentTableView | null {
-    const tn = this.room.tourney;
-    if (this.table?.roomType !== 'tournament' || !tn) return null;
-    const b = blindsAt(tn.levels, tn.level);
-    const mine = tn.places.find((p) => p.userId === userId);
-    const status: TournamentTableView['you']['status'] =
-      tn.winnerId === userId ? 'won' : mine ? 'eliminated' : !Object.hasOwn(tn.players, userId) ? 'watching' : tn.status === 'aborted' ? 'stopped' : 'playing';
-    return {
-      id: tn.id,
-      name: tn.name,
-      status: tn.status,
-      level: tn.level,
-      levelCount: tn.levels.length,
-      smallBlind: b.sb,
-      bigBlind: b.bb,
-      next: tn.level < tn.levels.length - 1 ? blindsAt(tn.levels, tn.level + 1) : null,
-      levelEndsAt: tn.levelEndsAt,
-      levelLeftMs: tn.levelLeftMs,
-      paused: tn.pauseRequested,
-      playersLeft: playersLeft(tn),
-      entrants: Object.keys(tn.players).length,
-      startStack: tn.startStack,
-      places: [...tn.places].sort((x, y) => x.place - y.place).map((p) => ({ nickname: p.nickname, place: p.place, ...(p.vip ? { vip: p.vip } : {}) })),
-      you: { status, place: mine?.place ?? null },
-      ...(this.room.mtt
-        ? { mtt: { tables: this.room.mtt.tables, finalTable: this.room.mtt.final, hold: this.room.mtt.hold, movedTo: this.room.mtt.movedTo[userId] ?? null } }
-        : {}),
-    };
-  }
-
   // ------------------------------------------------------------------ time bank
 
   /**
@@ -2534,7 +2336,7 @@ export class TableRoom extends DurableObject<Env> {
    * over a lowered maximum is cut to it. Table bots have none.
    */
   private dealTimeBanks(dealt: number[]) {
-    const rules = this.nextBankRules();
+    const rules = nextBankRules(this.table!, this.room);
     this.room.bankRules = rules;
     this.room.tbCount = null;
     if (!rules) return;
@@ -2546,19 +2348,12 @@ export class TableRoom extends DurableObject<Env> {
     }
   }
 
-  /** The time bank rules a hand dealt now gets: a tournament's own (from its template), otherwise the service policy's. */
-  private nextBankRules(): TimeBankRules | null {
-    const t = this.table!;
-    if (t.roomType === 'tournament') return tournamentTimeBankRules(this.room.tourney?.tb ?? null);
-    return timeBankRulesFor(t.timeBank, t.roomType);
-  }
-
   /** After a hand, for each member dealt in who still has their seat: one more hand, and the refill when it is due. */
   private refillTimeBanks(h: HandEngine) {
     const rules = this.room.bankRules;
     if (!rules) return;
     for (const p of h.startingSeats) {
-      const i = this.seatIndexOf(p.playerId);
+      const i = seatIndexOf(this.room, p.playerId);
       const s = i === null ? null : this.room.seats[i]!;
       if (!s?.bank || s.bot) continue;
       const hands = s.bank.hands + 1;
@@ -2585,16 +2380,6 @@ export class TableRoom extends DurableObject<Env> {
     return Date.now() - b.at < BANK_KEEP_MS ? { ms: b.ms, hands: b.hands } : null;
   }
 
-  /** The member's bank here: their seat's, or the one kept since they last sat (what `dealTimeBanks` will give back). */
-  private bankOf(userId: string): { ms: number; hands: number } | null {
-    const i = this.seatIndexOf(userId);
-    const s = i === null ? null : this.room.seats[i]!;
-    if (!s || s.bot) return null;
-    if (s.bank) return s.bank;
-    const b = this.room.banks?.[userId];
-    return b && Date.now() - b.at < BANK_KEEP_MS ? { ms: b.ms, hands: b.hands } : null;
-  }
-
   /** Adds to the current hand's time bank counters (written with its record; statistics only). */
   private countTimeBank(handId: string, metric: TimeBankMetric, n: number) {
     if (this.room.tbCount?.handId !== handId) this.room.tbCount = { handId, n: {} };
@@ -2619,7 +2404,7 @@ export class TableRoom extends DurableObject<Env> {
     // A closing table or a maintenance under way: the hand plays out at its normal pace. (Not `table_closed`: a client
     // takes that as the table gone and stops, while this hand still has to be played.)
     if (this.room.closing) throw new CommandError('time_bank_off', 'table is closing');
-    if (this.inMaintenance()) throw new CommandError('maintenance', 'service maintenance');
+    if (inMaintenance(this.maint, Date.now())) throw new CommandError('maintenance', 'service maintenance');
     if (seat.bank.ms < TIME_BANK_MIN_USE_MS) {
       // (Counted with the next save; nothing else changed.)
       this.countTimeBank(h.handId, 'tb_empty', 1);
@@ -2653,6 +2438,7 @@ export class TableRoom extends DurableObject<Env> {
 
   /** Arm the single DO alarm for the earliest pending deadline. */
   private async schedule() {
+    await this.offerHeldSeat();
     if (this.trackEmpty(Date.now())) await this.ctx.storage.put('room', this.room);
     const times: number[] = [];
     if (this.room.emptySince) times.push(this.room.emptySince + this.idleCloseMs());
@@ -2680,7 +2466,7 @@ export class TableRoom extends DurableObject<Env> {
       if (m.startsAt > Date.now()) times.push(m.startsAt);
       times.push(m.endsAt);
     }
-    if (!this.loaded || this.unfinishedWork()) times.push(Date.now() + RETRY_MS);
+    if (!this.loaded || unfinishedWork(this.table, this.room, this.hand, this.unrecorded.size)) times.push(Date.now() + RETRY_MS);
     if (times.length === 0) {
       await this.ctx.storage.deleteAlarm();
       return;
@@ -2689,95 +2475,109 @@ export class TableRoom extends DurableObject<Env> {
   }
 
   override async alarm() {
+    // What a player can still answer is judged by when the alarm came, not by when its turn in the queue does or D1
+    // answers: a command that reached the room before its deadline waits behind this run, and must find its turn there.
+    const at = Date.now();
     await this.run(async () => {
       if (!this.tableId) return;
       try {
-        await this.ensureLoaded();
+        await this.alarmRun(at);
       } catch (e) {
-        if (e instanceof CommandError) return; // the table row is gone
-        // D1 unreachable: keep retrying here rather than rely on the runtime's few alarm retries.
-        this.fault('alarm: load failed; will retry', e);
+        // Tried again here for as long as it takes: the runtime gives an alarm up after a few retries, and a table without
+        // one stands still until somebody sends something.
+        this.fault('alarm failed; will retry', e);
         await this.ctx.storage.setAlarm(Date.now() + RETRY_MS);
-        return;
       }
-      if (this.unfinishedWork()) await this.finishWorkSafely();
-      const now = Date.now();
-      // Turn timer (a table bot moves once it has thought; if it could not, the clock decides as for anyone).
-      if (this.hand && !this.hand.isSettled) {
-        const d = this.hand.deadline();
-        const actor = this.hand.actorId();
-        const botAt = this.botActAt();
-        const played = botAt !== null && botAt <= now && (await this.playBotTurn(now));
-        if (!played && d && actor && d <= now) await this.timeOutTurn(actor, d, now);
-      }
-      // Waitlist reservation expiry.
-      if (this.room.reservation && this.room.reservation.until <= now) {
-        const expired = this.room.reservation;
-        this.room.waitlist = this.room.waitlist.filter((w) => w.userId !== expired.userId);
-        this.room.reservation = null;
-        await this.save();
-        this.broadcast();
-      }
-      // Long sit-outs stand up (not at a tournament table).
-      for (let i = 0; i < this.room.seats.length && this.table?.roomType !== 'tournament'; i++) {
-        const s = this.room.seats[i];
-        if (s?.sittingOut && s.sitOutSince && s.sitOutSince + SIT_OUT_STAND_UP_MS <= now && s.phase === 'seated' && !this.handHasPlayer(s.userId)) {
-          try {
-            await this.standUp(i);
-            this.broadcast([{ kind: 'leave', seatIndex: i }]);
-          } catch (e) {
-            // Left 'cashing' for the retry; the rest of the alarm (turn timers, the next hand) still runs.
-            this.fault('cash-out failed; will retry', e);
-          }
-        }
-      }
-      // Maintenance start and end. At each D1 is asked once more, since an admin may have moved, extended or cancelled
-      // it without this room hearing; when it is over, a seat freed meanwhile goes to the waitlist and dealing starts again.
-      let ended = false;
-      const m = this.maint;
-      if (m && !this.room.closed && (m.endsAt <= now || (m.startsAt <= now && !this.maintShown))) {
-        const read = ++this.maintReads;
-        try {
-          this.takeMaint(await loadMaintenance(this.env.DB, now), read);
-        } catch (e) {
-          // At the end, over by this room's clock: play resumes (a window still running reaches the room with its next
-          // D1 write). At the start, the window as planned holds.
-          if (m.endsAt <= now) this.takeMaint(null, read);
-          this.fault('maintenance check failed', e);
-        }
-        ended = !this.inMaintenance(now);
-      }
-      if (!this.room.closed && (ended || this.inMaintenance(now) !== this.maintShown)) {
-        if (!this.inMaintenance(now)) await this.offerFreedSeat();
-        this.broadcast();
-        await this.afterChange();
-      }
-      // Table bots sit down or leave.
-      if (!this.room.closed) {
-        const plan = this.botPlan();
-        if (plan.leave.length || (plan.join && (this.room.botRetryAt ?? 0) <= now)) await this.balanceBots(plan);
-      }
-      // A finished tournament's table closes once its result has been on screen for a while.
-      const tn = this.room.tourney;
-      if (tn?.closeAt && tn.closeAt <= now && !this.room.closing) await this.beginClose();
-      // Next hand.
-      if (this.room.nextHandAt && this.room.nextHandAt <= now && (!this.hand || this.hand.isSettled)) {
-        // What the hand that goes now would have shown a rabbit hunt stays answerable a little longer (saved with the deal).
-        this.room.lastRabbit = this.hand && this.room.settledHandId === this.hand.handId ? keepRabbit(this.hand, now) : null;
-        this.hand = null;
-        await this.startHand();
-      }
-      // A member room nobody has sat in for a while closes itself.
-      if (this.room.emptySince && this.room.emptySince + this.idleCloseMs() <= now && !this.room.closing && this.room.seats.every((s) => !s)) {
-        await this.beginClose();
-      }
-      // A closed room keeps its chat only while players can still report from it.
-      if (this.room.closed && this.room.closedAt && this.room.closedAt + PLAYER_REPORT_WINDOW_MS <= now && this.chat.length) {
-        this.chat = [];
-        await this.ctx.storage.delete('chat');
-      }
-      await this.schedule();
     });
+  }
+
+  private async alarmRun(at: number) {
+    try {
+      await this.ensureLoaded();
+    } catch (e) {
+      if (e instanceof CommandError) return; // the table row is gone
+      // D1 unreachable: keep retrying here rather than rely on the runtime's few alarm retries.
+      this.fault('alarm: load failed; will retry', e);
+      await this.ctx.storage.setAlarm(Date.now() + RETRY_MS);
+      return;
+    }
+    // Turn timer (a table bot moves once it has thought; if it could not, the clock decides as for anyone). Before
+    // anything that waits for D1; a turn that runs out meanwhile is the next alarm's.
+    if (this.hand && !this.hand.isSettled) {
+      const t = Date.now();
+      const d = this.hand.deadline();
+      const actor = this.hand.actorId();
+      const botAt = this.botActAt();
+      const played = botAt !== null && botAt <= t && (await this.playBotTurn(t));
+      if (!played && d && actor && d <= at) await this.timeOutTurn(actor, d, t);
+    }
+    if (unfinishedWork(this.table, this.room, this.hand, this.unrecorded.size)) await this.finishWorkSafely();
+    const now = Date.now();
+    // Waitlist reservation expiry.
+    if (this.room.reservation && this.room.reservation.until <= at) {
+      this.leaveWaitlist(this.room.reservation.userId);
+      await this.save();
+      this.broadcast();
+    }
+    // Long sit-outs stand up (not at a tournament table).
+    for (let i = 0; i < this.room.seats.length && this.table?.roomType !== 'tournament'; i++) {
+      const s = this.room.seats[i];
+      if (s?.sittingOut && s.sitOutSince && s.sitOutSince + SIT_OUT_STAND_UP_MS <= at && s.phase === 'seated' && !handHasPlayer(this.hand, s.userId)) {
+        try {
+          await this.standUp(i);
+          this.broadcast([{ kind: 'leave', seatIndex: i }]);
+        } catch (e) {
+          // Left 'cashing' for the retry; the rest of the alarm (the next hand) still runs.
+          this.fault('cash-out failed; will retry', e);
+        }
+      }
+    }
+    // Maintenance start and end. At each D1 is asked once more, since an admin may have moved, extended or cancelled
+    // it without this room hearing; when it is over, a seat freed meanwhile goes to the waitlist and dealing starts again.
+    let ended = false;
+    const m = this.maint;
+    if (m && !this.room.closed && (m.endsAt <= now || (m.startsAt <= now && !this.maintShown))) {
+      const read = ++this.maintReads;
+      try {
+        this.takeMaint(await loadMaintenance(this.env.DB, now), read);
+      } catch (e) {
+        // At the end, over by this room's clock: play resumes (a window still running reaches the room with its next
+        // D1 write). At the start, the window as planned holds.
+        if (m.endsAt <= now) this.takeMaint(null, read);
+        this.fault('maintenance check failed', e);
+      }
+      ended = !inMaintenance(this.maint, now);
+    }
+    if (!this.room.closed && (ended || inMaintenance(this.maint, now) !== this.maintShown)) {
+      if (!inMaintenance(this.maint, now)) await this.offerFreedSeat();
+      this.broadcast();
+      await this.afterChange();
+    }
+    // Table bots sit down or leave.
+    if (!this.room.closed) {
+      const plan = this.botPlan();
+      if (plan.leave.length || (plan.join && (this.room.botRetryAt ?? 0) <= now)) await this.balanceBots(plan);
+    }
+    // A finished tournament's table closes once its result has been on screen for a while.
+    const tn = this.room.tourney;
+    if (tn?.closeAt && tn.closeAt <= now && !this.room.closing) await this.beginClose();
+    // Next hand.
+    if (this.room.nextHandAt && this.room.nextHandAt <= now && (!this.hand || this.hand.isSettled)) {
+      // What the hand that goes now would have shown a rabbit hunt stays answerable a little longer (saved with the deal).
+      this.room.lastRabbit = this.hand && this.room.settledHandId === this.hand.handId ? keepRabbit(this.hand, now) : null;
+      this.hand = null;
+      await this.startHand();
+    }
+    // A member room nobody has sat in for a while closes itself.
+    if (this.room.emptySince && this.room.emptySince + this.idleCloseMs() <= now && !this.room.closing && this.room.seats.every((s) => !s)) {
+      await this.beginClose();
+    }
+    // A closed room keeps its chat only while players can still report from it.
+    if (this.room.closed && this.room.closedAt && this.room.closedAt + PLAYER_REPORT_WINDOW_MS <= now && this.chat.length) {
+      this.chat = [];
+      await this.ctx.storage.delete('chat');
+    }
+    await this.schedule();
   }
 
   /**
@@ -2794,7 +2594,7 @@ export class TableRoom extends DurableObject<Env> {
     this.countTimeBank(handId, 'tb_timeout', 1);
     if (extended) this.countTimeBank(handId, 'tb_expired', 1);
     if (now - d > OVERDUE_MS) this.countTimeBank(handId, 'tb_late', 1);
-    const seat = this.room.seats[this.seatIndexOf(actor) ?? -1];
+    const seat = this.room.seats[seatIndexOf(this.room, actor) ?? -1];
     if (seat && !seat.bot) {
       seat.timeouts += 1;
       if (seat.timeouts >= TIMEOUTS_BEFORE_SIT_OUT && !seat.sittingOut) {
@@ -2834,19 +2634,6 @@ export class TableRoom extends DurableObject<Env> {
 
   // ------------------------------------------------------------------ table bots
 
-  /** The seat of `userId` when a table bot holds it. */
-  private botSeat(userId: string): SeatState | null {
-    const i = this.seatIndexOf(userId);
-    const s = i === null ? null : this.room.seats[i]!;
-    return s?.bot ? s : null;
-  }
-
-  /** Whether bots may sit here: an official table that allows them, open, while the service has them on. */
-  private botsAllowed(): boolean {
-    const t = this.table!;
-    return t.roomType === 'official' && t.bots.enabled && t.botPolicyOn && t.status === 'open' && !this.room.closing && !this.room.closed;
-  }
-
   /**
    * What the table's bots should do now. Members always come first: bots sit only beside enough members who are
    * playing, never past the table's limits, never ahead of a member waiting for a seat; and they leave — between hands
@@ -2875,8 +2662,8 @@ export class TableRoom extends DurableObject<Env> {
         if (!s.sittingOut) playing++;
       }
     });
-    const allowed = this.botsAllowed();
-    const waiting = t.bots.yieldSeat ? Math.max(0, this.room.waitlist.length - this.openSeats() - leaving) : 0;
+    const allowed = botsAllowed(this.table!, this.room);
+    const waiting = t.bots.yieldSeat ? Math.max(0, this.room.waitlist.length - openSeats(this.room, this.hand) - leaving) : 0;
     let keep = staying.length;
     let reason = 'limit';
     if (!allowed) {
@@ -2889,7 +2676,7 @@ export class TableRoom extends DurableObject<Env> {
       if (waiting > 0) reason = 'yield';
       keep = Math.max(0, Math.min(staying.length - waiting, t.bots.max, t.bots.fillTo - members));
     }
-    const inHand = (i: number) => (this.handHasPlayer(this.room.seats[i]!.userId) ? 1 : 0);
+    const inHand = (i: number) => (handHasPlayer(this.hand, this.room.seats[i]!.userId) ? 1 : 0);
     const order = [...staying].sort((a, b) => inHand(a) - inHand(b) || this.room.seats[b]!.joinedAt - this.room.seats[a]!.joinedAt);
     const leave = order.slice(0, staying.length - keep);
     const join =
@@ -2899,11 +2686,11 @@ export class TableRoom extends DurableObject<Env> {
       !pending &&
       !t.entryBlocked &&
       !t.handsPaused &&
-      !this.inMaintenance() &&
+      !inMaintenance(this.maint, Date.now()) &&
       playing >= t.bots.minHumans &&
       staying.length < t.bots.max &&
       members + staying.length < t.bots.fillTo &&
-      this.openSeats() > 0 &&
+      openSeats(this.room, this.hand) > 0 &&
       this.room.waitlist.length === 0 &&
       !this.room.reservation;
     return { leave, reason, join };
@@ -2918,7 +2705,7 @@ export class TableRoom extends DurableObject<Env> {
       await this.save();
       await this.logBot('leave', s.userId, plan.reason);
       // In the hand: it plays it out and stands up when it settles.
-      if (this.handHasPlayer(s.userId)) continue;
+      if (handHasPlayer(this.hand, s.userId)) continue;
       try {
         await this.standUp(i);
         left.push({ kind: 'leave', seatIndex: i });
@@ -2942,7 +2729,7 @@ export class TableRoom extends DurableObject<Env> {
    */
   private async seatBot() {
     const t = this.table!;
-    const seatIndex = this.room.seats.findIndex((s, i) => !s && i < t.maxSeats && !this.handHolds(i));
+    const seatIndex = this.room.seats.findIndex((s, i) => !s && i < t.maxSeats && !handHolds(this.hand, i));
     if (seatIndex < 0) return;
     let failure: string = 'busy';
     try {
@@ -3001,11 +2788,14 @@ export class TableRoom extends DurableObject<Env> {
     await this.logBot(failure === 'fund_exhausted' ? 'fund_exhausted' : 'join_failed', null, failure);
   }
 
-  /** When the table bot to act moves: once it has thought a moment (the same moment however often this is asked). */
+  /**
+   * When the table bot to act moves: once it has thought a moment (the same moment however often this is asked). Null
+   * also for a turn it already could not move on: the clock decides that one.
+   */
   private botActAt(): number | null {
     const h = this.hand;
     const actor = h && !h.isSettled ? h.actorId() : null;
-    if (!h || !actor || !h.deadline() || h.isStalled() || !this.botSeat(actor)) return null;
+    if (!h || !actor || !h.deadline() || h.isStalled() || !botSeat(this.room, actor) || this.botStuck === `${h.handId}:${h.version}`) return null;
     const turnMs = h.rules.turnMs;
     const think = BOT_THINK_MS.min + Math.round(unitHash(`${h.handId}:${h.version}`) * (BOT_THINK_MS.max - BOT_THINK_MS.min));
     // From the start of its turn (a bot has no time bank, so its deadline is always the table's turn time).
@@ -3022,7 +2812,7 @@ export class TableRoom extends DurableObject<Env> {
   private async playBotTurn(now: number): Promise<boolean> {
     const h = this.hand!;
     const actor = h.actorId();
-    const seat = actor ? this.botSeat(actor) : null;
+    const seat = actor ? botSeat(this.room, actor) : null;
     if (!actor || !seat?.bot) return false;
     const plannedAt = this.botActAt();
     let failed: string | null = null;
@@ -3046,6 +2836,7 @@ export class TableRoom extends DurableObject<Env> {
       r = await h.act(actor, { type }, `bot-safe-${h.version}`, now);
       if (!r.ok) {
         this.fault('bot turn failed', new Error(r.reason));
+        this.botStuck = `${h.handId}:${h.version}`;
         return false;
       }
     }
@@ -3054,8 +2845,9 @@ export class TableRoom extends DurableObject<Env> {
       const lagMs = plannedAt === null ? 0 : now - plannedAt;
       this.room.botStats = countMove(this.room.botStats, now, seat.bot, { lagMs, fallback: fellBack || !!failed, failed: !!failed });
     }
-    if (failed) await this.logBot('action_failed', actor, failed);
     await this.progress(r.cues);
+    // (After the move is out: the line is D1's, and the next player's clock is running.)
+    if (failed) await this.logBot('action_failed', actor, failed);
     return true;
   }
 
@@ -3125,17 +2917,6 @@ export class TableRoom extends DurableObject<Env> {
     }
   }
 
-  /**
-   * Work a failed D1 call left behind: a buy-in, leave or cash-out cut short, a close, a finished hand not yet recorded.
-   */
-  private unfinishedWork(): boolean {
-    if (this.unrecorded.size > 0 || this.room.tourney?.dirty || (this.room.mtt?.due && !this.room.closed)) return true;
-    if (this.room.closing && !this.room.closed && !(this.hand && !this.hand.isSettled)) return true;
-    return this.room.seats.some(
-      (s) => s && (s.phase === 'pending' || ((s.phase === 'cashing' || (s.phase === 'seated' && s.leaveAfterHand)) && !this.waitsForHand(s))),
-    );
-  }
-
   private async finishWorkSafely() {
     try {
       const { cues, notices } = await this.recoverPendingSeats();
@@ -3147,6 +2928,8 @@ export class TableRoom extends DurableObject<Env> {
       if (this.room.closing && !this.room.closed) await this.continueClose();
       this.broadcast(cues);
       this.notify(notices);
+      // A buy-in confirmed here may be the second player the table was waiting for.
+      await this.afterChange();
     } catch (e) {
       this.fault('retry failed; will retry', e);
     }
@@ -3219,7 +3002,7 @@ export class TableRoom extends DurableObject<Env> {
    */
   private reportContext(target: string, reporter: string) {
     const connected = this.connectedUsers();
-    const present = (u: string) => this.seatIndexOf(u) !== null || connected.has(u) || this.chat.some((l) => l.userId === u);
+    const present = (u: string) => seatIndexOf(this.room, u) !== null || connected.has(u) || this.chat.some((l) => l.userId === u);
     const live = this.hand && !this.hand.isSettled;
     return {
       tableName: this.table?.name ?? '',
@@ -3239,6 +3022,88 @@ export class TableRoom extends DurableObject<Env> {
     } catch {
       /* already closing */
     }
+  }
+
+  /** Closes a connection whose sign-in is over. The page reconnects if it has another, and asks to sign in if not. */
+  private endSignedOut(ws: WebSocket) {
+    try {
+      ws.close(SIGNED_OUT_CLOSE, 'signed out');
+    } catch {
+      /* already closing */
+    }
+  }
+
+  /** A handshake whose sign-in is over: accepted only to say so (close 4005), and never counted as a connection. */
+  private refuseSignedOut(): Response {
+    const pair = new WebSocketPair();
+    pair[1].accept();
+    this.endSignedOut(pair[1]);
+    return new Response(null, { status: 101, webSocket: pair[0] });
+  }
+
+  /** A sign-in ended (a logout, a password change): the connections opened with it close. Seats and the hand stay. */
+  private signOut(q: URLSearchParams): number {
+    const now = Date.now();
+    const r: Revoke = { user: q.get('user') ?? '', session: q.get('session') ?? undefined, except: q.get('except') ?? undefined, at: Number(q.get('at')) || now };
+    this.signOuts = [...this.signOuts.filter((o) => now - o.at < REVOKE_WINDOW_MS), r];
+    let sockets = 0;
+    for (const ws of this.ctx.getWebSockets(r.user)) {
+      const a = this.att(ws);
+      if (ws.readyState !== WebSocket.OPEN || !revokes(r, { ...a, authAt: a.authAt ?? 0 })) continue;
+      ws.serializeAttachment({ ...a, kicked: true });
+      this.endSignedOut(ws);
+      sockets++;
+    }
+    return sockets;
+  }
+
+  /**
+   * Chips leave the wallet on a sign-in that still exists: one a sign-out this room was not told of ended is not
+   * carried out, and its connection ends, as does one that carries no sign-in (it opens again with its own).
+   */
+  private async assertSignedIn(a: Attachment) {
+    if (a.sessionId === undefined || !(await signInExists(this.env.DB, a.sessionId))) throw new SignedOut();
+  }
+
+  /**
+   * A sign-out this room was not told of: reads the sign-ins of the connections not looked at for SWEEP_MS, in the
+   * background of play, and closes those that are gone. While D1 cannot answer, connections stay as they are.
+   */
+  private checkSignIns(): Promise<void> {
+    if (this.signInCheck) return this.signInCheck;
+    const now = Date.now();
+    if (now < this.signInRetryAt) return Promise.resolve();
+    const due = this.sockets().filter((ws) => {
+      const a = this.att(ws);
+      return now - (a.checkedAt ?? a.connectedAt) >= (a.checkMs ?? SWEEP_MS);
+    });
+    if (due.length === 0) return Promise.resolve();
+    this.signInCheck = (async () => {
+      const ids = [...new Set(due.flatMap((ws) => this.att(ws).sessionId ?? []))];
+      const reads: D1PreparedStatement[] = [];
+      for (let i = 0; i < ids.length; i += SWEEP_CHUNK) {
+        const part = ids.slice(i, i + SWEEP_CHUNK);
+        reads.push(this.env.DB.prepare(liveSessionsSql(part.length)).bind(...part));
+      }
+      const live = new Set(reads.length ? (await this.env.DB.batch<{ id: string }>(reads)).flatMap((r) => r.results.map((row) => row.id)) : []);
+      for (const ws of due) {
+        const a = this.att(ws);
+        if (a.kicked || ws.readyState !== WebSocket.OPEN) continue;
+        if (a.sessionId !== undefined && live.has(a.sessionId)) ws.serializeAttachment({ ...a, checkedAt: now });
+        else {
+          ws.serializeAttachment({ ...a, kicked: true });
+          this.endSignedOut(ws);
+        }
+      }
+    })()
+      .catch((e) => {
+        this.signInRetryAt = Date.now() + SWEEP_RETRY_MS;
+        console.warn('table sign-in check failed', e instanceof Error ? e.message : String(e));
+      })
+      .finally(() => {
+        this.signInCheck = null;
+      });
+    return this.signInCheck;
   }
 
   /**
@@ -3263,22 +3128,21 @@ export class TableRoom extends DurableObject<Env> {
       sockets++;
     }
     const waiting = this.room.waitlist.some((w) => w.userId === userId);
-    const i = this.seatIndexOf(userId);
+    const i = seatIndexOf(this.room, userId);
     let seat: 'none' | 'kept' | 'left' | 'after_hand' | 'retrying' = i === null ? 'none' : 'kept';
     await this.save();
     // A tournament seat stays: its player is dealt in and checks or folds once they time out (docs/TOURNAMENT.md).
     if (leave && this.table?.roomType !== 'tournament') {
       if (waiting || this.room.reservation?.userId === userId) {
-        this.room.waitlist = this.room.waitlist.filter((w) => w.userId !== userId);
-        if (this.room.reservation?.userId === userId) this.room.reservation = null;
+        this.leaveWaitlist(userId);
         await this.save();
       }
       if (i !== null) {
         try {
           await this.leave(userId);
           // Still seated and in the hand: their fold waits for their turn, or they are all in (a fold stands them up at once).
-          const j = this.seatIndexOf(userId);
-          seat = j === null ? 'left' : this.room.seats[j]!.phase === 'seated' && this.handHasPlayer(userId) ? 'after_hand' : 'retrying';
+          const j = seatIndexOf(this.room, userId);
+          seat = j === null ? 'left' : this.room.seats[j]!.phase === 'seated' && handHasPlayer(this.hand, userId) ? 'after_hand' : 'retrying';
         } catch (e) {
           // A cash-out cut short stays 'cashing' (a buy-in or top-up not confirmed stays as it was, marked as leaving):
           // the retry alarm finishes it.
@@ -3292,390 +3156,7 @@ export class TableRoom extends DurableObject<Env> {
     return { ok: true, sockets, seat, waitlist: waiting };
   }
 
-  /**
-   * The room as the admin table page shows it, with what looks wrong (`issues`). Never cards: no hole cards and no
-   * deck, only what everyone at the table can already see. `known` is the table row this room is working from, for the
-   * api to compare with D1 (a setting that never reached the room).
-   */
-  private async adminStatus() {
-    const connected = this.connectedUsers();
-    const t = this.table!;
-    const h = this.hand;
-    const live = !!h && !h.isSettled;
-    const now = Date.now();
-    const deadline = live ? h!.deadline() : null;
-    const alarmAt = await this.ctx.storage.getAlarm();
-    const issues = this.issuesAt(now, alarmAt);
-    const tn = this.room.tourney;
-    const nextRules = this.nextBankRules();
-    return {
-      tableId: this.tableId,
-      handNumber: this.room.handNumber,
-      handInProgress: live,
-      stage: h?.stage ?? null,
-      closing: this.room.closing,
-      closed: this.room.closed,
-      connections: this.sockets().length,
-      bots: {
-        allowed: this.botsAllowed(),
-        settings: t.bots,
-        policyOn: t.botPolicyOn,
-        retryAt: this.room.botRetryAt ?? null,
-        failures: this.room.botFails ?? 0,
-      },
-      chipsOnTable: this.room.seats.reduce((a, s) => a + (s ? (live ? (h!.finalStacks().get(s.userId) ?? s.stack) : s.stack) : 0), 0) + (live ? h!.handView().potTotal : 0),
-      seats: this.room.seats.map((s, i) =>
-        s
-          ? {
-              seatIndex: i,
-              userId: s.userId,
-              nickname: s.nickname,
-              stack: s.stack,
-              phase: s.phase,
-              sittingOut: s.sittingOut,
-              connected: connected.has(s.userId),
-              buyIn: s.buyIn,
-              inHand: this.handHasPlayer(s.userId),
-              // Folded in the hand being played at a cash table: a leave stands them up now, not once it ends.
-              folded: this.foldedOut(s),
-              leaveAfterHand: s.leaveAfterHand,
-              timeouts: s.timeouts,
-              sitOutSince: s.sitOutSince,
-              topUp: s.topUp ? { state: s.topUp.state, amount: s.topUp.amount, auto: !!s.topUp.auto } : null,
-              tableSessionId: s.tableSessionId,
-              bot: s.bot ?? null,
-              ...(s.bot ? { botStyle: s.botStyle ?? styleFor(s.userId), botProfile: s.botProfile ?? null } : {}),
-              // Read only: no one sets a member's time.
-              timeBank: s.bank ? { ms: s.bank.ms, hands: s.bank.hands } : null,
-            }
-          : null,
-      ),
-      // Empty seats the hand being played still deals to (their players folded and left, paid): free once it ends.
-      heldSeats: this.room.seats.flatMap((s, i) => (!s && this.handHolds(i) ? [i] : [])),
-      // The running turn's clock: when it began, the table's turn time, time bank time added, the deadline, the alarm.
-      timer:
-        live && deadline
-          ? { turnStartedAt: h!.turnStartedAt, baseMs: h!.rules.turnMs, extraMs: h!.turnExtraMs, deadline, alarmAt, lateMs: Math.max(0, now - deadline) }
-          : null,
-      timeBank: {
-        // The rules of the hand being played (or the last one), and those the next hand will get from the policy as
-        // this room last read it.
-        hand: this.room.bankRules ?? null,
-        next: nextRules,
-        policyVersion: t.timeBank?.version ?? null,
-        kept: Object.values(this.room.banks ?? {}).filter((b) => now - b.at < BANK_KEEP_MS).length,
-        handUses: live && this.room.tbCount?.handId === h!.handId ? (this.room.tbCount.n.tb_use ?? 0) : 0,
-      },
-      // The social policy version this room last read (null: none, the defaults) and whether reactions are taken here.
-      social: { policyVersion: t.social?.version ?? null, reactions: !!reactionRulesOf(t.social) },
-      waitlist: this.room.waitlist.length,
-      paused: t.handsPaused,
-      maintenance: this.maint ? { ...this.maint, active: this.inMaintenance(now) } : null,
-      hand: live ? { id: h!.handId, stage: h!.stage, actorSeat: h!.handView().actorSeat, deadline, stalled: h!.isStalled() } : null,
-      settledHandId: this.room.settledHandId,
-      nextHandAt: this.room.nextHandAt,
-      reservation: this.room.reservation ? { seatIndex: this.room.reservation.seatIndex, until: this.room.reservation.until } : null,
-      unrecordedHands: this.unrecorded.size,
-      alarmAt,
-      version: this.room.version,
-      known: { status: t.status, entryBlocked: t.entryBlocked, handsPaused: t.handsPaused },
-      // The tournament as this room plays it (read only: no stack, card, winner or place is set from here).
-      tournament: tn
-        ? {
-            id: tn.id,
-            status: tn.status,
-            level: tn.level,
-            levelCount: tn.levels.length,
-            levelEndsAt: tn.levelEndsAt,
-            levelLeftMs: tn.levelLeftMs,
-            clockStoppedAt: tn.stoppedAt,
-            pauseRequested: tn.pauseRequested,
-            hands: tn.hands,
-            playersLeft: playersLeft(tn),
-            entrants: Object.keys(tn.players).length,
-            places: tn.places.map((p) => ({ userId: p.userId, nickname: p.nickname, place: p.place, hand: p.hand })),
-            unsynced: tn.dirty,
-            closeAt: tn.closeAt,
-          }
-        : null,
-      issues,
-      at: now,
-    };
-  }
-
-  /**
-   * The control center's summary of this room (docs/CONTROL_CENTER.md): what a spectator at the table sees, at any
-   * table, with the room's `issues`. Never a card a player holds, a card shown after the hand, the showdown or the deck,
-   * and no one's waitlist place. Reading it changes nothing: no socket, no spectator, no write.
-   */
-  private async monitorSummary(): Promise<MonitorRoom> {
-    const t = this.table!;
-    const h = this.hand;
-    const live = !!h && !h.isSettled;
-    const now = Date.now();
-    const connected = this.connectedUsers();
-    const muck = h ? this.muckOf(h) : undefined;
-    const info = h ? h.seatInfo(null, muck) : null;
-    const hv = h ? h.handView(muck) : null;
-    const deadline = live ? h!.deadline() : null;
-    const seats = this.room.seats.map((s, i): MonitorSeat => {
-      if (!s) {
-        const held = this.handHolds(i);
-        return {
-          seatIndex: i,
-          state: 'empty',
-          ...(held ? { held: true } : {}),
-          stack: 0,
-          streetBet: held ? (info?.get(i)?.streetBet ?? 0) : 0,
-          connected: false,
-          lastAction: null,
-          hasCards: false,
-          leaving: false,
-          timeouts: 0,
-          sitOutSince: null,
-          phase: null,
-          topUp: null,
-        };
-      }
-      // As in `view`: the hand's word on a seat is about the player it dealt there.
-      const hi = h?.startingSeats.some((p) => p.seatIndex === i && p.playerId === s.userId) ? info?.get(i) : undefined;
-      let state: MonitorSeat['state'] = s.sittingOut ? 'sittingOut' : 'waiting';
-      if (hi?.inHand) state = hi.folded ? 'folded' : hi.allIn ? 'allin' : 'active';
-      return {
-        seatIndex: i,
-        state,
-        userId: s.userId,
-        nickname: s.nickname,
-        ...(s.bot ? { bot: s.bot, botStyle: s.botStyle ?? styleFor(s.userId) } : {}),
-        stack: hi && !h!.isSettled ? hi.stack : s.stack,
-        streetBet: hi?.streetBet ?? 0,
-        connected: !!s.bot || connected.has(s.userId),
-        lastAction: hi?.lastAction ?? null,
-        hasCards: !!hi?.inHand && !hi.folded,
-        leaving: s.leaveAfterHand,
-        timeouts: s.timeouts,
-        sitOutSince: s.sitOutSince,
-        phase: s.phase === 'seated' ? null : s.phase,
-        topUp: s.topUp?.state ?? null,
-      };
-    });
-    const tn = t.roomType === 'tournament' ? this.room.tourney : undefined;
-    const blinds = tn ? blindsAt(tn.levels, tn.level) : null;
-    const res = this.room.reservation;
-    return {
-      tableId: t.id,
-      version: this.room.version,
-      status: this.room.closed ? 'closed' : this.room.closing ? 'closing' : live ? 'playing' : 'waiting',
-      handNumber: this.room.handNumber,
-      // The board and the pot are what every player at the table sees; a result's cards are left out.
-      hand: hv
-        ? {
-            stage: hv.stage,
-            buttonSeat: hv.buttonSeat,
-            sbSeat: hv.sbSeat,
-            bbSeat: hv.bbSeat,
-            board: hv.board,
-            potTotal: hv.potTotal,
-            actorSeat: hv.actorSeat,
-            turn: live && deadline ? { startedAt: h!.turnStartedAt, baseMs: h!.rules.turnMs, extraMs: h!.turnExtraMs, deadline } : null,
-          }
-        : null,
-      nextHandAt: t.handsPaused || tn?.pauseRequested || (this.room.nextHandAt && this.inMaintenance(this.room.nextHandAt)) ? null : this.room.nextHandAt,
-      paused: t.handsPaused,
-      maintenance: this.inMaintenance(now),
-      entryBlocked: t.entryBlocked,
-      waitlist: this.room.waitlist.length,
-      spectators: this.spectatorsOf(connected),
-      connections: this.sockets().length,
-      reservation: res && res.until > now ? { seatIndex: res.seatIndex, until: res.until } : null,
-      tournament:
-        tn && blinds
-          ? {
-              id: tn.id,
-              status: tn.status,
-              level: tn.level,
-              levelCount: tn.levels.length,
-              smallBlind: blinds.sb,
-              bigBlind: blinds.bb,
-              levelEndsAt: tn.levelEndsAt,
-              paused: tn.pauseRequested,
-              playersLeft: playersLeft(tn),
-              entrants: Object.keys(tn.players).length,
-            }
-          : null,
-      seats,
-      issues: this.issuesAt(now, await this.ctx.storage.getAlarm()),
-      at: now,
-    };
-  }
-
-  /** What looks wrong in this room now: the admin table page's and the control center's `issues`. */
-  private issuesAt(now: number, alarmAt: number | null): string[] {
-    const t = this.table!;
-    const h = this.hand;
-    const live = !!h && !h.isSettled;
-    const deadline = live ? h!.deadline() : null;
-    const issues: string[] = [];
-    if (live && h!.isStalled()) issues.push('stalled_hand');
-    if (deadline && deadline + OVERDUE_MS < now) issues.push('turn_overdue');
-    // (No hand is due while the table is paused or the service is in maintenance.)
-    const dealing = this.dealsNow();
-    if (!live && dealing && this.room.nextHandAt && this.room.nextHandAt + OVERDUE_MS < now) issues.push('next_hand_overdue');
-    if (!live && dealing && !this.room.nextHandAt && !this.room.closing && t.status === 'open' && this.eligibleSeats().length >= 2) issues.push('no_hand_scheduled');
-    if (this.room.seats.some((s) => s?.phase === 'pending')) issues.push('pending_seat');
-    if (this.room.seats.some((s) => s?.phase === 'cashing' && !this.waitsForHand(s))) issues.push('cashing_seat');
-    if (this.room.seats.some((s) => s?.topUp?.state === 'debiting')) issues.push('topup_debiting');
-    if (this.unrecorded.size > 0) issues.push('unrecorded_hands');
-    if (this.room.closing && !this.room.closed && !live) issues.push('close_unfinished');
-    if (this.unfinishedWork() && !alarmAt) issues.push('no_retry_alarm');
-    // A running turn whose alarm is missing or set past its deadline: nothing would time it out.
-    if (live && deadline && !h!.isStalled() && (!alarmAt || alarmAt > Math.max(deadline, now) + 1_000)) issues.push('timer_unarmed');
-    if (this.room.tourney?.dirty) issues.push('tournament_unsynced');
-    // A multi-table tournament's coordinator not answering: the table deals nothing until it does.
-    if (this.room.mtt?.due && !this.room.closed && !(this.hand && !this.hand.isSettled)) issues.push('tournament_unanswered');
-    return issues;
-  }
-
   // ------------------------------------------------------------------ projection
-
-  private view(a: Attachment, connected: Set<string>): TableView {
-    const t = this.table!;
-    const h = this.hand;
-    const mySeat = this.seatIndexOf(a.userId);
-    const isSeated = mySeat !== null;
-    const showHand = isSeated || t.allowSpectators;
-    const muck = h ? this.muckOf(h) : undefined;
-    const info = h && showHand ? h.seatInfo(isSeated ? a.userId : null, muck) : null;
-    const hv = h && showHand ? { ...h.handView(muck), number: this.room.handNumber } : null;
-    const revealed = new Set((hv?.result?.showdown ?? []).map((x) => x.seatIndex));
-    const shown = h && hv?.result && this.room.shown?.handId === h.handId ? this.room.shown.cards : {};
-    const seats: SeatView[] = this.room.seats.map((s, i) => {
-      // A seat its player folded and left mid-hand: nobody, and no cards, only the chips they put in on this street.
-      if (!s && this.handHolds(i)) return { seatIndex: i, state: 'empty', held: true, stack: 0, streetBet: info?.get(i)?.streetBet ?? 0, connected: false, hasCards: false };
-      if (!s) return { seatIndex: i, state: 'empty', stack: 0, streetBet: 0, connected: false, hasCards: false };
-      // The hand's word on a seat is about the player it dealt there. A seat it held is free once it settles, while its
-      // result still shows: a player who sits there then was not in it (not folded, no action, no bet of theirs).
-      const hi = h?.startingSeats.some((p) => p.seatIndex === i && p.playerId === s.userId) ? info?.get(i) : undefined;
-      let state: SeatView['state'] = s.sittingOut ? 'sittingOut' : 'waiting';
-      if (hi?.inHand) state = hi.folded ? 'folded' : hi.allIn ? 'allin' : 'active';
-      // Only the chosen positions carry a card: the other one stays unknown to everybody but its owner.
-      const picked = !revealed.has(i) ? shown[s.userId] : undefined;
-      const dealt = picked?.length ? h!.holeCardsOf(s.userId) : null;
-      // A staff badge the social policy hides is left out; the seat keeps the role. Staff and bots never show VIP.
-      const role = shownRole(s.role, t.social);
-      const vip = !s.role && !s.bot ? s.vip : undefined;
-      return {
-        seatIndex: i,
-        state,
-        userId: s.userId,
-        nickname: s.nickname,
-        avatarUrl: s.avatarUrl,
-        ...(role ? { role } : {}),
-        ...(vip ? { vip } : {}),
-        // Once the hand is settled the seat holds its final stack plus any top-up made since.
-        stack: hi && !h!.isSettled ? hi.stack : s.stack,
-        streetBet: hi?.streetBet ?? 0,
-        // A table bot is played by the room itself: never shown as away.
-        connected: !!s.bot || connected.has(s.userId),
-        ...(s.bot ? { bot: s.bot, botStyle: s.botStyle ?? styleFor(s.userId), ...(s.leaveAfterHand ? { botLeaving: true } : {}) } : {}),
-        lastAction: hi?.lastAction ?? null,
-        hasCards: !!hi?.inHand && !hi.folded,
-        holeCards: hi?.holeCards ?? null,
-        ...(dealt ? { shown: dealt.map((c, k) => (picked!.includes(k) ? c : null)) } : {}),
-      };
-    });
-    const myLegal = h && isSeated && !h.isSettled && h.actorId() === a.userId && !h.isStalled() ? h.legalOptions(a.userId) : [];
-    const myPre = isSeated ? this.room.seats[mySeat]!.preAction : null;
-    const myAuto = isSeated ? (this.room.seats[mySeat]!.autoBuy ?? null) : null;
-    const res = this.room.reservation;
-    const reservationLive = res && res.until > Date.now() ? res : null;
-    const access = this.hasAccess(a);
-    const tv = this.tourneyView(a.userId);
-    const canSit =
-      !isSeated &&
-      !tv &&
-      access &&
-      t.status === 'open' &&
-      !t.entryBlocked &&
-      !this.inMaintenance() &&
-      !this.room.closing &&
-      !this.handHasPlayer(a.userId) &&
-      this.openSeats() > 0 &&
-      (!reservationLive || reservationLive.userId === a.userId) &&
-      (this.room.waitlist.length === 0 || this.room.waitlist[0]!.userId === a.userId || this.openSeats() > this.room.waitlist.length);
-    return {
-      version: this.room.version,
-      table: {
-        id: t.id,
-        name: t.name,
-        maxSeats: t.maxSeats as MaxSeats,
-        // (A tournament's blinds are its level's.)
-        smallBlind: tv ? tv.smallBlind : t.smallBlind,
-        bigBlind: tv ? tv.bigBlind : t.bigBlind,
-        minBuyIn: t.minBuyIn,
-        maxBuyIn: t.maxBuyIn,
-        turnSeconds: t.turnSeconds,
-        allowSpectators: t.allowSpectators,
-        isPrivate: t.isPrivate,
-        roomType: t.roomType,
-        hostId: t.roomType === 'member' ? t.createdBy : null,
-        // (A room restored from before the choice existed has none: the default.)
-        bgmId: bgmOf(t.bgmId),
-      },
-      status: this.room.closed ? 'closed' : this.room.closing ? 'closing' : h && !h.isSettled ? 'playing' : 'waiting',
-      seats,
-      hand: hv,
-      spectatorCount: this.spectatorsOf(connected),
-      waitlist: this.room.waitlist.map((w) => w.nickname),
-      reservation: reservationLive ? { nickname: reservationLive.nickname, until: reservationLive.until } : null,
-      // No countdown to a hand a pause or maintenance will not deal.
-      nextHandAt: t.handsPaused || (tv && tv.paused) || (this.room.nextHandAt && this.inMaintenance(this.room.nextHandAt)) ? null : this.room.nextHandAt,
-      paused: t.handsPaused,
-      maintenance: this.maint ? { ...this.maint, active: this.inMaintenance() } : null,
-      timeBank: publicRules(h && !h.isSettled ? (this.room.bankRules ?? null) : this.nextBankRules()),
-      reactions: reactionRulesOf(t.social),
-      tournament: tv,
-      you: {
-        userId: a.userId,
-        seatIndex: mySeat,
-        legal: myLegal,
-        sittingOut: isSeated ? this.room.seats[mySeat]!.sittingOut : false,
-        leaving: isSeated ? this.room.seats[mySeat]!.leaveAfterHand : false,
-        inWaitlist: this.room.waitlist.some((w) => w.userId === a.userId),
-        canSit,
-        needsCode: !isSeated && !access,
-        topUpQueued: isSeated && this.room.seats[mySeat]!.topUp?.state === 'queued' ? this.room.seats[mySeat]!.topUp!.amount : null,
-        autoRebuy: isSeated && myAuto?.mode === 'rebuy' ? { amount: myAuto.amount, cap: myAuto.cap, spent: myAuto.spent } : null,
-        autoBuy: isSeated ? myAuto : null,
-        preAction: myPre && h && !h.isSettled && myPre.handId === h.handId && myPre.stage === h.stage ? myPre.kind : null,
-        // The same conditions as the `show` command (still true once both are shown, so the page marks them shown).
-        canShow:
-          isSeated &&
-          !!hv?.result &&
-          this.room.settledHandId === h!.handId &&
-          !!h!.holeCardsOf(a.userId) &&
-          h!.startingSeats.find((p) => p.playerId === a.userId)?.seatIndex === mySeat &&
-          !revealed.has(mySeat),
-        // The same conditions as the `rabbit` command.
-        canRabbit: isSeated && !!h?.isSettled && this.room.settledHandId === h.handId && this.dealtInAt(h, a.userId, mySeat) && !!h.rabbitHunt(),
-        // Only the viewer's own bank, never anyone else's.
-        timeBank: isSeated ? this.bankOf(a.userId) : null,
-      },
-    };
-  }
-
-  /** Who mucks in `h`: fixed when it settled (nobody's cards are shown before then). */
-  private muckOf(h: HandEngine): ReadonlySet<string> {
-    const m = this.room.muck;
-    return new Set(m && m.handId === h.handId ? m.ids : []);
-  }
-
-  /** A chat line as players see it: a staff badge the social policy hides is left out (the stored line keeps its role). */
-  private shownLine(l: ChatMessage): ChatMessage {
-    if (!l.role || shownRole(l.role, this.table?.social)) return l;
-    const { role: _hidden, ...rest } = l;
-    return rest;
-  }
 
   /**
    * A social policy read from D1 (an admin's reload, a hand record). When it shows or hides a staff badge, the chat
@@ -3685,13 +3166,13 @@ export class TableRoom extends DurableObject<Env> {
     if (this.table) this.table.social = next;
     const badges = (p: SocialPolicy | null | undefined) => `${!!shownRole('admin', p)}:${!!shownRole('super_admin', p)}`;
     if (badges(before) === badges(next) || !this.chat.some((l) => l.role)) return;
-    const messages = this.chat.map((l) => this.shownLine(l));
+    const messages = this.chat.map((l) => shownLine(l, this.table?.social));
     for (const s of this.sockets()) this.send(s, { t: 'chatHistory', messages });
   }
 
   /** Puts the staff role of `users.role` on the member's seat, if they have one here. True when the seat changed. */
   private setSeatRole(userId: string, stored: string): boolean {
-    const i = this.seatIndexOf(userId);
+    const i = seatIndexOf(this.room, userId);
     const seat = i === null ? null : this.room.seats[i]!;
     const next = publicRole(stored);
     if (!seat || seat.role === next) return false;
@@ -3704,7 +3185,7 @@ export class TableRoom extends DurableObject<Env> {
 
   /** Puts the VIP color others see (or none: anything not in the palette) on the member's seat. True when it changed. */
   private setSeatVip(userId: string, shown: string | undefined): boolean {
-    const i = this.seatIndexOf(userId);
+    const i = seatIndexOf(this.room, userId);
     const seat = i === null ? null : this.room.seats[i]!;
     const next = isVipColor(shown) && !seat?.role && !seat?.bot ? shown : undefined;
     if (!seat || seat.vip === next) return false;
@@ -3740,7 +3221,7 @@ export class TableRoom extends DurableObject<Env> {
       await this.save();
       this.broadcast();
     }
-    return this.seatIndexOf(userId) !== null;
+    return seatIndexOf(this.room, userId) !== null;
   }
 
   /**
@@ -3761,7 +3242,7 @@ export class TableRoom extends DurableObject<Env> {
       await this.save();
       this.broadcast();
     }
-    return this.seatIndexOf(userId) !== null;
+    return seatIndexOf(this.room, userId) !== null;
   }
 
   /**
@@ -3771,10 +3252,10 @@ export class TableRoom extends DurableObject<Env> {
    */
   private botManners(h: HandEngine, rec: HandRecord, now: number): Extract<ServerMessage, { t: 'react' }>[] {
     const reactionsOn = !!reactionRulesOf(this.table?.social);
-    const revealed = this.revealedSeats(h);
+    const revealed = revealedSeats(this.room, h);
     const out: Extract<ServerMessage, { t: 'react' }>[] = [];
     for (const p of rec.players) {
-      const seat = this.botSeat(p.playerId);
+      const seat = botSeat(this.room, p.playerId);
       if (!seat || this.room.seats[p.seatIndex] !== seat) continue;
       const m = botManners(
         p.playerId,
@@ -3795,20 +3276,11 @@ export class TableRoom extends DurableObject<Env> {
     return out;
   }
 
-  /** Seats whose cards the showdown of the settled hand `h` turned over for everybody. */
-  private revealedSeats(h: HandEngine): Set<number> {
-    return new Set((h.handView(this.muckOf(h)).result?.showdown ?? []).map((x) => x.seatIndex));
-  }
 }
 
-/** Time bank rules as players see them (the policy version stays with the admin status). */
 /** Board cards came with the showdown (an all-in run-out), as the batch that settled the hand tells it. */
 function ranOut(cues: readonly TableCue[]): boolean {
   return cues.some((c) => c.kind === 'showdown') && cues.some((c) => c.kind === 'street');
-}
-
-function publicRules(r: TimeBankRules | null): TableView['timeBank'] {
-  return r ? { initialMs: r.initialMs, maxMs: r.maxMs, unitMs: r.unitMs, refillHands: r.refillHands, refillMs: r.refillMs } : null;
 }
 
 /** The move a pre-action makes given the legal options, or null when it no longer fits. Never a call, bet or raise. */
@@ -3824,21 +3296,4 @@ function unitHash(s: string): number {
   let h = 0x811c9dc5;
   for (let i = 0; i < s.length; i++) h = Math.imul(h ^ s.charCodeAt(i), 0x01000193);
   return (h >>> 0) / 2 ** 32;
-}
-
-function emptyRoom(maxSeats: number): RoomState {
-  return {
-    v: 1,
-    seats: Array.from({ length: maxSeats }, () => null),
-    buttonSeat: null,
-    handNumber: 0,
-    waitlist: [],
-    reservation: null,
-    nextHandAt: null,
-    closing: false,
-    closed: false,
-    recentReqs: [],
-    settledHandId: null,
-    version: 0,
-  };
 }

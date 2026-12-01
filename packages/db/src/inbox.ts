@@ -88,9 +88,3 @@ export function inboxReadStatement(d1: D1Database, userId: string, keys: readonl
     )
     .bind(userId, now, ...keys, ...(guard?.params ?? []));
 }
-
-/** The row for a Drizzle batch (`db.insert(schema.notifications).values(...)`), unconditional: an item with a key of its own. */
-export function inboxValues(userId: string, row: InboxRow) {
-  const [kind, key, actorId, ref, params, now, expiresAt] = values(row);
-  return { id: crypto.randomUUID(), userId, kind, key, actorId, ref, params, count: 1, createdAt: now, updatedAt: now, readAt: null, expiresAt };
-}

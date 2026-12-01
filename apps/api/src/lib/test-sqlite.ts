@@ -4,6 +4,7 @@
 export interface SqliteStatement {
   all(...params: unknown[]): Record<string, unknown>[];
   run(...params: unknown[]): { changes: number | bigint };
+  setReturnArrays(on: boolean): void;
 }
 export interface SqliteDb {
   exec(sql: string): void;
@@ -55,6 +56,12 @@ export function d1Of(db: SqliteDb): D1Database {
     }
     async run() {
       return exec(this.sql, this.params);
+    }
+    /** Rows as arrays, as drizzle reads a select: a join's two columns of one name are both there. */
+    async raw() {
+      const s = db.prepare(this.sql);
+      s.setReturnArrays(true);
+      return s.all(...this.params);
     }
   }
   return {

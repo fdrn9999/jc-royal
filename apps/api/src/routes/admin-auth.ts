@@ -61,14 +61,13 @@ export const adminAuthRoutes = new Hono<AppEnv>()
     await rateLimit(c, `admin-login:${body.email}`, 5, 15 * 60 * 1000);
     const u = await c.var.db.query.users.findFirst({ where: eq(schema.users.email, body.email) });
     const ok = await verifyPassword(body.password, u?.passwordHash ?? DUMMY_HASH);
-    if (!u || !ok || u.status !== 'active' || (u.role !== 'admin' && u.role !== 'super_admin')) {
+    if (!u || !ok || u.status !== 'active' || (u.role !== 'admin' && u.role !== 'super_admin') || !(await createSession(c, u, 'admin'))) {
       if (u) {
         c.set('user', { ...u });
         await audit(c, 'admin.login.failed', { type: 'user', id: u.id }, undefined, 'failed');
       }
       fail(401, 'invalid_credentials', 'invalid credentials');
     }
-    await createSession(c, u.id, 'admin');
     c.set('user', { ...u });
     await audit(c, 'admin.login', { type: 'user', id: u.id });
     return c.json({ ok: true });

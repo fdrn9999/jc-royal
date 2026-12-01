@@ -135,7 +135,14 @@ describe('suspending or disconnecting a member', () => {
     expect(await wa.request({ t: 'leave' })).toMatchObject({ t: 'ack' });
     await wa.waitState((s) => s.you.seatIndex === null, 15_000, 'seat released');
     expect(await balance(a.me.id)).toBe(10_000);
-    expect((await ledger(a.me.id)).map((l) => l.type)).toEqual(['signup_grant']);
+    // The buy-in's answer never came, so it might still have been taken: the room settles that before giving the seat up.
+    // A row of no chips under the buy-in's own key says it was not, and keeps a late copy of it from being taken.
+    expect(await d1(`SELECT type, amount, balance_after, memo FROM chip_ledger WHERE user_id = '${a.me.id}' ORDER BY created_at, rowid`)).toEqual([
+      { type: 'signup_grant', amount: 10_000, balance_after: 10_000, memo: expect.anything() },
+      { type: 'buy_in', amount: 0, balance_after: 10_000, memo: 'not taken' },
+    ]);
+    // The member sees no trace of it.
+    expect((await a.client.get('/api/me/ledger')).body.map((l: { type: string }) => l.type)).toEqual(['signup_grant']);
     expect(await d1(`SELECT id FROM table_sessions WHERE user_id = '${a.me.id}'`)).toEqual([]);
   });
 

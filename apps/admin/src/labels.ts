@@ -38,6 +38,7 @@ const SYSTEM_MEMOS: Record<string, Key> = {
   'recorded difference': 'memoRecorded',
   'balance corrected': 'memoCorrected',
   'free refill': 'memoFreeRefill',
+  'not taken': 'memoNotTaken',
   'bot fund': 'memoBotFund',
   'referral reward (invited)': 'memoReferralInvited',
   'referral reward (referrer)': 'memoReferralReferrer',

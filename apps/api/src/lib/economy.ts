@@ -36,6 +36,22 @@ interface AdminRow {
 }
 
 /**
+ * Records a mismatch unless the same one (the same subject, off by the same difference) is open already, also one another
+ * administrator's check has just opened. Returns whether it was recorded.
+ */
+export async function openMismatch(db: D1Database, m: { scope: 'user_ledger' | 'table'; subjectId: string; expected: number; actual: number; detail: string }): Promise<boolean> {
+  const r = await db
+    .prepare(
+      `INSERT INTO reconciliation_events (id, scope, subject_id, expected, actual, detail)
+       SELECT ?1, ?2, ?3, ?4, ?5, ?6 WHERE NOT EXISTS (
+         SELECT 1 FROM reconciliation_events WHERE scope = ?2 AND subject_id = ?3 AND resolved_at IS NULL AND actual - expected = ?5 - ?4)`,
+    )
+    .bind(crypto.randomUUID(), m.scope, m.subjectId, m.expected, m.actual, m.detail)
+    .run();
+  return r.meta.changes > 0;
+}
+
+/**
  * The chip economy page: what is in wallets and on tables, what was issued, how chips moved per day, reconciliation
  * events and transactions worth a look. One D1 batch, read when an administrator opens the page (never polled).
  *
@@ -57,14 +73,14 @@ export async function economy(db: D1Database, days: number, tz: number, now = Da
               SUM(is_bot) AS botAccounts, COALESCE(SUM(CASE WHEN is_bot = 1 THEN balance ELSE 0 END), 0) AS bots
          FROM users`,
     ),
-    // Every ledger row once: totals by type since the start, and by day within the period. Automatic rebuys (1) and
-    // automatic top-ups (2) are top-ups with their own key prefix.
+    // Every ledger row once (a row of 0 chips moved nothing: see settleLedger): totals by type since the start, and by day
+    // within the period. Automatic rebuys (1) and automatic top-ups (2) are top-ups with their own key prefix.
     db.prepare(
       `SELECT type, CASE WHEN created_at >= ?1 THEN CAST((created_at + ?2) / 86400000 AS INTEGER) END AS day,
               CASE WHEN type != 'top_up' THEN 0 WHEN substr(idempotency_key, 1, 6) = 'rebuy:' THEN 1 WHEN substr(idempotency_key, 1, 8) = 'autotop:' THEN 2 ELSE 0 END AS auto,
               COUNT(*) AS n, SUM(amount) AS sum,
               SUM(CASE WHEN amount > 0 THEN amount ELSE 0 END) AS plus, SUM(CASE WHEN amount < 0 THEN -amount ELSE 0 END) AS minus
-         FROM chip_ledger GROUP BY type, day, auto`,
+         FROM chip_ledger WHERE amount <> 0 GROUP BY type, day, auto`,
     ).bind(since, shift),
     db.prepare(`SELECT COUNT(*) AS n, COALESCE(SUM(buy_in), 0) AS buyIn FROM table_sessions WHERE status = 'seated'`),
     // Admin adjustments of the period through the unique key index ('admin:' keys), newest first.

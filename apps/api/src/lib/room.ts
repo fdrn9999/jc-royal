@@ -3,8 +3,9 @@ import type { Context } from 'hono';
 import type { AppEnv, Env } from '../env';
 import { INTERNAL_HEADER } from '../routes/tables';
 import { fail } from './http';
+import type { SignOutScope } from './presence';
 
-type RoomAction = 'status' | 'monitor' | 'reload' | 'bot-profiles' | 'close' | 'seat-check' | 'kick' | 'role' | 'vip' | 'holdings' | 'timer-recover';
+type RoomAction = 'status' | 'monitor' | 'reload' | 'bot-profiles' | 'close' | 'seat-check' | 'kick' | 'sign-out' | 'role' | 'vip' | 'holdings' | 'timer-recover';
 
 /** Calls a table room's internal endpoint with the worker's bindings (also from the cron handler). Null when unreachable. */
 export async function roomCallEnv(env: Env, tableId: string, action: RoomAction, query: Record<string, string> = {}): Promise<Record<string, unknown> | null> {
@@ -68,24 +69,51 @@ export interface KickReport {
 }
 
 /**
- * Ends a member's live table connections, for a suspension or an admin's disconnect. A connection leaves no row of its
- * own, so the rooms asked are every table with an open seat of theirs, then open tables that have any connections (a
- * spectator is only there), up to KICK_MAX_ROOMS. With `leave` the member also leaves seats and waitlists the way a
- * player leaving does (see the room's `kick`). Rooms are asked in parallel, each twice at most; one that does not answer
- * is reported to the admin.
+ * The rooms that may hold a connection of this member's. A connection leaves no row of its own, so these are every table
+ * with an open seat of theirs, then open tables that have any connections (a spectator is only there), up to
+ * KICK_MAX_ROOMS.
  */
-export async function kickEverywhere(env: Env, userId: string, reason: 'suspended' | 'disconnected', leave: boolean): Promise<KickReport> {
+async function roomsToAsk(env: Env, userId: string): Promise<{ asked: string[]; truncated: boolean }> {
   const [seated, live] = await env.DB.batch<{ id: string }>([
     env.DB.prepare(`SELECT DISTINCT table_id AS id FROM table_sessions WHERE user_id = ?1 AND status = 'seated'`).bind(userId),
     env.DB.prepare(`SELECT id FROM tables WHERE status IN ('open', 'closing') AND live_connections > 0 ORDER BY live_connections DESC LIMIT ?1`).bind(KICK_MAX_ROOMS + 1),
   ]);
   const ids = [...new Set([...(seated?.results ?? []), ...(live?.results ?? [])].map((r) => r.id))];
   const asked = ids.slice(0, Math.max(KICK_MAX_ROOMS, seated?.results.length ?? 0));
+  return { asked, truncated: ids.length > asked.length };
+}
+
+/**
+ * Ends the table connections opened with sign-ins that are over, in the background: the seat and the hand are left as a
+ * dropped connection leaves them. A room this does not reach (or past the rooms asked) reads its connections' sign-ins
+ * from D1 again by itself, within minutes of play and before any chips move (the room's `checkSignIns`).
+ */
+export function tableSignOut(c: Context<AppEnv>, scope: SignOutScope) {
+  const query: Record<string, string> = { user: scope.user, at: String(Date.now()) };
+  if ('session' in scope) query.session = scope.session;
+  else if ('except' in scope) query.except = scope.except;
+  c.executionCtx.waitUntil(
+    roomsToAsk(c.env, scope.user)
+      .then(async ({ asked }) => {
+        const missed = (await Promise.all(asked.map((id) => roomCallEnv(c.env, id, 'sign-out', query)))).filter((r) => !r).length;
+        if (missed) console.warn(`sign-out not delivered to ${missed} of ${asked.length} tables`);
+      })
+      .catch((e) => console.warn('sign-out not delivered to tables', e instanceof Error ? e.message : String(e))),
+  );
+}
+
+/**
+ * Ends a member's live table connections (in the rooms of roomsToAsk), for a suspension or an admin's disconnect. With
+ * `leave` the member also leaves seats and waitlists the way a player leaving does (see the room's `kick`). Rooms are
+ * asked in parallel, each twice at most; one that does not answer is reported to the admin.
+ */
+export async function kickEverywhere(env: Env, userId: string, reason: 'suspended' | 'disconnected', leave: boolean): Promise<KickReport> {
+  const { asked, truncated } = await roomsToAsk(env, userId);
   const query = { user: userId, reason, leave: leave ? '1' : '0' };
   const answers = await Promise.all(
     asked.map(async (id) => ({ id, r: (await roomCallEnv(env, id, 'kick', query)) ?? (await roomCallEnv(env, id, 'kick', query)) })),
   );
-  const report: KickReport = { tables: asked.length, reached: 0, unreached: [], truncated: ids.length > asked.length, sockets: 0, seats: [] };
+  const report: KickReport = { tables: asked.length, reached: 0, unreached: [], truncated, sockets: 0, seats: [] };
   for (const { id, r } of answers) {
     if (!r) {
       report.unreached.push(id);

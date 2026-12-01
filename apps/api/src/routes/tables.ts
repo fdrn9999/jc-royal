@@ -116,6 +116,8 @@ export interface RoomIdentity {
    * hash, so a later code change takes the right away from connections that are already open.
    */
   codeHash: string | null;
+  /** The sign-in the connection was opened with: it ends with it (signedOut). */
+  sessionId: string;
   /** When the session was verified: the room turns away a handshake checked before an admin disconnected this member. */
   authAt: number;
 }
@@ -259,11 +261,15 @@ export const tableSocket: Handler<AppEnv> = async (c) => {
     role: resolved.user.role,
     ...(resolved.user.vip ? { vip: resolved.user.vip } : {}),
     codeHash: ticket ? t.joinCodeHash : null,
+    sessionId: resolved.session.id,
     authAt,
   };
   const headers = new Headers(c.req.raw.headers);
   headers.set(INTERNAL_HEADER, c.env.INTERNAL_SECRET);
   headers.set(IDENTITY_HEADER, encodeURIComponent(JSON.stringify(identity)));
+  // Local tests only, as on the realtime hubs: the room reads its connections' sign-ins again this often.
+  if (c.env.REALTIME_SWEEP_MS) headers.set('x-jc-sweep-ms', c.env.REALTIME_SWEEP_MS);
+  else headers.delete('x-jc-sweep-ms');
   const stub = c.env.TABLES.get(c.env.TABLES.idFromName(tableId));
   const url = new URL(c.req.url);
   url.pathname = `/ws/${tableId}`;

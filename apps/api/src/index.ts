@@ -38,7 +38,7 @@ const app = new Hono<AppEnv>();
 
 app.use('*', securityHeaders);
 app.use('*', async (c, next) => {
-  if (c.env.D1_STATS !== '1') {
+  if (c.env.D1_STATS !== '1' || c.env.ENVIRONMENT === 'production') {
     c.set('db', createDb(c.env.DB));
     return next();
   }
@@ -128,12 +128,13 @@ export default {
    * Cron trigger (wrangler.jsonc `triggers`): rolls up the day that ended into the operations statistics (before the
    * housekeeping deletes old activity markers), deletes expired short-lived rows, then wakes rooms whose close or idle
    * close stalled, and settles referrals waiting for a payout (lib/referral.ts). Awaited, so a failure shows as a failed
-   * run; a failed rollup does not stop the clean-up, nor a failed referral sweep the rest. The minute trigger sends
-   * again the realtime outbox's events no hub took yet (lib/realtime.ts), one call a hub, then the push outbox
-   * (lib/notify.ts), which without the push keys returns before touching D1, then checks the service for the control
-   * center's persistent alerts (lib/ops-watch.ts), last so a slow room never holds up a delivery.
+   * run; one step's failure does not stop the others. The minute trigger sends again the realtime outbox's events no hub
+   * took yet (lib/realtime.ts), one call a hub, then the push outbox (lib/notify.ts), which without the push keys returns
+   * before touching D1, then checks the service for the control center's persistent alerts (lib/ops-watch.ts), last so a
+   * slow room never holds up a delivery; of these a failed push run shows as a failed run.
    */
   async scheduled(event, env) {
+    let failed: unknown = null;
     if (event.cron === PUSH_CRON) {
       try {
         const rt = await flushRealtimeOutbox(env, { limit: 50 });
@@ -141,30 +142,32 @@ export default {
       } catch (e) {
         console.error('realtime outbox failed', e instanceof Error ? e.message : String(e));
       }
-      const sent = await flushPush(env, { limit: 50 });
-      if (sent.claimed) console.log('push outbox', JSON.stringify(sent));
+      try {
+        const sent = await flushPush(env, { limit: 50 });
+        if (sent.claimed) console.log('push outbox', JSON.stringify(sent));
+      } catch (e) {
+        failed = e;
+        console.error('push outbox failed', e instanceof Error ? e.message : String(e));
+      }
       try {
         const ops = await watchOps(env);
         if (ops.changes) console.log('ops watch', JSON.stringify(ops));
       } catch (e) {
         console.error('ops watch failed', e instanceof Error ? e.message : String(e));
       }
-      return;
-    }
-    let failed: unknown = null;
-    try {
-      console.log('stats rollup', JSON.stringify(await rollup(env.DB, { maxChunks: 12 })));
-    } catch (e) {
-      failed = e;
-      console.error('stats rollup failed', e instanceof Error ? e.message : String(e));
-    }
-    console.log('housekeeping', JSON.stringify(await housekeeping(env.DB)));
-    console.log('room sweep', JSON.stringify(await sweepRooms(env)));
-    try {
-      console.log('referral sweep', JSON.stringify(await sweepReferrals(env)));
-    } catch (e) {
-      failed ??= e;
-      console.error('referral sweep failed', e instanceof Error ? e.message : String(e));
+    } else {
+      const step = async (name: string, run: () => Promise<unknown>) => {
+        try {
+          console.log(name, JSON.stringify(await run()));
+        } catch (e) {
+          failed ??= e;
+          console.error(`${name} failed`, e instanceof Error ? e.message : String(e));
+        }
+      };
+      await step('stats rollup', () => rollup(env.DB, { maxChunks: 12 }));
+      await step('housekeeping', () => housekeeping(env.DB));
+      await step('room sweep', () => sweepRooms(env));
+      await step('referral sweep', () => sweepReferrals(env));
     }
     if (failed) throw failed;
   },

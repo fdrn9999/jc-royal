@@ -61,7 +61,7 @@ export interface Revoke {
 }
 
 /** Whether a sign-out ends this socket (or the handshake it was checked for, when that came before the sign-out). */
-export function revokes(r: Revoke, a: RealtimeIdentity, handshake = false): boolean {
+export function revokes(r: Revoke, a: Pick<RealtimeIdentity, 'userId' | 'authAt'> & { sessionId?: string }, handshake = false): boolean {
   if (a.userId !== r.user) return false;
   if (handshake && a.authAt >= r.at + REVOKE_SKEW_MS) return false;
   if (r.session !== undefined) return a.sessionId === r.session;
