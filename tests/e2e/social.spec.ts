@@ -276,3 +276,184 @@ test('1:1 chat sync with the realtime socket up: a message announced while the t
   await expect(b.page.getByTestId('dm-not-friends')).toBeVisible({ timeout: 5_000 });
   await expect(b.page.getByTestId('dm-input')).toHaveCount(0);
 });
+
+/** Two friends; B's conversation with A is open with the realtime socket up, and B's clock moves only when the test moves it. */
+async function openChat(browser: Parameters<typeof signUp>[0]) {
+  const a = await signUp(browser);
+  const b = await signUp(browser);
+  const idOf = async (p: Page) => (await call<{ id: string }>(p, '/api/auth/me')).id;
+  const [aId, bId] = [await idOf(a.page), await idOf(b.page)];
+  await call(a.page, '/api/friends/requests', { userId: bId });
+  await call(b.page, `/api/friends/${aId}/accept`, {});
+  const up = new Promise<void>((resolve) =>
+    b.page.on('websocket', (ws) => {
+      if (ws.url().includes('/ws/realtime')) ws.on('framereceived', (f) => void (String(f.payload).includes('"hello"') && resolve()));
+    }),
+  );
+  await b.page.clock.install();
+  await b.page.goto(`/friends/${aId}`);
+  await expect(b.page.getByTestId('dm-title')).toHaveText(a.nickname);
+  await up;
+  await b.page.clock.pauseAt(Date.now() + 1_000);
+  await b.page.waitForTimeout(1_000);
+  const polls: string[] = [];
+  const isPoll = (u: URL) => /^\/api\/dm\/[^/]+$/.test(u.pathname) && u.searchParams.has('afterSeq');
+  b.page.on('request', (r) => {
+    const u = new URL(r.url());
+    if (isPoll(u)) polls.push(u.search);
+  });
+  return { b, polls, isPoll, write: (text: string) => call(a.page, `/api/dm/${bId}`, { text }) };
+}
+
+test('1:1 chat sync with the realtime socket up: a message whose read failed shows within seconds, then the conversation is polled as rarely as before', async ({ browser }) => {
+  const { b, polls, isPoll, write } = await openChat(browser);
+  // The read the event asks for is lost; the socket stays up, so no other event or reconnection will ask again.
+  await b.page.route(isPoll, (r) => r.abort());
+  await write('읽기가 실패한 메시지');
+  await expect.poll(() => polls).toEqual(['?afterSeq=0']);
+  await b.page.waitForTimeout(500);
+  await b.page.unroute(isPoll);
+  await expect(b.page.getByTestId('dm-theirs')).toHaveCount(0);
+
+  await b.page.clock.runFor(4_500);
+  await expect(b.page.getByTestId('dm-theirs')).toHaveText(/읽기가 실패한/);
+  expect(polls).toEqual(['?afterSeq=0', '?afterSeq=0']);
+
+  // Read: back to one fallback poll every 30 s.
+  await b.page.waitForTimeout(500);
+  await b.page.clock.runFor(20_000);
+  await b.page.waitForTimeout(500);
+  expect(polls).toHaveLength(2);
+});
+
+test('1:1 chat sync: when a later page of new messages fails, the ones read before it are not skipped', async ({ browser }) => {
+  const { b, polls, isPoll, write } = await openChat(browser);
+  // The first page arrives and says more remain; the next one fails.
+  await b.page.route(isPoll, async (r) => {
+    if (polls.length > 1) return r.abort();
+    const res = await r.fetch();
+    await r.fulfill({ response: res, json: { ...((await res.json()) as object), hasMore: true } });
+  });
+  await write('첫 페이지의 메시지');
+  await expect.poll(() => polls).toEqual(['?afterSeq=0', '?afterSeq=1']);
+  await b.page.waitForTimeout(500);
+  await b.page.unroute(isPoll);
+
+  // Past the 30-s fallback poll too.
+  await b.page.clock.runFor(31_000);
+  await expect(b.page.getByTestId('dm-theirs')).toHaveText(/첫 페이지의/);
+});
+
+/** A member with two friends, at the conversation with the first; `tap` is a tapped push: the open page goes to another conversation in place (lib/push-nav.ts). */
+async function twoChats(browser: Parameters<typeof signUp>[0]) {
+  const [a, b, c] = [await signUp(browser), await signUp(browser), await signUp(browser)];
+  const idOf = async (p: Page) => (await call<{ id: string }>(p, '/api/auth/me')).id;
+  const [aId, bId, cId] = [await idOf(a.page), await idOf(b.page), await idOf(c.page)];
+  for (const [page, id] of [
+    [b.page, bId],
+    [c.page, cId],
+  ] as const) {
+    await call(page, '/api/friends/requests', { userId: aId });
+    await call(a.page, `/api/friends/${id}/accept`, {});
+  }
+  const go = (url: string) => a.page.evaluate((u) => navigator.serviceWorker.dispatchEvent(new MessageEvent('message', { data: { type: 'jc-navigate', url: u } })), url);
+  const tap = async (id: string, nickname: string) => {
+    await go(`/friends/${id}`);
+    await expect(a.page.getByTestId('dm-title')).toHaveText(nickname);
+  };
+  await a.page.goto(`/friends/${bId}`);
+  await expect(a.page.getByTestId('dm-title')).toHaveText(b.nickname);
+  return { page: a.page, bId, cId, go, tapB: () => tap(bId, b.nickname), tapC: () => tap(cId, c.nickname), fromB: (text: string) => call(b.page, `/api/dm/${aId}`, { text }) };
+}
+
+test('1:1 chat: a push tapped in one conversation opens the other without its draft or its open block question', async ({ browser }) => {
+  const { page, tapC } = await twoChats(browser);
+  await page.getByTestId('dm-input').fill('이 친구에게만 쓰던 글');
+  await page.getByTestId('dm-block').click();
+  await expect(page.getByTestId('dm-block')).toHaveAttribute('aria-expanded', 'true');
+
+  await tapC();
+  await expect(page.getByTestId('dm-input')).toHaveValue('');
+  await expect(page.getByTestId('dm-block')).toHaveAttribute('aria-expanded', 'false');
+});
+
+test('1:1 chat: a message still being sent when a push is tapped stays in its own conversation', async ({ browser }) => {
+  const { page, bId, tapB, tapC } = await twoChats(browser);
+  let release = () => {};
+  const held = new Promise<void>((resolve) => (release = resolve));
+  const asked: string[] = [];
+  await page.route(`**/api/dm/${bId}`, async (r) => {
+    if (r.request().method() !== 'POST') return r.continue();
+    asked.push(r.request().url());
+    await held;
+    await r.continue();
+  });
+  await page.getByTestId('dm-input').fill('늦게 도착한 답');
+  await page.getByTestId('dm-send').click();
+  await expect.poll(() => asked.length).toBe(1);
+
+  await tapC();
+  await page.getByTestId('dm-input').fill('다른 친구에게 쓰는 글');
+  const sent = page.waitForResponse((r) => r.url().endsWith(`/api/dm/${bId}`) && r.request().method() === 'POST');
+  release();
+  expect((await sent).status()).toBe(201);
+  await page.waitForTimeout(500);
+  await expect(page.getByTestId('dm-mine')).toHaveCount(0);
+  await expect(page.getByTestId('dm-input')).toHaveValue('다른 친구에게 쓰는 글');
+
+  await tapB();
+  await expect(page.getByTestId('dm-mine')).toHaveText(/늦게 도착한 답/);
+});
+
+test('1:1 chat: a friend still being removed when a push is tapped does not close the conversation it opened', async ({ browser }) => {
+  const { page, bId, cId, tapC } = await twoChats(browser);
+  let release = () => {};
+  const held = new Promise<void>((resolve) => (release = resolve));
+  const asked: string[] = [];
+  await page.route(`**/api/friends/${bId}`, async (r) => {
+    if (r.request().method() !== 'DELETE') return r.continue();
+    asked.push(r.request().url());
+    await held;
+    await r.continue();
+  });
+  page.once('dialog', (d) => void d.accept());
+  await page.getByTestId('unfriend').click();
+  await expect.poll(() => asked.length).toBe(1);
+
+  await tapC();
+  const removed = page.waitForResponse((r) => r.url().endsWith(`/api/friends/${bId}`) && r.request().method() === 'DELETE');
+  release();
+  expect((await removed).status()).toBe(200);
+  await page.waitForTimeout(500);
+  await expect(page).toHaveURL(new RegExp(`/friends/${cId}$`));
+  await expect(page.getByTestId('dm-input')).toBeVisible();
+});
+
+test('1:1 chat: a message whose read was still out when the conversation was left stays unread', async ({ browser }) => {
+  const { page, go, fromB } = await twoChats(browser);
+  let release = () => {};
+  const held = new Promise<void>((resolve) => (release = resolve));
+  const isPoll = (u: URL) => /^\/api\/dm\/[^/]+$/.test(u.pathname) && u.searchParams.has('afterSeq');
+  const polls: string[] = [];
+  await page.route(isPoll, async (r) => {
+    polls.push(r.request().url());
+    const res = await r.fetch();
+    await held;
+    await r.fulfill({ response: res });
+  });
+  const reads: string[] = [];
+  page.on('request', (r) => {
+    if (r.method() === 'POST' && /\/api\/dm\/[^/]+\/read$/.test(r.url())) reads.push(r.url());
+  });
+  await fromB('나간 뒤에 도착한 메시지');
+  await expect.poll(() => polls.length).toBe(1);
+
+  await go('/friends');
+  await expect(page.getByTestId('friend-row').first()).toBeVisible();
+  const read = page.waitForResponse((r) => isPoll(new URL(r.url())));
+  release();
+  await (await read).finished();
+  await page.waitForTimeout(1_000);
+  expect(reads).toEqual([]);
+  await expect(page.getByTestId('friends-badge')).toHaveText('1');
+});
