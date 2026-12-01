@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import { DIMS, planHeight, planTable, type Density, type PlanInput, type TablePlan } from '../src/game/layout';
-import { cardsCentre, revealSpots, type RevealSpot } from '../src/game/reveal';
+import { bannerRoom, cardsCentre, revealSpots, type RevealSpot } from '../src/game/reveal';
 
 const SMALL: Density[] = ['compact', 'dense'];
 const ALL: Density[] = ['full', 'compact', 'dense'];
@@ -151,6 +151,33 @@ describe('winner reveal: shown cards rest by the board, clear of everything, by 
       }
   });
 
+  it('keeps off the winner’s banner in the pot’s row while it is shown, and where it is not rests as before', () => {
+    const missing: string[] = [];
+    let tried = 0;
+    let moved = 0;
+    for (const { name, p, plan } of cases) {
+      const b = bannerRoom(plan);
+      const banner: Box = { l: b.x, t: b.y, r: b.x + b.w, b: b.y + b.h };
+      for (let seat = 0; seat < p.n; seat++) {
+        const mine = seat === p.anchor;
+        const alone = revealSpots(plan, [{ seat, mine }]).get(seat);
+        if (!alone) continue;
+        tried++;
+        if (crosses(rested(plan, seat, mine, alone), banner)) moved++;
+        const spot = revealSpots(plan, [{ seat, mine }], b).get(seat);
+        if (!spot) {
+          missing.push(`${name} · seat ${seat}`);
+          continue;
+        }
+        expect(wrong(plan, p, seat, spot), `${name} · ${seat}`).toEqual([]);
+        expect(crosses(rested(plan, seat, mine, spot), banner), `${name} · ${seat} over the banner`).toBe(false);
+      }
+    }
+    // Not for nothing (some rested over it), and no seat that had a spot loses it to the banner.
+    expect(moved).toBeGreaterThan(0);
+    expect(missing, `of ${tried}`).toEqual([]);
+  });
+
   it('works the same out every time', () => {
     const { plan, p } = cases.find((c) => c.name === 'live · Pixel 7 · 9 seats')!;
     const seats = Array.from({ length: p.n }, (_, seat) => ({ seat, mine: seat === 0 }));
@@ -162,5 +189,33 @@ describe('winner reveal: shown cards rest by the board, clear of everything, by 
     const spots = revealSpots(plan, [{ seat: 7, mine: false }, { seat: 2, mine: false }]);
     expect(spots.has(7)).toBe(false);
     expect([...spots.keys()]).toEqual([2]);
+  });
+});
+
+describe('the room of the winner’s banner, in the pot’s row', () => {
+  for (const { name, p, plan } of cases)
+    it(name, () => {
+      const b = bannerRoom(plan);
+      // Centred on the row, never narrower than the board's block (what it had before).
+      expect(b.x + b.w / 2).toBeCloseTo(plan.block.x + plan.block.w / 2);
+      expect(b.y + b.h / 2).toBeCloseTo(plan.block.y + plan.potRowH / 2);
+      expect(b.w).toBeGreaterThanOrEqual(plan.block.w);
+      const own: Box = { l: plan.block.x, t: b.y, r: plan.block.x + plan.block.w, b: b.y + b.h };
+      const r: Box = { l: b.x, t: b.y, r: b.x + b.w, b: b.y + b.h };
+      // What it takes past the block is clear of every seat, of the table's edge and of the felt's rail.
+      if (b.w === plan.block.w) return;
+      seats(plan, p).forEach((s, i) => crosses(own, s) || expect(crosses(r, s), `seat ${i}`).toBe(false));
+      expect(r.l).toBeGreaterThanOrEqual(0);
+      expect(r.r).toBeLessThanOrEqual(plan.w);
+      const fx = plan.felt.x + plan.felt.w / 2;
+      const fy = plan.felt.y + plan.felt.h / 2;
+      for (const x of [r.l, r.r]) for (const y of [r.t, r.b]) expect(((x - fx) / (plan.felt.w / 2)) ** 2 + ((y - fy) / (plan.felt.h / 2)) ** 2).toBeLessThan(1);
+    });
+
+  it('is wider than the board on a phone held upright, where a nickname had a letter or two', () => {
+    for (const name of ['live · iPhone SE · 6 seats', 'live · iPhone 15 · 6 seats']) {
+      const { plan } = cases.find((c) => c.name === name)!;
+      expect(bannerRoom(plan).w).toBeGreaterThanOrEqual(plan.block.w + 36);
+    }
   });
 });

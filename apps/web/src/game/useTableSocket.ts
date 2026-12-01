@@ -258,12 +258,15 @@ export function useTableSocket(tableId: string): TableSocketApi {
             const view = keepSeats(prev, m.state);
             stateRef.current = view;
             setState(view);
-            setActing(false);
             // A rabbit hunt belongs to the hand it was asked for: with the next deal it leaves the board.
             setHunt(huntAt(huntRef.current, m.state.hand?.id ?? null, Date.now()));
-            // An action whose turn has passed was applied or overtaken: either way nothing is waiting for it.
+            // An action whose turn has passed was applied or overtaken: either way nothing is waiting for it. (One sent
+            // again keeps its place until its answer: a refusal of that copy is no news, see RESENT_OK.)
             const turn = m.state.hand ? `${m.state.hand.id}:${m.state.hand.seq}` : null;
-            for (const o of box.values()) if (o.h.turn && o.h.turn !== turn) box.take(o.id);
+            for (const o of box.values()) if (o.h.turn && o.h.turn !== turn && o.sends === 1) box.take(o.id);
+            // The same turn again (a seat went offline, the waitlist moved) does not answer the action on its way.
+            if (!box.values().some((o) => o.h.turn === turn)) sentFor.current = null;
+            setActing(sentFor.current !== null && sentFor.current === turn);
             // A state of the version already shown carries cues already played (a settled hand sent again): the table
             // takes the state, the cues are not played twice.
             if (m.cues.length && !(prev && m.state.version <= prev.version)) {
@@ -314,8 +317,12 @@ export function useTableSocket(tableId: string): TableSocketApi {
             return;
           }
           case 'error': {
-            sentFor.current = null;
-            setActing(false);
+            const o = m.reqId ? box.take(m.reqId) : undefined;
+            // The refusal of another command is not the answer to the action on its way.
+            if (!m.reqId || (o?.h.turn && o.h.turn === sentFor.current)) {
+              sentFor.current = null;
+              setActing(false);
+            }
             if (!m.reqId && (m.code === 'suspended' || m.code === 'disconnected')) {
               // An admin ended this connection (the close, 4004, follows): the page says so instead of a toast, and
               // the last view goes (it showed my turn and its buttons, which the room no longer takes).
@@ -324,7 +331,6 @@ export function useTableSocket(tableId: string): TableSocketApi {
               setStatus('kicked');
               return;
             }
-            const o = m.reqId ? box.take(m.reqId) : undefined;
             if (o?.h.reject) o.h.reject(new RequestError(m.code, m.message));
             else if (o?.h.rabbit) setHunt(refuseHunt(huntRef.current, o.id, m.code, Date.now()));
             else if (!(o && o.sends > 1 && RESENT_OK.has(m.code)) && m.code !== 'join_code_required') {
@@ -332,7 +338,9 @@ export function useTableSocket(tableId: string): TableSocketApi {
               setLastError({ code: m.code, message: m.message, at: Date.now() });
             }
             if (m.code === 'stale_version') ws.send(SYNC);
-            if (m.code === 'table_closed') {
+            // The table closed for good (the close, 4002, follows). With a reqId only that command was refused: a closing
+            // table takes no new chips, and its last hand is still played.
+            if (m.code === 'table_closed' && !m.reqId) {
               stop.current = true;
               setStatus('closed');
             }
@@ -376,8 +384,8 @@ export function useTableSocket(tableId: string): TableSocketApi {
           return;
         }
         // Commands still waiting go out again on the next connection.
-        if (!opened && attempt >= 2) {
-          // Handshake keeps failing: most likely the session expired.
+        if ((!opened && attempt >= 2) || code === 4005) {
+          // The sign-in it was opened with is over (4005), or the handshake keeps failing (most likely the same).
           void fetch('/api/auth/me', { credentials: 'same-origin' }).then((r) => {
             if (r.status === 401) {
               stop.current = true;

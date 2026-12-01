@@ -264,6 +264,19 @@ export async function bustScenario(browser: Browser, mobile: boolean) {
     expect(await onScreen(loser.page, '[data-testid=outcome-note]')).toBe(true);
     await loser.page.screenshot({ path: test.info().outputPath(`ux-${tag}-bust-result-loser-853x480.png`) });
     expect(cut).toEqual([]);
+    // On a notched phone held sideways the note is clear of the notch, like the column it is in.
+    const notch = { top: 0, left: 47, bottom: 21, right: 47 };
+    const cdp = await loser.page.context().newCDPSession(loser.page);
+    await cdp.send('Emulation.setSafeAreaInsetsOverride' as 'Emulation.setDeviceMetricsOverride', { insets: notch } as never);
+    const sides = () =>
+      note.evaluate((n) => {
+        const r = n.getBoundingClientRect();
+        return { right: Math.round(innerWidth - r.right), column: Math.round(r.left - n.closest('[data-testid=table-stack]')!.getBoundingClientRect().left) };
+      });
+    await expect.poll(async () => (await sides()).right, { message: 'clear of the notch' }).toBeGreaterThanOrEqual(notch.right);
+    expect((await sides()).column, 'inside its own column').toBeGreaterThanOrEqual(0);
+    await loser.page.screenshot({ path: test.info().outputPath(`ux-${tag}-bust-result-loser-notch.png`) });
+    await cdp.send('Emulation.setSafeAreaInsetsOverride' as 'Emulation.setDeviceMetricsOverride', { insets: {} } as never);
     await loser.page.setViewportSize(size);
   }
 

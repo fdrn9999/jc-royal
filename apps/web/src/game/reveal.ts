@@ -1,9 +1,10 @@
 /**
  * Where a winner's cards shown after the hand come to rest: they slide from the seat towards the board and stop by it,
- * at about the board's card size, clear of the board, the status line, every seat and the table's edge (the pot's row is
- * empty by then), and nearer their own seat than any other (so they read as that player's). Worked out from the plan the table is drawn
- * by (layout.ts), so the spot is where the seats and the board really are at any size; nowhere that clear, the cards
- * turn where they lie, as they did before.
+ * at about the board's card size, clear of the board, the status line, every seat and the table's edge (and of the
+ * winner's banner, where one lies in the pot's row: that row is empty by then but for it), and nearer their own seat than
+ * any other (so they read as that player's). Worked out from the plan the table is drawn by (layout.ts), so the spot is
+ * where the seats and the board really are at any size; nowhere that clear, the cards turn where they lie, as they did
+ * before.
  */
 import type { Point, Rect, TablePlan } from './layout';
 
@@ -24,6 +25,12 @@ const ALONG = Array.from({ length: 53 }, (_, k) => 0.3 + k * 0.025);
 const TURNS = [0, 0.3, -0.3, 0.6, -0.6, 0.9, -0.9, 1.2, -1.2];
 /** What turning the way costs against going further from the board (px per radian): straight on, if as near. */
 const TURN_COST = 20;
+
+/** The banner's height, its ring and its pop included (styles.css .jc-win-banner), and the most it is worth: a long name. */
+const BANNER_H = 26;
+const BANNER_MAX = 420;
+/** The felt's rail as a share of its half-axis: the banner stays on the felt (TableScene draws a rail of 1.2% + 0.6%). */
+const RAIL = 0.04;
 
 interface Box {
   l: number;
@@ -47,19 +54,42 @@ export function cardsCentre(plan: TablePlan, seat: number, mine: boolean): Point
 }
 
 /**
- * Resting spots for the winners' shown cards, one after another (two winners never rest on each other): per seat the
- * move and the scale, or nothing where no spot is clear.
+ * The room of the winner's banner (ResultBanner), centred on the pot's row: as wide as the board's block, and wider
+ * where the felt beside it is clear of the seats (a phone's board is narrow: the winner's name had room for a letter or
+ * two of it).
  */
-export function revealSpots(plan: TablePlan, seats: readonly { seat: number; mine: boolean }[]): Map<number, RevealSpot> {
+export function bannerRoom(plan: TablePlan): Rect {
+  const x = plan.block.x + plan.block.w / 2;
+  const y = plan.block.y + plan.potRowH / 2;
+  const t = y - BANNER_H / 2;
+  const b = y + BANNER_H / 2;
+  // On the felt at the banner's top and bottom edge, inside its rail and the table.
+  const a = plan.felt.w / 2;
+  const f = { x: plan.felt.x + a, y: plan.felt.y + plan.felt.h / 2 };
+  const dy = Math.max(Math.abs(t - f.y), Math.abs(b - f.y)) / (plan.felt.h / 2);
+  let half = Math.min(BANNER_MAX / 2, x - GAP, plan.w - x - GAP, dy < 1 ? a * (1 - RAIL) * Math.sqrt(1 - dy * dy) - Math.abs(x - f.x) : 0);
+  for (const r of plan.rooms.map(box)) {
+    if (r.b + GAP <= t || r.t - GAP >= b) continue;
+    half = Math.min(half, Math.max(r.l - x, x - r.r) - GAP);
+  }
+  const w = Math.max(plan.block.w, 2 * Math.floor(half));
+  return { x: x - w / 2, y: t, w, h: BANNER_H };
+}
+
+/**
+ * Resting spots for the winners' shown cards, one after another (two winners never rest on each other): per seat the
+ * move and the scale, or nothing where no spot is clear. `banner`: the room of the winner's banner, where one is shown.
+ */
+export function revealSpots(plan: TablePlan, seats: readonly { seat: number; mine: boolean }[], banner?: Rect | null): Map<number, RevealSpot> {
   const out = new Map<number, RevealSpot>();
   const d = plan.dims;
   // The board and the status line under it. The pot's row above them is empty once the hand is over (its chips paid
-  // out), and free to rest in.
+  // out), and free to rest in, but for the winner's banner.
   const k = plan.block;
   const board = { l: k.x, t: k.y + plan.potRowH + 8, r: k.x + k.w, b: k.y + k.h };
   const to = { x: (board.l + board.r) / 2, y: (board.t + board.b) / 2 };
   const rooms = plan.rooms.map(box);
-  const taken: Box[] = [board, ...rooms];
+  const taken: Box[] = [board, ...rooms, ...(banner ? [box(banner)] : [])];
   for (const { seat, mine } of seats) {
     const from = cardsCentre(plan, seat, mine);
     const own = rooms[seat];

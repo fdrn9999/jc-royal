@@ -147,6 +147,18 @@ export function measureTable(page: Page, dense?: RegExp): Promise<TableReport> {
       const b = Math.min(own.bottom, Math.max(...rs.map((q) => q.bottom)));
       return r > l && b > t ? new DOMRect(l, t, r - l, b - t) : own;
     };
+    /** Where a point of a card's face (as shares of its width and height) lies: a card held tilted leaves the corners of
+     * the box round it empty, and a point there is not on the card. */
+    const facePoint = (e: HTMLElement, r: DOMRect, fx: number, fy: number): [number, number] => {
+      const m = new DOMMatrix(getComputedStyle(e).transform);
+      const turn = m.is2D ? Math.atan2(m.b, m.a) : 0;
+      const cos = Math.cos(turn);
+      const sin = Math.sin(turn);
+      const scale = r.width / (e.offsetWidth * Math.abs(cos) + e.offsetHeight * Math.abs(sin));
+      const x = (fx - 0.5) * e.offsetWidth * scale;
+      const y = (fy - 0.5) * e.offsetHeight * scale;
+      return turn ? [r.left + r.width / 2 + x * cos - y * sin, r.top + r.height / 2 + x * sin + y * cos] : [r.left + r.width * fx, r.top + r.height * fy];
+    };
     const clear = (c: string) => c === 'transparent' || /^rgba\(.*,\s*0\)$/.test(c);
     const paints = (e: Element) => {
       if (!(e instanceof HTMLElement) || e.matches('button, a, input, select, textarea, img, canvas, video')) return true;
@@ -183,8 +195,7 @@ export function measureTable(page: Page, dense?: RegExp): Promise<TableReport> {
             ];
       const by = new Set<string>();
       for (const [fx, fy] of pts) {
-        const x = area.left + area.width * fx!;
-        const y = area.top + area.height * fy!;
+        const [x, y] = it.el instanceof HTMLElement && it.el.matches('.jc-card') ? facePoint(it.el, r, fx!, fy!) : [area.left + area.width * fx!, area.top + area.height * fy!];
         // Within a pixel of the screen's edge Chrome rounds the point out of the viewport and finds nothing there.
         if (x < 0 || x > vw - 1 || y < top || y > bottom - 1) continue;
         let hit = 'nothing';

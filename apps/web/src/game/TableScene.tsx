@@ -13,7 +13,7 @@ import { planForText, planHeight, planTable, scalePlan, type Density, type PlanI
 import type { ChatBubble } from './chatBubbles';
 import type { SeatReaction } from './Reactions';
 import { WinnerBanner } from './ResultBanner';
-import { revealSpots } from './reveal';
+import { bannerRoom, revealSpots } from './reveal';
 import { Seat } from './Seat';
 import { seatSpot, showdownSeats, winBanner, winningCards } from './showdown';
 import { collected as collectedOf } from './staging';
@@ -362,10 +362,11 @@ export const TableScene = memo(function TableScene({
   // of such winners.
   const showing = seats.filter((x) => (winners.get(x.seatIndex) ?? 0) > 0 && x.shown?.some(Boolean)).map((x) => x.seatIndex);
   const showingKey = showing.join();
+  const bannerAt = useMemo(() => (banner ? bannerRoom(plan) : null), [banner, plan]);
   const spots = useMemo(
-    () => (showing.length ? revealSpots(plan, showing.map((seat) => ({ seat, mine: seat === me }))) : null),
+    () => (showing.length ? revealSpots(plan, showing.map((seat) => ({ seat, mine: seat === me })), bannerAt) : null),
     // eslint-disable-next-line react-hooks/exhaustive-deps -- `showing` is read through its key
-    [plan, showingKey, me],
+    [plan, showingKey, me, bannerAt],
   );
   // Chips already gathered in the middle; after settlement they have been paid out.
   const collected = staged?.pot ?? collectedOf(s);
@@ -440,7 +441,7 @@ export const TableScene = memo(function TableScene({
         <div className="jc-sd-lit flex shrink-0 items-center justify-center [&>*]:pointer-events-auto" style={{ height: plan.potRowH }} data-testid="pot">
           {collected > 0 && <ChipStack amount={collected} size={`${plan.potChip}px`} text={amounts.fmt(collected, true)} />}
           {/* Once the pot is paid, where it lay: who won it, with what, how much. */}
-          {banner && result && collected === 0 && <WinnerBanner key={hand!.id} banner={banner} names={bannerNames.current?.names ?? names} amounts={amounts} effects={winEffects} still={reducedMotion} maxWidth={plan.block.w} />}
+          {banner && bannerAt && result && collected === 0 && <WinnerBanner key={hand!.id} banner={banner} names={bannerNames.current?.names ?? names} amounts={amounts} effects={winEffects} still={reducedMotion} maxWidth={bannerAt.w} />}
         </div>
         <div className="jc-sd-lit pointer-events-auto relative flex shrink-0 rounded-xl bg-black/35 shadow-[inset_0_1px_8px_rgba(0,0,0,0.45)]" style={{ gap: d.boardGap, padding: d.boardPad }} data-testid="board">
           {hunted && (
@@ -501,25 +502,28 @@ export const TableScene = memo(function TableScene({
         {/* Fixed-height status slot: text changes never move the board. Side pots take two short lines at most, one beside
             a hand note. */}
         {layout.footer && (
-          // As wide as what it says (up to the block's width), so nothing round it counts as drawn.
-          <div className="jc-sd-dim pointer-events-auto flex h-6 max-w-full shrink-0 flex-col items-center justify-center text-center text-ink-200/80" data-testid="table-status" aria-live="polite">
-            {status ? (
-              <span className="text-xs tracking-[0.06em]">{status}</span>
-            ) : (
-              <>
-                {/* Read where it is, not announced street by street. */}
-                {handNote && (
-                  <div className="flex max-w-full" aria-live="off">
-                    {handNote}
-                  </div>
-                )}
-                {sidePots && (
-                  <span className={cx('rounded-md bg-black/45 px-2 text-[10px] leading-3 text-ink-200', handNote ? 'line-clamp-1' : 'line-clamp-2')} title={sidePots} data-testid="side-pots">
-                    {sidePots}
-                  </span>
-                )}
-              </>
-            )}
+          <div className="jc-sd-dim flex h-6 max-w-full shrink-0 flex-col items-center justify-center text-center text-ink-200/80">
+            {/* As large as what it says (as wide as the block and as tall as the slot at most), so nothing round it counts
+                as drawn or takes a tap: where the seats leave no room for it, a bet may lie against the empty slot. */}
+            <div className="pointer-events-auto flex max-w-full flex-col items-center" data-testid="table-status" aria-live="polite">
+              {status ? (
+                <span className="text-xs tracking-[0.06em]">{status}</span>
+              ) : (
+                <>
+                  {/* Read where it is, not announced street by street. */}
+                  {handNote && (
+                    <div className="flex max-w-full" aria-live="off">
+                      {handNote}
+                    </div>
+                  )}
+                  {sidePots && (
+                    <span className={cx('rounded-md bg-black/45 px-2 text-[10px] leading-3 text-ink-200', handNote ? 'line-clamp-1' : 'line-clamp-2')} title={sidePots} data-testid="side-pots">
+                      {sidePots}
+                    </span>
+                  )}
+                </>
+              )}
+            </div>
           </div>
         )}
       </div>

@@ -507,6 +507,8 @@
   --win-glow: rgba(230, 197, 107, 0);
   pointer-events: none;
   display: inline-flex;
+  /* As wide as it is given (max-width), past the board's block where the felt beside it is clear (web reveal.ts). */
+  flex-shrink: 0;
   min-width: 0;
   align-items: center;
   gap: 0.45rem;
