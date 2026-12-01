@@ -570,6 +570,12 @@ function InviteCard({ m }: { m: DirectMessageDto }) {
 
 export function ConversationPage() {
   const { userId = '' } = useParams();
+  // A tapped push goes from one conversation to another in place: a draft, an open question or a late reply of the one
+  // left never shows in the other.
+  return <Conversation key={userId} userId={userId} />;
+}
+
+function Conversation({ userId }: { userId: string }) {
   const { t, err, locale } = useI18n();
   const nav = useNavigate();
   const [conv, setConv] = useState<Omit<ConversationDto, 'messages' | 'peerRead'> | null>(null);
@@ -597,21 +603,21 @@ export function ConversationPage() {
   const sync = (list: DirectMessageDto[]) => {
     for (const m of list) synced.current = Math.max(synced.current, m.seq);
   };
-  // The conversation on screen: a request still running for one left behind must not touch it.
-  const current = useRef(userId);
-  current.current = userId;
-  // The conversation a poll is out for: one left running for a conversation left behind does not hold up this one's.
-  const polling = useRef<string | null>(null);
+  const polling = useRef(false);
   // An event came while a poll was out (it may have asked before that message was saved): one more poll after it.
   const pollAgain = useRef(false);
   // The first read of the conversation: an event, or the socket coming up, while it is out asks for the same poll after
   // it (its read may be older than that message); once it failed there is nothing to poll.
   const opening = useRef<'out' | 'in' | 'failed'>('out');
+  // The last poll got no answer (or the server failed): what its event told of is still to be read, so the next one does
+  // not wait for the slow fallback.
+  const [behind, setBehind] = useState(false);
   const presence = useFriendsPresence(userId);
   const lastOnline = useFriendsLastOnline();
   // While this conversation is on screen the server skips a push of a message from them (lib/presence.ts).
   useEffect(() => (/^[A-Za-z0-9_-]{1,64}$/.test(userId) ? setPresenceView(`dm:${userId}`) : undefined), [userId]);
 
+  // Left, a request still running reads nothing more and marks nothing read.
   const onScreen = useRef(true);
   useEffect(() => {
     onScreen.current = true;
@@ -635,12 +641,12 @@ export function ConversationPage() {
           };
           document.addEventListener('visibilitychange', shown);
         });
-        if (!onScreen.current || current.current !== userId) return;
+        if (!onScreen.current) return;
       }
       // Read: their pushes still shown in this browser go too, while the conversation is still read here. Left
       // meanwhile, a push shown since may be for a message after this one, still unread: it stays.
       const read = await api(`/api/dm/${userId}/read`, { body: { upToSeq } }).then(() => true, () => false);
-      const reading = () => onScreen.current && current.current === userId && document.visibilityState === 'visible';
+      const reading = () => onScreen.current && document.visibilityState === 'visible';
       if (read && reading()) void closeReadPushes(userId, reading).catch(() => {});
       void refreshUnread();
     },
@@ -664,6 +670,7 @@ export function ConversationPage() {
     setMsgs([]);
     setMissing(false);
     setFailed(false);
+    setBehind(false);
     synced.current = 0;
     opening.current = 'out';
     pollAgain.current = false;
@@ -695,34 +702,38 @@ export function ConversationPage() {
   }, [userId, markRead, attempt]);
 
   const poll: () => Promise<void> = useCallback(async () => {
-    const id = userId;
     // One at a time: a slow request is not stacked under the next tick.
-    if (polling.current === id) return;
-    polling.current = id;
+    if (polling.current) return;
+    polling.current = true;
     const cur = msgsRef.current;
     try {
       // A burst, or a while offline, can leave more than a page: keep going from the last one received.
       const got: DirectMessageDto[] = [];
       let r: ConversationDto;
       let pages = 0;
+      // The seq moves on only with the messages shown below: should a later page fail, the ones before it are read again.
+      let after = synced.current;
       do {
-        r = await api<ConversationDto>(`/api/dm/${id}?afterSeq=${synced.current}`);
-        if (current.current !== id) return;
-        sync(r.messages);
+        r = await api<ConversationDto>(`/api/dm/${userId}?afterSeq=${after}`);
+        if (!onScreen.current) return;
+        after = r.messages.at(-1)?.seq ?? after;
         got.push(...r.messages);
       } while (r.hasMore && ++pages < 10);
+      sync(got);
       const el = box.current;
       const nearBottom = !el || el.scrollHeight - el.scrollTop - el.clientHeight < 80;
       const fresh = got.filter((m) => !cur.some((x) => x.id === m.id));
       if (fresh.length && nearBottom) scroll.current = { kind: 'bottom' };
+      setBehind(false);
       merge(got, r.peerRead);
       setConv((c) => (c ? { ...c, isFriend: r.isFriend, blocked: r.blocked } : c));
       if (fresh.some((m) => !m.fromMe && !m.readAt)) void markRead(synced.current);
-    } catch {
-      /* offline: the next tick, or the connection coming back, continues from the same seq */
+    } catch (e) {
+      // Offline: the next tick, or the connection coming back, continues from the same seq. A refusal would be refused again.
+      setBehind(!(e instanceof ApiError) || e.status >= 500);
     } finally {
-      if (polling.current === id) polling.current = null;
-      if (pollAgain.current && current.current === id) {
+      polling.current = false;
+      if (pollAgain.current && onScreen.current) {
         pollAgain.current = false;
         void poll();
       }
@@ -734,9 +745,9 @@ export function ConversationPage() {
    */
   const pollSoon = useCallback(() => {
     if (opening.current === 'failed') return;
-    if (opening.current === 'out' || polling.current === userId) pollAgain.current = true;
+    if (opening.current === 'out' || polling.current) pollAgain.current = true;
     else if (document.visibilityState === 'visible') void poll();
-  }, [poll, userId]);
+  }, [poll]);
   // A message in this conversation (from them, or mine sent from another device: one already shown is not asked for),
   // and their reading mine. The event says only that and where: the messages and the read mark come from the poll.
   // Also while the conversation is first read: that read may be older than the event.
@@ -753,7 +764,7 @@ export function ConversationPage() {
   useMemberVip(setConv);
   useVisiblePoll(() => {
     if (conv) void poll();
-  }, useRealtimeStatus() === 'open' ? LIVE_POLL_MS : POLL_MS);
+  }, useRealtimeStatus() === 'open' && !behind ? LIVE_POLL_MS : POLL_MS);
 
   useLayoutEffect(() => {
     const el = box.current;
@@ -801,7 +812,7 @@ export function ConversationPage() {
       // here instead of going back to a list that still shows them.
       if (!(x instanceof ApiError && x.code === 'not_found')) return setError(err(x instanceof ApiError ? x.code : null));
     }
-    nav('/friends');
+    if (onScreen.current) nav('/friends');
   }
 
   async function setBlocked(on: boolean) {

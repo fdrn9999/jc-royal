@@ -114,10 +114,64 @@ describe('decisionsOf: the viewer’s own decisions, from the record alone', () 
     expect(decisions(shove)[0]).toMatchObject({ toCall: 2000, stack: 2000, options: ['fold', 'call'], did: 'call', allIn: true, facing: { kind: 'raise', to: 5000, raises: 1 } });
   });
 
+  it('a big blind posted all in for less: the full blind is the price while others can bet, and what was posted once nobody else can', () => {
+    const short = (acts: ReturnType<typeof a>[], seats = 6) => {
+      const h = hand({ seats, buttonSeat: seats === 2 ? 0 : 3, actions: acts });
+      const bb = seats === 2 ? 1 : 5;
+      h.players[bb] = player(bb, 60);
+      return h;
+    };
+    const blinds = [a(4, 'preflop', 'post-sb', 50), a(5, 'preflop', 'post-bb', 60)];
+    // First in with everyone behind: the full blind.
+    expect(decisions(short([...blinds, a(0, 'preflop', 'call', 100)]))[0]).toMatchObject({ toCall: 100, did: 'call', odds: { toCall: 100 } });
+    // Everyone else folded to the small blind: only what the blind put in is there to match.
+    const folds = [a(0, 'preflop', 'fold'), a(1, 'preflop', 'fold'), a(2, 'preflop', 'fold'), a(3, 'preflop', 'fold')];
+    expect(decisions(short([...blinds, ...folds, a(4, 'preflop', 'call', 10)]), 4)[0]).toMatchObject({ toCall: 10, did: 'call', amount: 10, odds: { toCall: 10, pot: 110 } });
+    expect(decisions(short([...blinds, ...folds, a(4, 'preflop', 'fold')]), 4)[0]).toMatchObject({ toCall: 10, did: 'fold' });
+    // One of them called the full blind and has chips left: the full blind again.
+    expect(decisions(short([...blinds, a(0, 'preflop', 'call', 100), ...folds.slice(1), a(4, 'preflop', 'call', 50)]), 4)[0]).toMatchObject({ toCall: 50, odds: { toCall: 50, pot: 210 } });
+    // Heads-up (the button posts the small blind).
+    expect(decisions(short([a(0, 'preflop', 'post-sb', 50), a(1, 'preflop', 'post-bb', 60), a(0, 'preflop', 'call', 10)], 2), 0)[0]).toMatchObject({ toCall: 10, odds: { toCall: 10 } });
+    // Nobody else can bet after the shoves: the call of what is highest is no sign of an older rule.
+    expect(decisions(short([...blinds, a(0, 'preflop', 'fold'), a(1, 'preflop', 'call', 100), ...folds.slice(2), a(4, 'preflop', 'call', 50)]), 0)[0]).toMatchObject({ toCall: 100, did: 'fold' });
+    const lone = short([...blinds, a(0, 'preflop', 'fold'), a(1, 'preflop', 'allin', 80), ...folds.slice(2), a(4, 'preflop', 'call', 30)]);
+    lone.players[1] = player(1, 80);
+    expect(decisions(lone, 0)[0]).toMatchObject({ toCall: 100, did: 'fold' });
+    expect(decisions(lone, 4)[0]).toMatchObject({ toCall: 30, did: 'call' });
+  });
+
+  it('a short big blind in a hand played when it set the price for everyone: what it posted is the price of the whole hand', () => {
+    const old = (acts: ReturnType<typeof a>[], minRaise: 'double' | null = null) => {
+      const h = { ...hand({ buttonSeat: 3, actions: [a(4, 'preflop', 'post-sb', 50), a(5, 'preflop', 'post-bb', 60), ...acts] }), minRaise };
+      h.players[5] = player(5, 60);
+      return h;
+    };
+    // A call of 60 from a player with chips left, others still to act, is a call the full-blind rule does not have: the
+    // hand says it was played under the other one, before that call and after it.
+    const called = old([a(0, 'preflop', 'fold'), a(1, 'preflop', 'call', 60), a(2, 'preflop', 'fold'), a(3, 'preflop', 'fold'), a(4, 'preflop', 'fold')]);
+    expect(decisions(called, 0)[0]).toMatchObject({ toCall: 60, did: 'fold' });
+    expect(decisions(called, 1)[0]).toMatchObject({ toCall: 60, did: 'call', odds: { toCall: 60 } });
+    expect(decisions(called, 2)[0]).toMatchObject({ toCall: 60, did: 'fold' });
+    expect(decisions(called, 4)[0]).toMatchObject({ toCall: 10, did: 'fold' });
+    // A hand recorded with the double minimum raise was played then as well, whoever called.
+    const folded = [a(0, 'preflop', 'fold'), a(1, 'preflop', 'raise', 300), a(2, 'preflop', 'fold'), a(3, 'preflop', 'fold'), a(4, 'preflop', 'fold')];
+    expect(decisions(old(folded, 'double'), 0)[0]).toMatchObject({ toCall: 60, did: 'fold' });
+    expect(decisions(old(folded, 'double'), 4)[0]).toMatchObject({ toCall: 250, did: 'fold' });
+    expect(decisions(old(folded), 0)[0]).toMatchObject({ toCall: 100, did: 'fold' });
+    // All in to 80 raises a price of 60, and does not raise one of 100.
+    const shove = (minRaise: 'double' | null) => {
+      const h = old([a(0, 'preflop', 'allin', 80), a(1, 'preflop', 'fold')], minRaise);
+      h.players[0] = player(0, 80);
+      return decisions(h, 1)[0];
+    };
+    expect(shove('double')).toMatchObject({ toCall: 80, facing: { kind: 'raise', to: 80 } });
+    expect(shove(null)).toMatchObject({ toCall: 100, facing: null });
+  });
+
   it('offers a raise again after acting only once the bet grew by a full raise, as the engine does', () => {
     // The viewer opens to 300 (a raise of 200); the small blind shoves 400 (a raise of 100), 500 (a raise of 200, yet
-    // short of the table's minimum raise, twice the bet: 600) or 600 (a full raise); the big blind, yet to act, may
-    // raise either way, and calls.
+    // short of the minimum raise where the hand was played under twice the bet: 600) or 600 (a full raise under either);
+    // the big blind, yet to act, may raise either way, and calls.
     const shove = (to: number, minRaise: 'double' | null = 'double') => {
       const h = hand({
         actions: [
@@ -140,7 +194,7 @@ describe('decisionsOf: the viewer’s own decisions, from the record alone', () 
     expect(decisions(shove(400))[1]).toMatchObject({ toCall: 100, facing: { kind: 'raise', to: 400 }, options: ['fold', 'call'], did: 'call' });
     expect(decisions(shove(500))[1]).toMatchObject({ toCall: 200, options: ['fold', 'call'] });
     expect(decisions(shove(600))[1]).toMatchObject({ toCall: 300, options: ['fold', 'call', 'raise'] });
-    // A hand recorded under the earlier rule is read as it was played: 500 was a full raise then.
+    // A hand recorded under the standard rule is read as it was played: 500 is a full raise there.
     expect(decisions(shove(500, null))[1]).toMatchObject({ toCall: 200, options: ['fold', 'call', 'raise'] });
     expect(decisions(shove(400, null))[1]).toMatchObject({ toCall: 100, options: ['fold', 'call'] });
 

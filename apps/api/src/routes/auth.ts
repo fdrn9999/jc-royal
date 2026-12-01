@@ -1,4 +1,4 @@
-import { applyLedger, inboxValues, schema } from '@jc/db';
+import { schema } from '@jc/db';
 import {
   ageOn,
   ChangePasswordSchema,
@@ -18,8 +18,8 @@ import {
   type MeDto,
   type SignupOptionsDto,
 } from '@jc/types';
-import { and, eq, gt, inArray, isNull, lt, ne, or, sql } from 'drizzle-orm';
-import { Hono } from 'hono';
+import { and, eq, gt, inArray, isNull, lt, ne, or, sql, type SQL } from 'drizzle-orm';
+import { Hono, type Context } from 'hono';
 import type { AppEnv, AuthUser, Env } from '../env';
 import { requireUser } from '../lib/auth';
 import { sendMessages } from '../lib/community';
@@ -29,6 +29,7 @@ import { mailEnabled, passwordResetMail, sendMail, verificationCodeMail } from '
 import { inboxSignIn } from '../lib/inbox';
 import { notices } from '../lib/notices';
 import { saveSignupConsent } from '../lib/notification-settings';
+import { setPassword } from '../lib/password';
 import { clientIp, rateLimit } from '../lib/rate-limit';
 import { realtimeOutboxSend, realtimeToUsers } from '../lib/realtime';
 import { checkReferralCode, findReferrer, recordReferral, settleReferral } from '../lib/referral';
@@ -65,6 +66,11 @@ export function isUniqueViolation(e: unknown, column: string) {
   const text = `${e.message} ${String((e as { cause?: unknown }).cause ?? '')}`;
   const target = /UNIQUE constraint failed: ([^:\n]+)/.exec(text)?.[1] ?? '';
   return target.includes(column);
+}
+
+/** Caps the password guesses of a signed-in device (a stolen session), over everything that asks for it again. */
+function rateLimitReauth(c: Context<AppEnv>) {
+  return rateLimit(c, `reauth:${c.var.user!.id}`, 10, 15 * 60 * 1000);
 }
 
 const HOUR = 60 * 60 * 1000;
@@ -184,18 +190,34 @@ export const authRoutes = new Hono<AppEnv>()
     const referrer = referralCode ? await findReferrer(c.env.DB, referralCode) : null;
     if (referralCode && !referrer) fail(400, 'referral_invalid', 'the referral code is not valid');
     const id = crypto.randomUUID();
+    const passwordHash = await hashPassword(body.password, Number(c.env.PBKDF2_ITERATIONS));
+    const grant = Math.max(0, Number(c.env.SIGNUP_GRANT) || 0);
+    const account = db.insert(schema.users).values({
+      id,
+      email: body.email,
+      nickname: body.nickname,
+      passwordHash,
+      locale: body.locale,
+      birthDate: body.birthDate,
+      emailVerifiedAt,
+      privacyConsentVersion: PRIVACY_NOTICE_VERSION,
+      privacyConsentAt: Date.now(),
+      balance: grant,
+    });
+    const welcomeChips = db.insert(schema.chipLedger).values({
+      id: crypto.randomUUID(),
+      userId: id,
+      type: 'signup_grant',
+      amount: grant,
+      balanceAfter: grant,
+      idempotencyKey: `signup:${id}`,
+      memo: 'welcome chips',
+    });
+    // The proof is single-use. It survives a failed signup (e.g. a nickname race) so the member can retry.
+    const usedProof = db.delete(ev).where(eq(ev.email, body.email));
     try {
-      await db.insert(schema.users).values({
-        id,
-        email: body.email,
-        nickname: body.nickname,
-        passwordHash: await hashPassword(body.password, Number(c.env.PBKDF2_ITERATIONS)),
-        locale: body.locale,
-        birthDate: body.birthDate,
-        emailVerifiedAt,
-        privacyConsentVersion: PRIVACY_NOTICE_VERSION,
-        privacyConsentAt: Date.now(),
-      });
+      // The account and its welcome chips are one transaction: a signup that fails leaves nothing, and can be sent again.
+      await db.batch(grant > 0 ? [account, welcomeChips, usedProof] : [account, usedProof]);
     } catch (e) {
       if (isUniqueViolation(e, 'nickname')) fail(409, 'nickname_taken', 'nickname already in use');
       // Same response as a fresh signup would leak nothing, but the user needs to know; keep it generic.
@@ -209,14 +231,12 @@ export const authRoutes = new Hono<AppEnv>()
     } catch (e) {
       console.error('signup push consent', e instanceof Error ? e.message : e);
     }
-    // The proof is single-use. It survives a failed insert (e.g. a nickname race) so the member can retry.
-    if (body.emailVerificationToken) await db.delete(ev).where(eq(ev.email, body.email));
-    const grant = Number(c.env.SIGNUP_GRANT);
-    if (grant > 0) {
-      await applyLedger(c.env.DB, { userId: id, type: 'signup_grant', amount: grant, idempotencyKey: `signup:${id}`, memo: 'welcome chips' });
+    try {
+      const welcome = await sendMessages(c.env.DB, { userIds: [id], category: 'system', ...notices(body.locale).welcome(grant) });
+      if (welcome.event) realtimeOutboxSend(c, [welcome.event]);
+    } catch (e) {
+      console.error('welcome message', e instanceof Error ? e.message : e);
     }
-    const welcome = await sendMessages(c.env.DB, { userIds: [id], category: 'system', ...notices(body.locale).welcome(grant) });
-    if (welcome.event) realtimeOutboxSend(c, [welcome.event]);
     // The referral is recorded under the policy in force now and paid if it may be; a failure here never fails the
     // signup (the referral, if recorded, is paid later by the member's card, the daily cron or an operator).
     if (referrer) {
@@ -234,9 +254,9 @@ export const authRoutes = new Hono<AppEnv>()
         console.error('referral at signup', e);
       }
     }
-    const sid = await createSession(c, id, 'user');
+    const sid = await createSession(c, { id, passwordHash }, 'user');
     // The device signed up on is known from the start: signing in on it later is not news.
-    await inboxSignIn(c, id, sid, { known: true });
+    if (sid) await inboxSignIn(c, id, sid, { known: true });
     return c.json(await loadMe(c, id), 201);
   })
   /** The signup form's check of a referral code (lib/referral.ts): whose it is and what it gives now. */
@@ -255,7 +275,9 @@ export const authRoutes = new Hono<AppEnv>()
     if (u.status === 'suspended') fail(403, 'suspended', u.suspendedReason ?? 'account suspended');
     // After the password check, so the refusal tells nothing to someone who does not know it.
     await refuseSignInInMaintenance(c, u.role);
-    await inboxSignIn(c, u.id, await createSession(c, u.id, 'user', body.remember));
+    const sid = await createSession(c, u, 'user', body.remember);
+    if (!sid) fail(401, 'invalid_credentials', 'email or password is incorrect');
+    await inboxSignIn(c, u.id, sid);
     return c.json(toMe(u));
   })
   .post('/logout', async (c) => {
@@ -296,13 +318,8 @@ export const authRoutes = new Hono<AppEnv>()
     });
     if (!row) fail(400, 'invalid_token', 'reset link is invalid or expired');
     const newHash = await hashPassword(body.newPassword, Number(c.env.PBKDF2_ITERATIONS));
-    await db.batch([
-      db.update(schema.passwordResets).set({ usedAt: Date.now() }).where(eq(schema.passwordResets.tokenHash, hash)),
-      db.update(schema.users).set({ passwordHash: newHash, updatedAt: Date.now() }).where(eq(schema.users.id, row.userId)),
-      db.delete(schema.sessions).where(eq(schema.sessions.userId, row.userId)),
-      // The member's bell keeps it (an account security item: 90 days, not removable).
-      db.insert(schema.notifications).values(inboxValues(row.userId, { kind: 'security', key: `security:password:${crypto.randomUUID()}`, params: { event: 'password_reset' }, now: Date.now() })),
-    ]);
+    // The link may have been used, ended or run out while the password was being prepared.
+    if (!(await setPassword(c.env.DB, { userId: row.userId, newHash, now: Date.now(), with: { resetHash: hash } }))) fail(400, 'invalid_token', 'reset link is invalid or expired');
     signedOut(c, { user: row.userId });
     return c.json({ ok: true });
   })
@@ -349,17 +366,16 @@ export const authRoutes = new Hono<AppEnv>()
   .post('/me/password', requireUser, async (c) => {
     const body = await parseBody(c, ChangePasswordSchema);
     const me = c.var.user!;
+    await rateLimitReauth(c);
     const u = await c.var.db.query.users.findFirst({ where: eq(schema.users.id, me.id) });
     if (!u || !(await verifyPassword(body.currentPassword, u.passwordHash))) fail(400, 'invalid_credentials', 'current password is incorrect');
-    const hash = await hashPassword(body.newPassword, Number(c.env.PBKDF2_ITERATIONS));
-    const db = c.var.db;
-    await db.batch([
-      db.update(schema.users).set({ passwordHash: hash, updatedAt: Date.now() }).where(eq(schema.users.id, me.id)),
-      // Sign out every other device.
-      db.delete(schema.sessions).where(and(eq(schema.sessions.userId, me.id), ne(schema.sessions.id, c.var.session!.id))),
-      db.insert(schema.notifications).values(inboxValues(me.id, { kind: 'security', key: `security:password:${crypto.randomUUID()}`, params: { event: 'password_change' }, now: Date.now() })),
-    ]);
-    signedOut(c, { user: me.id, except: c.var.session!.id });
+    const newHash = await hashPassword(body.newPassword, Number(c.env.PBKDF2_ITERATIONS));
+    const keep = c.var.session!.id;
+    // Another device, or a reset link, may have set a new one meanwhile: the one given here is the current one no more.
+    if (!(await setPassword(c.env.DB, { userId: me.id, newHash, now: Date.now(), with: { currentHash: u.passwordHash }, keep }))) {
+      fail(400, 'invalid_credentials', 'current password is incorrect');
+    }
+    signedOut(c, { user: me.id, except: keep });
     realtimeToUsers(c, [me.id], { scope: 'user', type: 'notification.changed' });
     return c.json({ ok: true });
   })
@@ -382,49 +398,53 @@ export const authRoutes = new Hono<AppEnv>()
     const body = await parseBody(c, DeleteAccountSchema);
     const me = c.var.user!;
     const db = c.var.db;
+    await rateLimitReauth(c);
     const u = await db.query.users.findFirst({ where: eq(schema.users.id, me.id) });
     if (!u || !(await verifyPassword(body.password, u.passwordHash))) fail(400, 'invalid_credentials', 'password is incorrect');
     const seated = await db.query.tableSessions.findFirst({ where: and(eq(schema.tableSessions.userId, me.id), eq(schema.tableSessions.status, 'seated')) });
     if (seated) fail(409, 'seated', 'leave all tables before deleting the account');
     const tomb = `deleted-${me.id}`;
-    await db.batch([
+    // The account goes only while the password it was asked with still counts: a reset or a change meanwhile keeps it, and
+    // everything the statements after the first would take.
+    const ifGone = (where: SQL | undefined) => and(where, sql`EXISTS (SELECT 1 FROM users WHERE id = ${me.id} AND status = 'deleted')`);
+    const [gone] = await db.batch([
       db
         .update(schema.users)
         // A VIP name color goes too (the audit log keeps who gave it).
         .set({ status: 'deleted', email: `${tomb}@deleted.invalid`, nickname: tomb.slice(0, 24), avatarUrl: null, passwordHash: 'disabled', birthDate: null, lastLoginAt: null, lastOnlineAt: null, vipColor: null, updatedAt: Date.now() })
-        .where(eq(schema.users.id, me.id)),
-      db.delete(schema.sessions).where(eq(schema.sessions.userId, me.id)),
+        .where(and(eq(schema.users.id, me.id), eq(schema.users.passwordHash, u.passwordHash))),
+      db.delete(schema.sessions).where(ifGone(eq(schema.sessions.userId, me.id))),
       // Friends, pending requests and blocks (made by or against the account) go with it.
-      db.delete(schema.friendships).where(or(eq(schema.friendships.userA, me.id), eq(schema.friendships.userB, me.id))),
-      db.delete(schema.userBlocks).where(or(eq(schema.userBlocks.blockerId, me.id), eq(schema.userBlocks.blockedId, me.id))),
+      db.delete(schema.friendships).where(ifGone(or(eq(schema.friendships.userA, me.id), eq(schema.friendships.userB, me.id)))),
+      db.delete(schema.userBlocks).where(ifGone(or(eq(schema.userBlocks.blockerId, me.id), eq(schema.userBlocks.blockedId, me.id)))),
       // 1:1 conversations both ways: the other member can no longer open them, so nothing is kept for anyone. A report
       // already filed keeps its own copy of the reported messages (reports.context) for review.
-      db.delete(schema.directMessages).where(or(eq(schema.directMessages.senderId, me.id), eq(schema.directMessages.recipientId, me.id))),
-      db.delete(schema.messages).where(eq(schema.messages.userId, me.id)),
-      db.delete(schema.academyProgress).where(eq(schema.academyProgress.userId, me.id)),
-      db.delete(schema.academyGtoProgress).where(eq(schema.academyGtoProgress.userId, me.id)),
-      db.delete(schema.userBadges).where(eq(schema.userBadges.userId, me.id)),
-      db.delete(schema.challengeCompletions).where(eq(schema.challengeCompletions.userId, me.id)),
-      db.delete(schema.passwordResets).where(eq(schema.passwordResets.userId, me.id)),
+      db.delete(schema.directMessages).where(ifGone(or(eq(schema.directMessages.senderId, me.id), eq(schema.directMessages.recipientId, me.id)))),
+      db.delete(schema.messages).where(ifGone(eq(schema.messages.userId, me.id))),
+      db.delete(schema.academyProgress).where(ifGone(eq(schema.academyProgress.userId, me.id))),
+      db.delete(schema.academyGtoProgress).where(ifGone(eq(schema.academyGtoProgress.userId, me.id))),
+      db.delete(schema.userBadges).where(ifGone(eq(schema.userBadges.userId, me.id))),
+      db.delete(schema.challengeCompletions).where(ifGone(eq(schema.challengeCompletions.userId, me.id))),
+      db.delete(schema.passwordResets).where(ifGone(eq(schema.passwordResets.userId, me.id))),
       // Administrators' internal notes about the member (sanction reasons stay in the audit log).
-      db.delete(schema.adminNotes).where(eq(schema.adminNotes.userId, me.id)),
+      db.delete(schema.adminNotes).where(ifGone(eq(schema.adminNotes.userId, me.id))),
       // Days the member was active (operations statistics; the day totals already counted stay).
-      db.delete(schema.activeDays).where(eq(schema.activeDays.userId, me.id)),
+      db.delete(schema.activeDays).where(ifGone(eq(schema.activeDays.userId, me.id))),
       // The member's referral code stops working. Their referrals stay (ledger rows name them) but close: as the new
       // member, sides not paid yet are not paid; as the referrer, their side is skipped (the new member is still paid).
-      db.delete(schema.referralCodes).where(eq(schema.referralCodes.userId, me.id)),
+      db.delete(schema.referralCodes).where(ifGone(eq(schema.referralCodes.userId, me.id))),
       // The member's own bookmarks, tags and memos on hands (the hands themselves stay, below).
-      db.delete(schema.handNotes).where(eq(schema.handNotes.userId, me.id)),
+      db.delete(schema.handNotes).where(ifGone(eq(schema.handNotes.userId, me.id))),
       // Account settings and favourite tables, with what a reset kept to undo it.
-      db.delete(schema.userSettings).where(eq(schema.userSettings.userId, me.id)),
+      db.delete(schema.userSettings).where(ifGone(eq(schema.userSettings.userId, me.id))),
       // Push: the account's choices, every browser registered for it, and pushes not sent yet. The consent history
       // (notification_consents: what was agreed or withdrawn, and when) stays under the pseudonymous id, as evidence of
       // consent; how long it is kept is an open legal question (docs/PRIVACY_OPERATIONS.md).
-      db.delete(schema.notificationSettings).where(eq(schema.notificationSettings.userId, me.id)),
-      db.delete(schema.pushSubscriptions).where(eq(schema.pushSubscriptions.userId, me.id)),
-      db.delete(schema.notificationEvents).where(eq(schema.notificationEvents.userId, me.id)),
+      db.delete(schema.notificationSettings).where(ifGone(eq(schema.notificationSettings.userId, me.id))),
+      db.delete(schema.pushSubscriptions).where(ifGone(eq(schema.pushSubscriptions.userId, me.id))),
+      db.delete(schema.notificationEvents).where(ifGone(eq(schema.notificationEvents.userId, me.id))),
       // The notification inbox: the account's items, and other members' items about it (a request, a message).
-      db.delete(schema.notifications).where(or(eq(schema.notifications.userId, me.id), eq(schema.notifications.actorId, me.id))),
+      db.delete(schema.notifications).where(ifGone(or(eq(schema.notifications.userId, me.id), eq(schema.notifications.actorId, me.id)))),
       db
         .update(schema.referrals)
         .set({
@@ -434,14 +454,15 @@ export const authRoutes = new Hono<AppEnv>()
           failureCode: 'invitee_deleted',
           updatedAt: Date.now(),
         })
-        .where(and(eq(schema.referrals.inviteeId, me.id), inArray(schema.referrals.status, ['pending', 'review']))),
+        .where(ifGone(and(eq(schema.referrals.inviteeId, me.id), inArray(schema.referrals.status, ['pending', 'review'])))),
       db
         .update(schema.referrals)
         .set({ referrerStatus: 'skipped', failureCode: 'referrer_deleted', updatedAt: Date.now() })
-        .where(and(eq(schema.referrals.referrerId, me.id), eq(schema.referrals.referrerStatus, 'pending'), inArray(schema.referrals.status, ['pending', 'review']))),
+        .where(ifGone(and(eq(schema.referrals.referrerId, me.id), eq(schema.referrals.referrerStatus, 'pending'), inArray(schema.referrals.status, ['pending', 'review'])))),
       // Kept, under the pseudonymous id only: chip ledger, hands and seats (integrity), posts and comments (shown as
       // a withdrawn member), and reports. See docs/PRIVACY_OPERATIONS.md.
     ]);
+    if (!gone.meta.changes) fail(400, 'invalid_credentials', 'password is incorrect');
     await destroySession(c, 'user');
     signedOut(c, { user: me.id });
     return c.json({ ok: true });

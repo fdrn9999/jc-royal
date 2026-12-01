@@ -40,7 +40,7 @@ import { Fragment, useEffect, useId, useLayoutEffect, useMemo, useRef, useState,
 import { amounts as chipAmounts, type Amounts } from '../lib/amount';
 import { useI18n } from '../lib/i18n';
 import { usePrefs } from '../lib/prefs';
-import { armSig, commitAction, decideTap, isRisky, shortcutFor, type ArmKey, type Armed } from './actionSafety';
+import { armSig, commitAction, decideTap, isRisky, potRaise, shortcutFor, type ArmKey, type Armed } from './actionSafety';
 import { captionFace, lineFace, wrapPoints } from './amountFit';
 
 /** Ignore taps this long after the bar (re)appears: a finger may already be on the screen. */
@@ -236,16 +236,14 @@ export function ActionBar({
 
   const presets = useMemo(() => {
     if (!window_ || !state.hand) return [];
-    const highest = Math.max(0, ...state.seats.map((s) => s.streetBet));
-    const potAfterCall = state.hand.potTotal + (call?.amount ?? 0);
-    const clamp = (v: number) => Math.min(window_.max, Math.max(window_.min, Math.round(v)));
+    const ofPot = (share: number) => Math.min(window_.max, Math.max(window_.min, Math.round(potRaise(legal, streetBet, state.hand!.potTotal, share))));
     return [
       { label: t('action.min'), value: window_.min },
-      { label: t('action.half'), value: clamp(highest + potAfterCall * 0.5) },
-      { label: t('action.pot'), value: clamp(highest + potAfterCall) },
+      { label: t('action.half'), value: ofPot(0.5) },
+      { label: t('action.pot'), value: ofPot(1) },
       { label: t('action.max'), value: window_.max },
     ];
-  }, [window_, state.hand, state.seats, call, t]);
+  }, [window_, state.hand, legal, streetBet, t]);
 
   const send = (key: ArmKey | 'check' | 'open', text: string, type: ActionType, amount?: number) => {
     const ok = onAct(type, amount) !== false;
@@ -482,7 +480,10 @@ export function ActionBar({
       </button>
       <input
         type="range"
-        className="jc-range min-w-0 flex-1"
+        // In the bar's own row, only where its line leaves it more than its thumb's width (the browser's larger text on
+        // a narrow phone does not): the amount is set by the steps, the presets and the field there, and the buttons
+        // under them stay where they are.
+        className={cx('jc-range min-w-0 flex-1', !column && '@max-[15.5rem]:hidden')}
         min={window_.min}
         max={window_.max}
         step={1}
@@ -535,7 +536,7 @@ export function ActionBar({
           // phone on its side 360px high holds them, the turn line and the bar without scrolling), so neither the table
           // nor the buttons' row moves. In the bar's own row the slider (the amount at its end) takes the top line and
           // the presets the next; in the column the amount takes the top line, then the slider and the presets.
-          <div id={panelId} className={cx('flex flex-col', column ? 'gap-1' : 'gap-1.5')} data-raise-panel={panel ? '' : undefined} data-momentary={panel ? '' : undefined}>
+          <div id={panelId} className={cx('@container flex flex-col', column ? 'gap-1' : 'gap-1.5')} data-raise-panel={panel ? '' : undefined} data-momentary={panel ? '' : undefined}>
             {/* The toggle the second child either way, so it stays the same element and keeps the focus. */}
             <div className="flex items-center gap-1.5 sm:gap-2">
               {panel ? (
@@ -544,7 +545,7 @@ export function ActionBar({
                 ) : (
                   <>
                     {steps}
-                    {amountField('w-[4.5rem] shrink-0 sm:w-28')}
+                    {amountField('w-[4.5rem] shrink-0 @max-[15.5rem]:grow sm:w-28')}
                   </>
                 )
               ) : (

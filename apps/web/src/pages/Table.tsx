@@ -691,7 +691,9 @@ export function TablePage() {
           // beside the table (z-50, the phone's drawer it also is, and later on the page).
           leaveAsk || lobbyAsk || (short && myTurn && reactTray.open) ? 'z-[60]' : 'z-40',
           // Short, every pixel of height goes to the seats; the notch's side (a phone on its side) stays clear.
-          short ? 'h-11 pl-[max(0.75rem,env(safe-area-inset-left))] pr-[max(0.75rem,env(safe-area-inset-right))]' : 'h-14 px-3',
+          // So does what lies over the page's top (an installed app drawn under the status bar).
+          'pt-[env(safe-area-inset-top)]',
+          short ? 'h-[calc(2.75rem+env(safe-area-inset-top))] pl-[max(0.75rem,env(safe-area-inset-left))] pr-[max(0.75rem,env(safe-area-inset-right))]' : 'h-[calc(3.5rem+env(safe-area-inset-top))] px-3',
         )}
       >
         <span ref={lobbyBox} className="relative shrink-0">
@@ -951,7 +953,8 @@ export function TablePage() {
             {/* Passing word over the band's top, not a line of it: a toast (an error) shows over what is there; a notice
                 makes way for it, and for the raise panel, the reaction tray and the help, which need the band then. */}
             {(toast || notice || huntBefore || outcome) && (
-              <div className="pointer-events-none absolute inset-x-0 top-0 z-10 flex flex-col items-center gap-1 px-2 pt-1 sm:items-end sm:px-6">
+              // (Laid over the band, it has none of its padding: in the short screen's column it keeps that column's.)
+              <div className={cx('pointer-events-none absolute inset-x-0 top-0 z-10 flex flex-col items-center gap-1 pt-1 sm:items-end', short ? 'pl-2 pr-[max(0.5rem,env(safe-area-inset-right))]' : 'px-2 sm:px-6')}>
                 {/* The hand before's rabbit hunt, answered (or not) after the next was dealt: beside the game, never on
                     its board. */}
                 {huntBefore && <RabbitPanel hunt={huntBefore} onRetry={sock.huntAgain} onClose={sock.endHunt} narrow={short} className={STEP_ASIDE} />}
@@ -1238,7 +1241,7 @@ export function TablePage() {
                     {t(autoPolicy.mode === 'rebuy' ? 'rebuy.badge' : 'autotop.badge', { spent: amt.fmt(autoPolicy.spent), cap: amt.fmt(autoPolicy.cap) })}
                   </span>
                 )}
-                {seated && !tn && !s.you.leaving && (
+                {seated && !tn && !s.you.leaving && s.status !== 'closing' && (
                   <Button size="sm" variant="outline" onClick={() => setTopUpOpen(true)} data-testid="topup-open">
                     {t('topup.open')}
                   </Button>
@@ -1273,7 +1276,7 @@ export function TablePage() {
           data-no-shortcuts
           className={cx(
             'jc-tap z-50 flex w-full flex-col border-l border-gold-500/10 bg-ink-950/95 p-3 backdrop-blur lg:static lg:flex lg:w-80',
-            chatOpen ? 'fixed inset-x-0 bottom-0 top-14' : 'hidden',
+            chatOpen ? 'fixed inset-x-0 bottom-0 top-[calc(3.5rem+env(safe-area-inset-top))]' : 'hidden',
           )}
         >
           {chatOpen && myTurn && (

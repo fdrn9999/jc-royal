@@ -178,7 +178,7 @@ export function handCounters(f: HandFacts): Map<number, Counters> {
       c.allinCallOpp++;
       if (e.kind === 'call') c.allinCall++;
     }
-  });
+  }, f.bigBlind);
   for (const s of vpip) out.get(s)!.vpip++;
   for (const s of pfr) out.get(s)!.pfr++;
   if (f.board.length >= 3) for (const s of f.seats) if (!preflopFolded(f.actions, s.seat)) out.get(s.seat)!.sawFlop++;

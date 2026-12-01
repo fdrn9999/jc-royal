@@ -43,7 +43,7 @@ import { mailEnabled, passwordResetMail, sendMail } from '../lib/mail';
 import { notices } from '../lib/notices';
 import { looksPersonal } from '../lib/pii';
 import { outboxToUsers, realtimeOutboxSend } from '../lib/realtime';
-import { economy, LARGE_ADJUSTMENT } from '../lib/economy';
+import { economy, LARGE_ADJUSTMENT, openMismatch } from '../lib/economy';
 import { liveOps } from '../lib/ops';
 import { kickEverywhere, refreshRoleEverywhere, roomCall } from '../lib/room';
 import { signedOut } from '../lib/signout';
@@ -1379,8 +1379,7 @@ const admin = new Hono<AppEnv>()
         acknowledged++;
         continue;
       }
-      await c.var.db.insert(ev).values({ id: crypto.randomUUID(), scope: 'user_ledger', subjectId: m.userId, expected: m.ledgerSum, actual: m.balance, detail: 'wallet balance != sum(chip_ledger)' });
-      created++;
+      if (await openMismatch(c.env.DB, { scope: 'user_ledger', subjectId: m.userId, expected: m.ledgerSum, actual: m.balance, detail: 'wallet balance != sum(chip_ledger)' })) created++;
     }
     // Table-level: chips held at open seats vs. what the rooms report.
     const seated = await c.env.DB.prepare(`SELECT table_id AS tableId, SUM(buy_in) AS buyIns, COUNT(*) AS n FROM table_sessions WHERE status = 'seated' GROUP BY table_id`).all<{ tableId: string; buyIns: number; n: number }>();
@@ -1389,8 +1388,7 @@ const admin = new Hono<AppEnv>()
       const live = await roomCall(c, row.tableId, 'status');
       const liveSeats = ((live?.seats as ({ userId: string } | null)[] | undefined) ?? []).filter(Boolean).length;
       if (live && liveSeats !== row.n && !open.has(key('table', row.tableId, liveSeats - row.n))) {
-        await c.var.db.insert(ev).values({ id: crypto.randomUUID(), scope: 'table', subjectId: row.tableId, expected: row.n, actual: liveSeats, detail: 'open table_sessions != seats held by the room' });
-        created++;
+        if (await openMismatch(c.env.DB, { scope: 'table', subjectId: row.tableId, expected: row.n, actual: liveSeats, detail: 'open table_sessions != seats held by the room' })) created++;
       }
       tableReports.push({ tableId: row.tableId, openSessions: row.n, roomSeats: liveSeats, chipsOnTable: live?.chipsOnTable ?? null });
     }

@@ -1,4 +1,4 @@
-import { expect, type Page } from '@playwright/test';
+import { expect, type Locator, type Page } from '@playwright/test';
 import { setAccountPrefs, signUp, sitWith, standUp, test, widerThanDevice } from './helpers';
 import { measureTable } from './table-layout';
 
@@ -131,11 +131,18 @@ function guide(page: Page, nickname: string): Promise<string[]> {
   }, nickname);
 }
 
-async function act(p: Page) {
+/**
+ * Plays the turn: checks, or calls what costs little of the stack, or folds. (A seat that called everything would lose
+ * its stack to a bot's all-in sooner or later, and with its seat gone there is no table to look at.)
+ */
+async function act(p: Page, nickname: string) {
   const bar = p.getByTestId('action-bar');
+  const number = async (l: Locator) => Number(((await l.textContent({ timeout: 2_000 }).catch(() => '')) ?? '').replace(/\D/g, ''));
+  const stack = await number(p.locator('[data-testid=table] [data-testid^="seat-"][data-state]', { hasText: nickname }).locator('[data-testid^="stack-"]'));
   for (const name of [/^(체크|Check)$/, /^(콜|Call)/, /^(폴드|Fold)$/]) {
     const b = bar.getByRole('button', { name });
     if (!(await b.isVisible().catch(() => false))) continue;
+    if (name.source.includes('콜') && (await number(b)) * 8 > stack) continue;
     await b.click().catch(() => {});
     const again = bar.getByRole('button', { name: /^(한 번 더|Press again)/ });
     if (await again.isVisible().catch(() => false)) await again.click().catch(() => {});
@@ -190,7 +197,7 @@ test('beginner aids: nothing in the dock is cut or off the screen, nothing cover
       };
       // Waiting: the street's note and my hand.
       await expect(async () => {
-        if (await bar.isVisible()) await act(p);
+        if (await bar.isVisible()) await act(p, nickname);
         await expect(bar).toBeHidden({ timeout: 2_000 });
         await expect(p.getByTestId('stage-note')).toBeVisible({ timeout: 2_000 });
       }).toPass({ timeout: 120_000 });
@@ -223,7 +230,7 @@ test('beginner aids: nothing in the dock is cut or off the screen, nothing cover
         await look('raise');
         await raise.click();
       }
-      await act(p);
+      await act(p, nickname);
       await ctx.close();
     });
   }

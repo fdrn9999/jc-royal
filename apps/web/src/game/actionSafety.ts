@@ -65,6 +65,15 @@ export function isRisky(key: ArmKey, legal: LegalOption[], myStack: number, stre
   }
 }
 
+/**
+ * The total on the street of a bet or raise by `share` of the pot as it is once the player has called. What calling
+ * costs is the server's word (`legal`): the bets on the table do not tell it where a big blind was posted all in for less.
+ */
+export function potRaise(legal: LegalOption[], streetBet: number, potTotal: number, share: number): number {
+  const call = legal.find((o) => o.type === 'call')?.amount ?? 0;
+  return streetBet + call + (potTotal + call) * share;
+}
+
 /** What a press confirms: the same action at the same amount in the same betting turn. */
 export function armSig(seq: number | undefined, amount: number | undefined) {
   return `${seq ?? '-'}:${amount ?? ''}`;

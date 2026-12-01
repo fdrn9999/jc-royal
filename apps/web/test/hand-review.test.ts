@@ -55,6 +55,25 @@ describe('pot odds of a finished hand', () => {
     expect(potOddsFor(hand([[0, 'flop', 'bet', 200], [1, 'flop', 'call', 200]])).size).toBe(0);
     expect(potOddsFor({ ...hand([[1, 'flop', 'bet', 200], [0, 'flop', 'call', 200]]), players: [{ seatIndex: 0, isYou: false, stackStart: 1000 }] }).size).toBe(0);
   });
+
+  it('a big blind posted all in for less: a call costs what was put in, and a fold of unknown price is left out', () => {
+    // The big blind (seat 1) had 30 of its 100; the small blind (seat 2) posted 50.
+    const blinds: A[] = [[2, 'preflop', 'post-sb', 50], [1, 'preflop', 'post-bb', 30]];
+    const at = (acts: A[], hero: number, bigBlind?: number) => potOddsFor({ ...hand([...blinds, ...acts], { 0: 1000, 1: 30, 2: 1000 }, hero), bigBlind });
+    expect(at([[0, 'preflop', 'call', 100]], 0, 100).get(2)).toEqual({ toCall: 100, pot: 80, need: 56 });
+    expect(at([[0, 'preflop', 'call', 100], [2, 'preflop', 'call', 50]], 2, 100).get(3)).toEqual({ toCall: 50, pot: 180, need: 22 });
+    // Nobody else left to bet with: only what the all-in blind put in was to match (nothing of the fold is known).
+    expect(at([[0, 'preflop', 'fold', 0]], 0, 100).size).toBe(0);
+    // Called in full by then, the price of the fold is plain.
+    expect(at([[0, 'preflop', 'call', 100], [2, 'preflop', 'fold', 0]], 2, 100).get(3)).toEqual({ toCall: 50, pot: 180, need: 22 });
+    // An all-in does not tell: heads-up against a blind of 60 the call cost 10, and 40 of these 50 came back.
+    const lone = (acts: A[]) => potOddsFor({ ...hand([[0, 'preflop', 'post-sb', 50], [1, 'preflop', 'post-bb', 60], ...acts], { 0: 100, 1: 60 }, 0), bigBlind: 100 });
+    expect(lone([[0, 'preflop', 'allin', 50]]).size).toBe(0);
+    expect(lone([[0, 'preflop', 'call', 10]]).get(2)).toEqual({ toCall: 10, pot: 110, need: 8 });
+    // Blinds posted in full, and a hand whose big blind is not known, are read as before.
+    expect(potOddsFor({ ...hand([[2, 'preflop', 'post-sb', 50], [1, 'preflop', 'post-bb', 100], [0, 'preflop', 'fold', 0]]), bigBlind: 100 }).get(2)).toEqual({ toCall: 100, pot: 150, need: 40 });
+    expect(at([[0, 'preflop', 'fold', 0]], 0).get(2)).toEqual({ toCall: 50, pot: 80, need: 38 });
+  });
 });
 
 describe('hand review lesson link for a call', () => {
@@ -103,6 +122,11 @@ describe('hand review study topics, from the public actions alone', () => {
     expect(ids([...blinds, [2, 'call', 10], [3, 'call', 10], [0, 'call', 5], [1, 'raise', 40], [2, 'call', 30]], 2)).not.toContain('three-bet');
     expect(ids([...blinds, [2, 'raise', 30], [3, 'allin', 30]], 2)).not.toContain('three-bet');
     expect(ids([...blinds, [2, 'raise', 30], [3, 'allin', 200]], 2)).toContain('three-bet');
+    // Nor is an all-in for less than the big blind, where the big blind itself was posted short: it calls.
+    const short: R[] = [[0, 'post-sb', 5], [1, 'post-bb', 3], [2, 'allin', 8], [3, 'raise', 30]];
+    expect(lessonLinksFor({ ...review([...short, [0, 'fold', 0]], 0), bigBlind: 10 }).map((x) => x.id)).not.toContain('three-bet');
+    // And a call of the full blind over it is a call, so an all-in up to the blind after it is one too.
+    expect(lessonLinksFor({ ...review([[0, 'post-sb', 5], [1, 'post-bb', 3], [2, 'call', 10], [3, 'allin', 9], [0, 'raise', 30]], 2), bigBlind: 10 }).map((x) => x.id)).not.toContain('three-bet');
     // A raise on the flop over a bet is no preflop 3-bet.
     expect(ids([...blinds, [2, 'raise', 30], [1, 'call', 20], [1, 'bet', 50, 'flop'], [2, 'raise', 150, 'flop']], 1)).not.toContain('three-bet');
     // The viewer folded before it came.

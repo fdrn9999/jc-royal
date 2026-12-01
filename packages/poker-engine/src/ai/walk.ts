@@ -87,7 +87,7 @@ export interface ActEvent {
 export interface WalkState {
   stage: HandStage;
   pot: number;
-  /** Highest total on this street. */
+  /** Highest total on this street: what its bets must come to to stay in. */
   bet: number;
   /** Largest raise on this street (blinds not counted): what the next raise must add, as the engine rules it. */
   raiseSize: number;
@@ -114,9 +114,10 @@ const STAGES: HandStage[] = ['preflop', 'flop', 'turn', 'river'];
 
 /**
  * Replays `actions` for seats starting with `stacks` (chips at the start of the hand). `onEvent` sees each voluntary
- * action with the state just before it was applied.
+ * action with the state just before it was applied. With `bigBlind`, a big blind posted all in for less still makes the
+ * full blind the bet to match (heads-up it is what was posted), and an all-in up to it is no raise.
  */
-export function walk(stacks: ReadonlyMap<number, number>, actions: readonly PubAction[], onEvent?: (e: ActEvent, st: WalkState) => void): WalkState {
+export function walk(stacks: ReadonlyMap<number, number>, actions: readonly PubAction[], onEvent?: (e: ActEvent, st: WalkState) => void, bigBlind = 0): WalkState {
   const st: WalkState = {
     stage: 'preflop',
     pot: 0,
@@ -161,7 +162,7 @@ export function walk(stacks: ReadonlyMap<number, number>, actions: readonly PubA
     };
     if (a.type === 'post-sb' || a.type === 'post-bb') {
       add(amount);
-      st.bet = Math.max(st.bet, put + amount);
+      st.bet = Math.max(st.bet, put + amount, a.type === 'post-bb' && stacks.size > 2 ? bigBlind : 0);
       continue;
     }
     const toCall = Math.max(0, st.bet - put);
@@ -171,7 +172,7 @@ export function walk(stacks: ReadonlyMap<number, number>, actions: readonly PubA
     else if (a.type === 'check' || a.type === 'timeout-check') kind = 'check';
     else if (a.type === 'call') kind = 'call';
     else if (a.type === 'bet' || a.type === 'raise') kind = 'raise';
-    else if (a.type === 'allin') kind = to > st.bet ? 'raise' : 'call';
+    else if (a.type === 'allin') kind = to > Math.max(st.bet, st.stage === 'preflop' ? bigBlind : 0) ? 'raise' : 'call';
     else continue;
     const afterCall = st.pot + toCall;
     const size = kind === 'raise' && afterCall > 0 ? (to - st.bet) / afterCall : 0;
@@ -212,6 +213,8 @@ export function walk(stacks: ReadonlyMap<number, number>, actions: readonly PubA
         st.preflopAggressor = seat;
       }
     } else if (kind === 'call' && st.stage === 'preflop') {
+      // A call of more than the highest total: the big blind was posted all in for less, and is called in full.
+      st.bet = Math.max(st.bet, to);
       st.callers.push(seat);
       if (!st.raises.length) st.limpers.push(seat);
     }

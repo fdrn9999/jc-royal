@@ -158,3 +158,75 @@ describe('lobby participation', () => {
     expect(hh.state!.spectatorCount).toBe(0);
   });
 });
+
+/** How long a seat is held for the head of the waitlist (room.ts). */
+const HOLD_MS = 30_000;
+
+describe('a waitlist whose members went away', () => {
+  it('never keeps the last open seat shut: it is held for the head for a while, then anyone may take it', async () => {
+    const host = await newUser();
+    const { id } = (await host.client.post('/api/rooms', room())).body;
+    const wh = await sock(host.client, id);
+    expect(await wh.request({ t: 'sit', seatIndex: 0, buyIn: 400 })).toMatchObject({ t: 'ack' });
+    const gone = await newUser();
+    const wg = await sock(gone.client, id);
+    expect(await wg.request({ t: 'waitlist', join: true })).toMatchObject({ t: 'ack' });
+    // The place covers the one open seat: it is theirs to take now.
+    expect((await wh.waitState((s) => s.reservation?.nickname === gone.me.nickname, 10_000, 'the seat held')).waitlist).toEqual([gone.me.nickname]);
+    wg.close();
+
+    const next = await newUser();
+    const wn = await sock(next.client, id);
+    expect(await wn.request({ t: 'sit', seatIndex: 1, buyIn: 400 })).toMatchObject({ t: 'error', code: 'seat_taken' });
+    const free = await wn.waitState((s) => s.waitlist.length === 0 && !s.reservation, HOLD_MS + 15_000, 'the hold ran out');
+    expect(free.you.canSit).toBe(true);
+    expect(await wn.request({ t: 'sit', seatIndex: 1, buyIn: 400 })).toMatchObject({ t: 'ack' });
+  }, 90_000);
+
+  it('passes a freed seat down the line, one hold each, and opens it to everyone after the last', async () => {
+    const host = await newUser();
+    const { id } = (await host.client.post('/api/rooms', room())).body;
+    const wh = await sock(host.client, id);
+    expect(await wh.request({ t: 'sit', seatIndex: 0, buyIn: 400 })).toMatchObject({ t: 'ack' });
+    const player = await newUser();
+    const wp = await sock(player.client, id);
+    expect(await wp.request({ t: 'sit', seatIndex: 1, buyIn: 400 })).toMatchObject({ t: 'ack' });
+    const waiting: TableSocket[] = [];
+    const names: string[] = [];
+    for (let i = 0; i < 2; i++) {
+      const u = await newUser();
+      const w = await sock(u.client, id);
+      expect(await w.request({ t: 'waitlist', join: true })).toMatchObject({ t: 'ack' });
+      waiting.push(w);
+      names.push(u.me.nickname);
+    }
+    for (const w of waiting) w.close();
+    expect(await wp.request({ t: 'leave' })).toMatchObject({ t: 'ack' });
+    await wh.waitState((s) => s.reservation?.nickname === names[0], 20_000, 'held for the first');
+    const second = await wh.waitState((s) => s.reservation?.nickname === names[1], HOLD_MS + 15_000, 'held for the second');
+    expect(second.waitlist).toEqual([names[1]]);
+    await wh.waitState((s) => !s.reservation && s.waitlist.length === 0, HOLD_MS + 15_000, 'open to everyone');
+    const next = await newUser();
+    const wn = await sock(next.client, id);
+    expect(await wn.request({ t: 'sit', seatIndex: 1, buyIn: 400 })).toMatchObject({ t: 'ack' });
+  }, 150_000);
+
+  it('a member who leaves the waitlist gives up the seat held for them at once', async () => {
+    const host = await newUser();
+    const { id } = (await host.client.post('/api/rooms', room())).body;
+    const wh = await sock(host.client, id);
+    expect(await wh.request({ t: 'sit', seatIndex: 0, buyIn: 400 })).toMatchObject({ t: 'ack' });
+    const a = await newUser();
+    const b = await newUser();
+    const wa = await sock(a.client, id);
+    const wb = await sock(b.client, id);
+    expect(await wa.request({ t: 'waitlist', join: true })).toMatchObject({ t: 'ack' });
+    await wa.waitState((s) => s.reservation?.nickname === a.me.nickname, 10_000, 'held for A');
+    expect(await wb.request({ t: 'waitlist', join: true })).toMatchObject({ t: 'ack' });
+    expect(await wa.request({ t: 'waitlist', join: false })).toMatchObject({ t: 'ack' });
+    // The next in line has it, without waiting for A's time to run out.
+    expect((await wb.waitState((s) => s.reservation?.nickname === b.me.nickname, 5_000, 'held for B')).you.canSit).toBe(true);
+    expect(await wb.request({ t: 'waitlist', join: false })).toMatchObject({ t: 'ack' });
+    await wa.waitState((s) => !s.reservation && s.you.canSit, 5_000, 'open to everyone');
+  });
+});

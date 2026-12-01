@@ -58,28 +58,35 @@ function setSessionCookie(c: Context<AppEnv>, kind: 'user' | 'admin', token: str
   });
 }
 
-export async function createSession(c: Context<AppEnv>, userId: string, kind: 'user' | 'admin', remember = true) {
+/**
+ * Signs a member in, on the password hash their request was checked against. Null: the password was replaced meanwhile,
+ * which ended every sign-in of the account, and the one before it lets nobody in any more.
+ */
+export async function createSession(c: Context<AppEnv>, u: { id: string; passwordHash: string }, kind: 'user' | 'admin', remember = true): Promise<string | null> {
   const token = randomToken();
   const now = Date.now();
   const expiresAt = now + (kind === 'admin' ? ADMIN_IDLE_TTL : userTtl(remember));
   const id = crypto.randomUUID();
-  const insert = c.var.db.insert(schema.sessions).values({
+  const insert = c.env.DB.prepare(
+    `INSERT INTO sessions (id, user_id, token_hash, kind, created_at, last_seen_at, expires_at, ip, user_agent, remember)
+     SELECT ?1, ?2, ?3, ?4, ?5, ?5, ?6, ?7, ?8, ?9 WHERE EXISTS (SELECT 1 FROM users WHERE id = ?2 AND password_hash = ?10)`,
+  ).bind(
     id,
-    userId,
-    tokenHash: await sha256(token),
+    u.id,
+    await sha256(token),
     kind,
-    createdAt: now,
-    lastSeenAt: now,
+    now,
     expiresAt,
-    ip: c.req.header('cf-connecting-ip') ?? null,
-    userAgent: c.req.header('user-agent')?.slice(0, 300) ?? null,
-    remember: kind === 'user' && remember,
-  });
+    c.req.header('cf-connecting-ip') ?? null,
+    c.req.header('user-agent')?.slice(0, 300) ?? null,
+    kind === 'user' && remember ? 1 : 0,
+    u.passwordHash,
+  );
   // A member sign-in is remembered on the account (the admin console shows it after the session itself is gone).
-  if (kind === 'user') {
-    await c.var.db.batch([insert, c.var.db.update(schema.users).set({ lastLoginAt: now }).where(eq(schema.users.id, userId))]);
-    markActive(c, userId, now);
-  } else await insert;
+  const seen = c.env.DB.prepare('UPDATE users SET last_login_at = ?1 WHERE id = ?2 AND EXISTS (SELECT 1 FROM sessions WHERE id = ?3)').bind(now, u.id, id);
+  const [made] = await c.env.DB.batch(kind === 'user' ? [insert, seen] : [insert]);
+  if (made!.meta.changes === 0) return null;
+  if (kind === 'user') markActive(c, u.id, now);
   setSessionCookie(c, kind, token, remember);
   return id;
 }

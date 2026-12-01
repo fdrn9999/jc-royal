@@ -50,16 +50,19 @@ function positionsFromButton(dealt: number[], button: number): Map<number, Posit
   return out;
 }
 
-const seen = { timeoutFold: 0, timeoutCheck: 0, allinRaise: 0, allinCall: 0, blindAllIn: 0, sizes: new Set<number>() };
+const seen = { timeoutFold: 0, timeoutCheck: 0, allinRaise: 0, allinCall: 0, blindAllIn: 0, shortBlindCalls: 0, shortBlindAllIns: 0, sizes: new Set<number>() };
 
-async function randomHand(r: () => number, handId: string): Promise<{ rec: HandRecord; expected: Map<string, Expected> }> {
+/** The big blind had less than the blind to post, and the hand was not heads-up: the others still play for the full blind. */
+const shortBlind = (rec: HandRecord) => rec.players.length > 2 && rec.actions.some((a) => a.type === 'post-bb' && a.amount < 10);
+
+async function randomHand(r: () => number, handId: string, shortStacks = 0.12): Promise<{ rec: HandRecord; expected: Map<string, Expected> }> {
   const n = 2 + Math.floor(r() * 8);
   const free = Array.from({ length: 9 }, (_, i) => i);
   const dealt: number[] = [];
   while (dealt.length < n) dealt.push(free.splice(Math.floor(r() * free.length), 1)[0]!);
   dealt.sort((a, b) => a - b);
   const button = nextButtonSeat(r() < 0.2 ? null : Math.floor(r() * 9), dealt, 9);
-  const stack = () => (r() < 0.12 ? 1 + Math.floor(r() * 14) : 30 + Math.floor(r() * 1500));
+  const stack = () => (r() < shortStacks ? 1 + Math.floor(r() * 14) : 30 + Math.floor(r() * 1500));
   const h = HandEngine.start({
     handId,
     rules: { maxSeats: 9, smallBlind: 5, bigBlind: 10, turnMs: 20_000 },
@@ -109,8 +112,12 @@ async function randomHand(r: () => number, handId: string): Promise<{ rec: HandR
     if (req.type === 'fold') foldedPreflop.add(who);
     if (req.type !== 'fold' && req.type !== 'check') vpip.add(who);
     const allinTotal = mine.streetBet + mine.stack;
-    if (req.type === 'raise' || req.type === 'bet' || (req.type === 'allin' && allinTotal > highest)) pfr.add(who);
-    if (req.type === 'allin') seen[allinTotal > highest ? 'allinRaise' : 'allinCall']++;
+    // A big blind posted all in for less is still a bet of 10: neither a call of 10 nor an all-in up to 10 raises it.
+    const raised = allinTotal > Math.max(highest, 10);
+    if (req.type === 'raise' || req.type === 'bet' || (req.type === 'allin' && raised)) pfr.add(who);
+    if (req.type === 'allin') seen[raised ? 'allinRaise' : 'allinCall']++;
+    if (req.type === 'allin' && !raised && allinTotal > highest) seen.shortBlindAllIns++;
+    if (req.type === 'call' && mine.streetBet + (legal.find((o) => o.type === 'call')?.amount ?? 0) > highest) seen.shortBlindCalls++;
   }
   expect(h.isSettled).toBe(true);
   const rec = h.record(9_000);
@@ -133,7 +140,7 @@ async function randomHand(r: () => number, handId: string): Promise<{ rec: HandR
   return { rec, expected };
 }
 
-function insert(db: DatabaseSync, rec: HandRecord, eventLog = JSON.stringify({ actions: rec.actions, engine: 'H4sIAAAA' })) {
+function insert(db: DatabaseSync, rec: HandRecord, eventLog = JSON.stringify({ actions: rec.actions, blinds: rec.blinds, engine: 'H4sIAAAA' })) {
   db.prepare('INSERT INTO hands (id, table_id, hand_number, started_at, ended_at, board, pot_total, engine_version, event_log) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)').run(
     rec.handId,
     't',
@@ -157,12 +164,17 @@ const stored = (db: DatabaseSync, handId: string) =>
   );
 
 describe('hand statistics (HAND_STATS_SQL, migration 0010)', () => {
-  it('migration 0010 backfilled with the statement the game worker runs, except that the worker starts from the hands still to do', () => {
+  it('migration 0010 backfilled with the statement the game worker runs, except for the hands it starts from and a big blind posted short', () => {
     const file = files.find((f) => f.startsWith('0010_'))!;
-    // Applied migrations are not edited. The worker's copy differs only in where the two lookups start.
+    // Applied migrations are not edited. The worker's copy differs only in where the two lookups start ...
     const migrated = HAND_STATS_SQL.replace('FROM todo CROSS JOIN hands h ON h.id = todo.hand_id', 'FROM hands h JOIN todo ON todo.hand_id = h.id')
       .replace('FROM todo CROSS JOIN hand_players p ON p.hand_id = todo.hand_id', 'FROM hand_players p JOIN todo ON todo.hand_id = p.hand_id')
-      .replace(' AND hand_players.hand_id IN (SELECT hand_id FROM todo)', '');
+      .replace(' AND hand_players.hand_id IN (SELECT hand_id FROM todo)', '')
+      // ... and, since a big blind posted all in for less is called in full, in what an all-in has to beat to be a raise.
+      .replace(` END AS log,\n         CASE WHEN json_valid(h.event_log) THEN json_extract(h.event_log, '$.blinds.bb') END AS bb\n`, ' END AS log\n')
+      .replace(' AS amount, COALESCE(l.bb, 0) AS bb\n', ' AS amount\n')
+      .replaceAll('type, amount, bb, ', 'type, amount, ')
+      .replace(`MAX(type IN ('bet', 'raise') OR (type = 'allin' AND total > MAX(before, bb))) AS pfr`, `MAX(type NOT IN ('post-sb', 'post-bb') AND total > before) AS pfr`);
     expect(migrated).not.toBe(HAND_STATS_SQL);
     expect(readFileSync(new URL(file, dir), 'utf8')).toContain(`${migrated};`);
   });
@@ -176,9 +188,13 @@ describe('hand statistics (HAND_STATS_SQL, migration 0010)', () => {
       for (const { rec, expected } of hands) expect(stored(db, rec.handId), JSON.stringify(rec.actions)).toEqual(Object.fromEntries([...expected].sort(([a], [b]) => (a < b ? -1 : 1))));
     };
 
-    // Hands recorded before the columns existed: the migration fills them.
-    const before = [];
-    for (let i = 0; i < 150; i++) before.push(await randomHand(r, `old-${i}`));
+    // Hands recorded before the columns existed: the migration fills them. The engine of that time called a big blind
+    // posted all in for less as posted, so hands like that, dealt by today's engine, are none the migration met.
+    const before: Awaited<ReturnType<typeof randomHand>>[] = [];
+    for (let i = 0; before.length < 150; i++) {
+      const h = await randomHand(r, `old-${i}`);
+      if (!shortBlind(h.rec)) before.push(h);
+    }
     for (const h of before) insert(db, h.rec);
     for (const f of files.slice(at)) apply(db, f);
     check(before);
@@ -186,6 +202,8 @@ describe('hand statistics (HAND_STATS_SQL, migration 0010)', () => {
     // Hands recorded afterwards (the worker inserts without these columns, then runs the statement).
     const after = [];
     for (let i = 0; i < 150; i++) after.push(await randomHand(r, `new-${i}`));
+    // (And tables of short stacks, where blinds are posted short and an all-in falls between the posted blind and the full one.)
+    for (let i = 0; i < 600; i++) after.push(await randomHand(r, `short-${i}`, 0.6));
     for (const h of after) insert(db, h.rec);
     // A log that isn't JSON and one without actions: only pot_won can be worked out.
     insert(db, { ...after[0]!.rec, handId: 'bad-json' }, '{"actions": [');
@@ -209,7 +227,8 @@ describe('hand statistics (HAND_STATS_SQL, migration 0010)', () => {
     expect([...seen.sizes].sort()).toEqual([2, 3, 4, 5, 6, 7, 8, 9]);
     expect(new Set(all.map((e) => e.position))).toEqual(new Set(['EP', 'MP', 'CO', 'BTN', 'SB', 'BB']));
     for (const k of ['vpip', 'pfr', 'saw_flop'] as const) expect(new Set(all.map((e) => e[k]))).toEqual(new Set([0, 1]));
-    for (const k of ['timeoutFold', 'timeoutCheck', 'allinRaise', 'allinCall', 'blindAllIn'] as const) expect(seen[k], k).toBeGreaterThan(0);
+    for (const k of ['timeoutFold', 'timeoutCheck', 'allinRaise', 'allinCall', 'blindAllIn', 'shortBlindCalls', 'shortBlindAllIns'] as const) expect(seen[k], k).toBeGreaterThan(0);
+    expect(after.filter((h) => shortBlind(h.rec)).length).toBeGreaterThan(0);
     // Somebody got only uncalled chips back (won > 0, pot won 0).
     expect([...before, ...after].some((h) => h.rec.players.some((p) => p.won > 0 && h.expected.get(p.playerId)!.pot_won === 0))).toBe(true);
   });

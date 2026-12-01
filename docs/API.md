@@ -24,11 +24,11 @@
 | GET | `/me` | 현재 사용자(MeDto). 세션 만료를 연장하고 쿠키를 다시 발급 |
 | PATCH | `/me` | `{nickname?, avatarUrl?(https), locale?}` |
 | GET | `/nickname-available?nickname=` | `{available}` |
-| POST | `/me/password` | `{currentPassword,newPassword}`(가입과 같은 비밀번호 규칙) → 다른 기기 세션 폐기 |
+| POST | `/me/password` | `{currentPassword,newPassword}`(가입과 같은 비밀번호 규칙) → 다른 기기 세션과 남은 재설정 링크 폐기. 확인한 비밀번호가 그 사이 바뀌었으면 400 `invalid_credentials` |
 | GET | `/me/sessions` · DELETE `/me/sessions/:id` | 로그인 세션 목록과 폐기 |
 | POST | `/me/delete` | `{password}` → 탈퇴(착석 중이면 409 `seated`). 계정 정보 비식별화, 세션·친구·차단·1:1 메시지(양쪽)·쪽지·아카데미 진도·재설정 링크·활동한 날 기록·추천 코드·핸드 노트·계정 설정 삭제. 원장·핸드·게시글·신고는 회원 ID로 남는다(`docs/PRIVACY_OPERATIONS.md` 3절) |
 | POST | `/password-reset/request` | `{email}` → 항상 200(IP당 5회, 이메일당 3회/시간 초과 시 429). 메일 설정 시 재설정 메일 발송. 개발 환경에서만 `devToken` 반환 |
-| POST | `/password-reset/confirm` | `{token,newPassword}`(가입과 같은 비밀번호 규칙) → 1회용. 모든 세션 폐기 |
+| POST | `/password-reset/confirm` | `{token,newPassword}`(가입과 같은 비밀번호 규칙) → 1회용. 모든 세션과 남은 재설정 링크 폐기. 링크가 그 사이 쓰이거나 끝났으면 400 `invalid_token`. 로그인은 확인한 비밀번호가 그대로일 때만 세션을 만든다 |
 
 이메일 인증은 `MAIL_FROM`, `RESEND_API_KEY`, `APP_ORIGIN`이 모두 설정되면 켜집니다(운영 발신 주소 `JC ROYAL <noreply@jc-royal.site>`, 메일 속 링크는 https://jc-royal.site). 운영에서 메일이 꺼져 있으면 인증 단계 없이 가입되고 `emailVerifiedAt`은 비어 있습니다. 개발·테스트 환경에서는 항상 켜져 있고 인증번호는 `devCode`로 돌려줍니다.
 

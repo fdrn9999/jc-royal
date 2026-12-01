@@ -81,8 +81,9 @@ export function decisionsOf(hand: ReplayInput, steps: readonly ReplayStep[], her
     hand.buttonSeat,
     hand.actions.filter((a) => a.stage === 'preflop'),
   );
-  const odds = potOddsFor({ actions: hand.actions, players: hand.players.map((p) => ({ seatIndex: p.seatIndex, isYou: p.seatIndex === me.seatIndex, stackStart: p.stackStart })) });
+  const odds = potOddsFor({ actions: hand.actions, players: hand.players.map((p) => ({ seatIndex: p.seatIndex, isYou: p.seatIndex === me.seatIndex, stackStart: p.stackStart })), bigBlind: hand.bigBlind });
   const bb = hand.bigBlind ?? 0;
+  const opening = shortBlindPriced(hand) ? 0 : bb;
   const put = new Map<number, number>();
   const street = new Map<number, number>();
   const folded = new Set<number>();
@@ -117,8 +118,12 @@ export function decisionsOf(hand: ReplayInput, steps: readonly ReplayStep[], her
     if (a.seatIndex === me.seatIndex && at >= 0 && !BLINDS.has(a.type)) {
       const s = STREETS[at]!;
       const left = behind(me.seatIndex);
-      const owed = Math.max(0, top - (street.get(me.seatIndex) ?? 0));
+      const mine = street.get(me.seatIndex) ?? 0;
       const others = hand.players.filter((p) => p.seatIndex !== me.seatIndex && !folded.has(p.seatIndex));
+      // A big blind posted all in for less still asks for the full blind while someone else could bet on; with nobody
+      // left who can, what was put in is the price.
+      const price = others.some((p) => behind(p.seatIndex) > 0) ? top : Math.max(0, ...street.values());
+      const owed = Math.max(0, price - mine);
       const depth = (seat: number) => (s === 'preflop' ? (startOf.get(seat) ?? 0) : (streetBehind.get(seat) ?? 0));
       const on = (street.get(me.seatIndex) ?? 0) + added;
       const allIn = a.type === 'allin' || (left > 0 && added >= left);
@@ -159,7 +164,7 @@ export function decisionsOf(hand: ReplayInput, steps: readonly ReplayStep[], her
     if (FOLDS.has(a.type)) folded.add(a.seatIndex);
     if (BLINDS.has(a.type)) {
       // A blind sets the price as posted, or the big blind's size where a short stack posted less.
-      top = Math.max(top, on, a.type === 'post-bb' ? bb : 0);
+      top = Math.max(top, on, a.type === 'post-bb' ? opening : 0);
       return;
     }
     if (on > top) {
@@ -172,6 +177,28 @@ export function decisionsOf(hand: ReplayInput, steps: readonly ReplayStep[], her
     if (added > 0) voluntary = true;
   });
   return out;
+}
+
+/**
+ * Whether the hand was played when a big blind posted all in for less set the price at what it posted: every hand under
+ * the double minimum raise, and one before it with a call of less than the big blind from a player who had chips left
+ * while another could still bet (with the full blind asked, there is no such call).
+ */
+function shortBlindPriced(hand: ReplayInput): boolean {
+  if (hand.minRaise === 'double') return true;
+  const bb = hand.bigBlind ?? 0;
+  const left = new Map(hand.players.map((p) => [p.seatIndex, p.stackStart]));
+  const put = new Map<number, number>();
+  for (const a of hand.actions) {
+    if (a.stage !== 'preflop') break;
+    const on = (put.get(a.seatIndex) ?? 0) + Math.max(0, a.amount);
+    put.set(a.seatIndex, on);
+    left.set(a.seatIndex, (left.get(a.seatIndex) ?? 0) - Math.max(0, a.amount));
+    if (FOLDS.has(a.type)) left.delete(a.seatIndex);
+    const others = [...left].some(([seat, chips]) => seat !== a.seatIndex && chips > 0);
+    if (a.type === 'call' && on < bb && (left.get(a.seatIndex) ?? 0) > 0 && others) return true;
+  }
+  return false;
 }
 
 /** The class of two hole cards: "AA", "AKs", "AKo" (the higher rank first); null for anything else. */

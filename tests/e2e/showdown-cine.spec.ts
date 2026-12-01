@@ -143,6 +143,65 @@ test('쇼다운 연출: 올인 런아웃은 패를 먼저 펴고 보드를 차�
   await expect(a.page.locator('[data-showdown]')).toHaveCount(0);
 });
 
+test('쇼다운 연출: 플랍과 턴에서 올인하면 그때까지 깔린 보드에서 패를 펴고, 남은 카드를 깐 뒤 결과를 보인다', async ({ browser }) => {
+  test.setTimeout(420_000);
+  const a = await signUp(browser);
+  const b = await signUp(browser);
+  for (const p of [a.page, b.page]) await p.addInitScript(watchShowdown);
+  const ta = truth(a.page);
+  const tb = truth(b.page);
+  const players = [
+    [a.page, ta],
+    [b.page, tb],
+  ] as const;
+  const id = await openRoom(a.page);
+  for (const p of [a.page, b.page]) await sitRebuy(p, id, 300);
+  for (const [n, street] of [3, 4].entries()) {
+    const from = ta.settled.length;
+    const played = () => ta.settled.slice(from).find((h) => h.showdown);
+    const shots = shootPhases(b.page, `showdown-allin-${street}`, (await scene(b.page)).phases.length);
+    // Checked and called down to the street, then everything in: whoever's turn it is, by the board the room has sent.
+    await expect(async () => {
+      for (const [p, t] of players) {
+        if (played() || !(await p.getByTestId('action-bar').isVisible())) continue;
+        if ((t.current?.board.length ?? 0) >= street) await shove(p);
+        else await checkOrCall(p);
+      }
+      expect(played()).toBeTruthy();
+    }).toPass({ timeout: 150_000 });
+    const hand = played()!;
+    for (const p of [a.page, b.page]) await expect.poll(() => scenesDone(p), { timeout: 20_000 }).toBe(n + 1);
+    console.log(`all in on board ${street}: phases photographed (asked:in):`, (await shots).join(' '));
+    expect(hand.board).toHaveLength(5);
+    expect(hand.shown.map((x) => x.seatIndex).sort()).toEqual([0, 1]);
+    for (const [p, t] of players) {
+      // The same result on both pages, each page's scene held against what the room sent it.
+      const own = t.settled.find((h) => h.id === hand.id)!;
+      expect(own).toEqual(hand);
+      const w = await scene(p);
+      expectScene(w, n, own, t.mySeat, p === b.page);
+      const before = [...Array(n).keys()].reduce((sum, k) => sum + phasesOf(w, k).length, 0);
+      const snaps = w.snaps.slice(before, before + phasesOf(w, n).length);
+      const turned = snaps.find((s) => s.phase === 'reveal');
+      if (p === a.page) {
+        // The hands turned over on the street they went all in, with the cards to come not on the table yet.
+        expect(turned?.board, `the board when the hands turned (all in on ${street})`).toEqual(hand.board.slice(0, street));
+      } else if (turned) {
+        // (Held up by the photograph of its title, that page may turn the hands with a card of the run-out already due.)
+        expect(turned.board.length, `the board when the hands turned (all in on ${street})`).toBeGreaterThanOrEqual(street);
+        expect(turned.board).toEqual(hand.board.slice(0, turned.board.length));
+      }
+      for (const s of turned ? [turned.seats['0'], turned.seats['1']] : []) {
+        expect(s).toMatchObject({ sd: 'in', winner: false });
+        expect(s!.cards).toHaveLength(2);
+      }
+      expect(snaps.find((s) => RESULT.includes(s.phase))!.board).toEqual(hand.board);
+      // The table's own colours again, on both pages, before the next round.
+      await expect.poll(async () => (await scene(p)).styles.filter((s) => s.phase === 'after').length, { timeout: 10_000 }).toBe(n + 1);
+      expect(expectRestored(await scene(p), n)).toBe(true);
+    }
+  }
+});
 test('쇼다운 연출: 칩을 모두 잃은 플레이어가 자리에서 일어나도 연출은 끝까지 나온다', async ({ browser }) => {
   test.setTimeout(300_000);
   const a = await signUp(browser);

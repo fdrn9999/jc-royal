@@ -150,8 +150,8 @@ export interface HandRecord {
   players: HandPlayerRecord[];
   actions: PublicActionRecord[];
   /**
-   * `'double'` when the hand was played under the minimum raise of twice the highest bet (hands dealt since
-   * 2026-11-23); absent for a hand dealt under the earlier rule, which is read as it was played.
+   * `'double'` when the hand was played under the minimum raise of twice the highest bet (hands dealt from 2026-11-23
+   * until the standard rule came back); absent for a hand dealt under the standard rule. Each is read as it was played.
    */
   minRaise?: 'double';
 }
@@ -178,7 +178,7 @@ export function buildSessionConfig(rules: HandRules): SessionConfig {
     ruleSet: {
       streets: ['preflop', 'flop', 'turn', 'river', 'showdown'],
       postingOrder: ['small-blind', 'big-blind'],
-      minRaisePolicy: 'double-highest-bet',
+      minRaisePolicy: 'double-last-bet',
       showdownOrdering: 'high-card',
       cardDistribution: { holeCardsPerPlayer: 2, burnPerStreet: [1, 1, 1], communityReveal: [0, 3, 1, 1] },
     },
@@ -267,12 +267,14 @@ export class HandEngine {
     // bootstrap marks such seats `leaving` + pendingEliminations, which drops
     // them from the engine's active players and freezes street advancement.
     // Represent them exactly like an all-in made by action.
+    // A big blind all in for less leaves the bet to match at the full blind: the bootstrap only knows the chips posted.
+    const short = Math.max(0, ...Object.values(posted)) < bb.amount;
     const initialSnapshot: TableSnapshot = {
       ...init,
       seating: { ...init.seating, seats: init.seating.seats.map((s) => (s.occupant && s.status === 'leaving' ? { ...s, status: 'occupied' as const } : s)) },
       flags: { ...init.flags, pendingEliminations: [] },
       cards: dealt.activeSnapshot.cards,
-      hand: { ...init.hand, bettingRounds: [{ ...round0, turns }] },
+      hand: { ...init.hand, bettingRounds: [{ ...round0, turns, ...(short ? { openingBet: bb.amount } : {}) }] },
     };
 
     const manager = SessionManager.resume(
@@ -417,6 +419,22 @@ export class HandEngine {
     const round = this.snapshot.hand.bettingRounds.at(-1);
     if (!round || round.stage !== this.snapshot.hand.stage) return new Map();
     return deriveRoundComputation(round).contributions;
+  }
+
+  /**
+   * What a player's bets of this street must come to to stay in: 0 when nothing is bet. A big blind posted all in for
+   * less counts in full while two players can still bet (the engine's own rule, which prices the calls: deriveBetToMatch).
+   */
+  betToMatch(): number {
+    const round = this.snapshot.hand.bettingRounds.at(-1);
+    if (!round || round.stage !== this.snapshot.hand.stage) return 0;
+    const folded = this.foldedSet();
+    const betting = this.meta.seats.filter((p) => this.stackOf(p.playerId) > 0 && !folded.has(p.playerId));
+    return Math.max(betting.length > 1 ? (round.openingBet ?? 0) : 0, this.highestBet());
+  }
+
+  private highestBet(): number {
+    return Math.max(0, ...this.currentRoundContributions().values());
   }
 
   private engineOptions(playerId: string): PlayerOption[] {
@@ -809,6 +827,7 @@ export class HandEngine {
     }
     const sbId = s.hand.blinds.smallBlind.playerId;
     const bbId = s.hand.blinds.bigBlind.playerId;
+    const toMatch = this.betToMatch();
     return {
       id: this.meta.handId,
       number: 0,
@@ -820,6 +839,7 @@ export class HandEngine {
       board: boardOf(s),
       pots,
       potTotal: this.isSettled ? (s.hand.payouts?.entries ?? []).reduce((a, e) => a + e.amount, 0) : pots.reduce((a, p) => a + p.amount, 0),
+      ...(toMatch > this.highestBet() ? { betToMatch: toMatch } : {}),
       actorSeat: actor ? seatIdx(actor) : null,
       deadline: this.deadline(),
       ...(actor && this.meta.turnExtraMs ? { extraMs: this.meta.turnExtraMs } : {}),

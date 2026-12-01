@@ -1,0 +1,487 @@
+import { afterEach, beforeAll, beforeEach, describe, expect, it, vi } from 'vitest';
+import { randomToken, sha256 } from '../../api/src/lib/crypto';
+import { loadSqlite } from '../../api/src/lib/test-sqlite';
+import { flush, roomClock, RoomHarness, type Player } from './room-harness';
+
+let h: RoomHarness;
+
+beforeAll(loadSqlite);
+beforeEach(async () => {
+  roomClock();
+  vi.spyOn(console, 'error').mockImplementation(() => undefined);
+  h = new RoomHarness({ turnSeconds: 20 });
+  await h.wake();
+});
+afterEach(() => {
+  vi.useRealTimers();
+  vi.unstubAllGlobals();
+  vi.restoreAllMocks();
+});
+
+const actor = (...ps: Player[]) => ps.find((p) => p.state.hand && p.state.hand.actorSeat === p.state.you.seatIndex)!;
+
+describe('the turn clock while D1 is slow', () => {
+  it('an action that reached the room in time is played, although the room was waiting for D1 as the clock ran out', async () => {
+    const [a, b] = [await h.seat('a', 0), await h.seat('b', 1)];
+    await h.alarm();
+    const hand1 = a.state.hand!.id;
+    // The hand ends while D1 fails: its record is left to the retry.
+    h.d1Gate = Promise.reject(new Error('D1 down'));
+    h.d1Gate.catch(() => undefined);
+    await actor(a, b).act('fold');
+    while (a.state.hand?.id === hand1 || !a.state.hand) await h.alarm();
+    const me = actor(a, b);
+    const { id, seq, deadline } = me.state.hand!;
+
+    // The retry starts with time left on the turn, and D1 does not answer it.
+    let answer!: () => void;
+    h.d1Gate = new Promise((r) => (answer = r));
+    vi.setSystemTime(deadline! - 3_000);
+    const retry = h.alarm(Date.now());
+    await flush();
+    vi.setSystemTime(deadline! - 2_000);
+    const acted = me.act('call');
+    await flush();
+    vi.setSystemTime(deadline! + 1_000);
+    h.d1Gate = null;
+    answer();
+    await retry;
+    expect(await acted).toMatchObject({ t: 'ack' });
+    expect(me.state.hand).toMatchObject({ id, stage: 'preflop', seq: seq + 1 });
+    expect(me.state.seats[me.state.you.seatIndex!]!.lastAction).toMatchObject({ type: 'call' });
+    // The hand whose record was late is recorded all the same.
+    expect(h.db.prepare('SELECT COUNT(*) AS n FROM hands').all()[0]!.n).toBe(1);
+  });
+
+  it('a turn that ran out is still timed out at once, also while D1 does not answer', async () => {
+    const [a, b] = [await h.seat('a', 0), await h.seat('b', 1)];
+    await h.alarm();
+    const hand1 = a.state.hand!.id;
+    h.d1Gate = Promise.reject(new Error('D1 down'));
+    h.d1Gate.catch(() => undefined);
+    await actor(a, b).act('fold');
+    while (a.state.hand?.id === hand1 || !a.state.hand) await h.alarm();
+    const me = actor(a, b);
+    const { id, deadline } = me.state.hand!;
+    let answer!: () => void;
+    h.d1Gate = new Promise((r) => (answer = r));
+    const late = h.alarm(deadline!);
+    await flush();
+    // Heads-up, the small blind's fold ends the hand: shown before D1 answers.
+    expect(me.state.hand).toMatchObject({ id, stage: 'settled' });
+    h.d1Gate = null;
+    answer();
+    await late;
+    expect(h.db.prepare('SELECT COUNT(*) AS n FROM hands').all()[0]!.n).toBe(2);
+  });
+});
+
+describe('the alarm', () => {
+  it('is set again when a run of it fails, and the table goes on', async () => {
+    const [a, b] = [await h.seat('a', 0), await h.seat('b', 1)];
+    const put = vi.spyOn(h.storage, 'put').mockRejectedValue(new Error('storage'));
+    await expect(h.alarm()).resolves.toBeUndefined();
+    expect(h.storage.alarm).toBeGreaterThan(Date.now());
+    put.mockRestore();
+    for (let i = 0; i < 3 && !actor(a, b); i++) await h.alarm();
+    expect(actor(a, b)).toBeDefined();
+  });
+
+  it('does not come back every moment for a table bot that cannot move: its clock decides', async () => {
+    const [a, b] = [await h.seat('a', 0), await h.seat('b', 1)];
+    type Inside = { room: { seats: ({ userId: string; bot?: string } | null)[] }; hand: { act: () => unknown }; table: { bots: object } };
+    const inside = h.room as unknown as Inside;
+    Object.assign(inside.table.bots, { enabled: true, max: 1, fillTo: 2, minHumans: 1 });
+    Object.assign(inside.table, { botPolicyOn: true, roomType: 'official' });
+    await h.alarm();
+    const me = actor(a, b);
+    const { deadline } = me.state.hand!;
+    const seat = me.state.you.seatIndex!;
+    inside.room.seats[seat]!.bot = 'normal';
+    const act = vi.spyOn(inside.hand, 'act').mockResolvedValue({ ok: false, code: 'illegal_action', reason: 'no' });
+    await h.alarm(Date.now() + 5_000);
+    expect(act).toHaveBeenCalled();
+    expect(h.storage.alarm).toBe(deadline);
+    act.mockRestore();
+    await h.alarm();
+    expect(me.state.hand?.actorSeat).not.toBe(seat);
+  });
+});
+
+describe('a wallet movement whose answer was lost', () => {
+  it('a top-up that landed reaches the seat by itself, also while no hand is dealt', async () => {
+    const a = await h.seat('a', 0);
+    h.d1Deaf = true;
+    expect(await a.send({ t: 'topUp', amount: 200, reqId: 'top-up-request-1' })).toMatchObject({ t: 'error', code: 'internal' });
+    h.d1Deaf = false;
+    expect(h.balance('a')).toBe(10_000 - 700);
+    expect(a.state.seats[0]!.stack).toBe(500);
+    expect(h.storage.alarm).not.toBeNull();
+    expect(h.storage.alarm! - Date.now()).toBeLessThanOrEqual(15_000);
+    await h.alarm();
+    expect(a.state.seats[0]!.stack).toBe(700);
+    expect(h.balance('a')).toBe(10_000 - 700);
+  });
+
+  it('a buy-in that landed seats its player by itself: off the waitlist, and into the first hand', async () => {
+    const a = await h.seat('a', 0);
+    const b = h.member('b');
+    await b.send({ t: 'waitlist', join: true, reqId: 'waitlist-request-1' });
+    h.d1Deaf = true;
+    expect(await b.send({ t: 'sit', seatIndex: 1, buyIn: 500, reqId: 'sit-request-1' })).toMatchObject({ t: 'error', code: 'internal' });
+    h.d1Deaf = false;
+    expect(h.balance('b')).toBe(10_000 - 500);
+    expect(a.state.waitlist).toEqual(['b']);
+    expect(h.storage.alarm! - Date.now()).toBeLessThanOrEqual(15_000);
+    await h.alarm();
+    expect(a.state.seats[1]).toMatchObject({ userId: 'b', stack: 500 });
+    expect(a.state.waitlist).toEqual([]);
+    expect(a.state.hand).toBeNull();
+    await h.alarm();
+    expect(a.state.hand).not.toBeNull();
+    expect(h.balance('b')).toBe(10_000 - 500);
+  });
+});
+
+describe('a room woken in the middle of a hand', () => {
+  const down = () => {
+    h.d1Gate = Promise.reject(new Error('D1 down'));
+    h.d1Gate.catch(() => undefined);
+  };
+
+  it('plays the hand on while D1 fails, and deals no other before D1 answers', async () => {
+    const [a, b] = [await h.seat('a', 0), await h.seat('b', 1)];
+    await h.alarm();
+    const first = a.state.hand!.id;
+    down();
+    await h.wake();
+    expect(await actor(a, b).act('call')).toMatchObject({ t: 'ack' });
+    expect(await actor(a, b).act('check')).toMatchObject({ t: 'ack' });
+    expect(a.state.hand).toMatchObject({ id: first, stage: 'flop' });
+    expect(await actor(a, b).act('check')).toMatchObject({ t: 'ack' });
+    // A turn that runs out is timed out.
+    const { deadline } = a.state.hand!;
+    for (let i = 0; i < 5 && Date.now() < deadline!; i++) await h.alarm();
+    expect(a.state.hand!.stage).not.toBe('flop');
+    while (a.state.hand!.stage !== 'settled') expect(await actor(a, b).act('check')).toMatchObject({ t: 'ack' });
+
+    // The hand is over: what an administrator changed meanwhile is read before another is dealt.
+    h.db.exec(`UPDATE tables SET hands_paused = 1 WHERE id = 't-1'`);
+    for (let i = 0; i < 4; i++) await h.alarm();
+    expect(a.state.hand!.id).toBe(first);
+    expect(h.db.prepare('SELECT COUNT(*) AS n FROM hands').all()[0]!.n).toBe(0);
+    h.d1Gate = null;
+    for (let i = 0; i < 3 && h.storage.alarm; i++) await h.alarm();
+    expect(h.db.prepare('SELECT COUNT(*) AS n FROM hands').all()[0]!.n).toBe(1);
+    expect(a.state.hand === null || a.state.hand.id === first).toBe(true);
+    expect(a.state.paused).toBe(true);
+    expect(a.state.seats[0]!.stack + a.state.seats[1]!.stack).toBe(1000);
+  });
+
+  it('does not wait long for a D1 that does not answer', async () => {
+    const [a, b] = [await h.seat('a', 0), await h.seat('b', 1)];
+    await h.alarm();
+    h.d1Gate = new Promise(() => undefined);
+    await h.wake();
+    expect(await actor(a, b).act('call')).toMatchObject({ t: 'ack' });
+    // Asked at every move, each would wait: D1 is asked again later.
+    void actor(a, b).act('check');
+    await flush();
+    expect(a.state.hand!.stage).toBe('flop');
+  });
+
+  it('reads the table again as soon as D1 answers', async () => {
+    const [a, b] = [await h.seat('a', 0), await h.seat('b', 1)];
+    await h.alarm();
+    down();
+    await h.wake();
+    expect(await actor(a, b).act('call')).toMatchObject({ t: 'ack' });
+    h.db.exec(`UPDATE tables SET hands_paused = 1 WHERE id = 't-1'`);
+    h.d1Gate = null;
+    vi.setSystemTime(Date.now() + 15_000);
+    expect(await actor(a, b).act('check')).toMatchObject({ t: 'ack' });
+    expect(a.state.paused).toBe(true);
+    expect(a.state.hand!.stage).toBe('flop');
+  });
+});
+
+describe('what a command costs the table', () => {
+  it('one that changes nothing is answered, and neither stored nor sent to everybody', async () => {
+    const [a, b] = [await h.seat('a', 0), await h.seat('b', 1)];
+    const w = h.member('w');
+    let n = 0;
+    const ask = async (p: Player, msg: object) => expect(await p.send({ ...msg, reqId: `request-${++n}` } as never)).toMatchObject({ t: 'ack' });
+    const commands: [Player, object][] = [
+      [a, { t: 'sitOut' }],
+      [w, { t: 'waitlist', join: true }],
+      [w, { t: 'waitlist', join: false }],
+      [a, { t: 'sitIn' }],
+    ];
+    for (const [p, msg] of commands) {
+      await ask(p, msg);
+      const [puts, sent] = [h.storage.puts, b.ws.sent.length];
+      await ask(p, msg);
+      expect([h.storage.puts, b.ws.sent.length], JSON.stringify(msg)).toEqual([puts, sent]);
+    }
+  });
+
+  it('sitting out again does not start the sit-out over', async () => {
+    const [a] = [await h.seat('a', 0), await h.seat('b', 1)];
+    await a.send({ t: 'sitOut', reqId: 'request-1' });
+    const inside = h.room as unknown as { room: { seats: ({ sitOutSince: number | null } | null)[] } };
+    const since = inside.room.seats[0]!.sitOutSince;
+    vi.setSystemTime(Date.now() + 60_000);
+    await a.send({ t: 'sitOut', reqId: 'request-2' });
+    expect(inside.room.seats[0]!.sitOutSince).toBe(since);
+  });
+
+  it('joining the waitlist again keeps the place in it', async () => {
+    const [w, x] = [h.member('w'), h.member('x')];
+    await w.send({ t: 'waitlist', join: true, reqId: 'request-1' });
+    await x.send({ t: 'waitlist', join: true, reqId: 'request-2' });
+    await w.send({ t: 'waitlist', join: true, reqId: 'request-3' });
+    expect(w.state.waitlist).toEqual(['w', 'x']);
+  });
+
+  it('a pre-action kept already is not stored again', async () => {
+    const [a, b] = [await h.seat('a', 0), await h.seat('b', 1)];
+    await h.alarm();
+    const waiting = actor(a, b) === a ? b : a;
+    const hand = waiting.state.hand!;
+    const pre = (reqId: string) => waiting.send({ t: 'preAction', reqId, handId: hand.id, stage: 'preflop', kind: 'check', toCall: 0 });
+    expect(await pre('request-1')).toMatchObject({ t: 'ack' });
+    expect(waiting.state.you.preAction).toBe('check');
+    const puts = h.storage.puts;
+    expect(await pre('request-2')).toMatchObject({ t: 'ack' });
+    expect(h.storage.puts).toBe(puts);
+    expect(waiting.state.you.preAction).toBe('check');
+  });
+
+  it("a closed connection's allowance is not kept", async () => {
+    const a = await h.seat('a', 0);
+    const inside = h.room as unknown as { buckets: Map<string, unknown> };
+    expect(inside.buckets.size).toBe(1);
+    a.ws.readyState = 3;
+    await h.room.webSocketClose(a.ws as unknown as WebSocket, 1000);
+    expect(inside.buckets.size).toBe(0);
+  });
+});
+
+describe('a pre-action while the big blind is posted all in for less', () => {
+  it('is measured against the full big blind: the small blind can keep a fold, not a check', async () => {
+    h.db.exec(`UPDATE tables SET min_buy_in = 3 WHERE id = 't-1'`);
+    await h.wake();
+    // Button 0, small blind 1 (5), big blind 2 with 3 of its 10 in all; 3 is first to act.
+    const [a, sb, , utg] = [await h.seat('a', 0), await h.seat('b', 1), await h.seat('c', 2, 3), await h.seat('d', 3)];
+    await h.alarm();
+    const hand = sb.state.hand!;
+    expect(hand).toMatchObject({ bbSeat: 2, actorSeat: 3, potTotal: 8, betToMatch: 10 });
+    const pre = (kind: 'check' | 'checkFold' | 'fold', toCall: number, reqId: string) => sb.send({ t: 'preAction', reqId, handId: hand.id, stage: 'preflop', kind, toCall });
+    await pre('checkFold', 0, 'request-1');
+    expect(sb.state.you.preAction).toBeNull();
+    await pre('fold', 5, 'request-2');
+    expect(sb.state.you.preAction).toBe('fold');
+    expect(await utg.act('call')).toMatchObject({ t: 'ack' });
+    expect(a.state.hand).toMatchObject({ actorSeat: 0, potTotal: 18 });
+    // The call made the full blind the highest bet: nothing to tell any more.
+    expect(a.state.hand).not.toHaveProperty('betToMatch');
+    expect(await a.act('call')).toMatchObject({ t: 'ack' });
+    expect(a.state.seats[1]!.state).toBe('folded');
+  });
+});
+
+describe('ids of commands', () => {
+  it("an action's id is its player's own: it never counts as a move the room makes, or as another's", async () => {
+    const [a, b, c] = [await h.seat('a', 0), await h.seat('b', 1), await h.seat('c', 2)];
+    await h.alarm();
+    const first = actor(a, b, c);
+    const { id: handId, seq } = first.state.hand!;
+    // The id the room would use for a fold of whoever acts next.
+    const intentId = `leave-fold-${seq + 1}`;
+    expect(await first.send({ t: 'action', intentId, handId, seq, type: 'call' })).toMatchObject({ t: 'ack' });
+    const next = actor(a, b, c);
+    const turn = next.state.hand!.seq;
+    expect(turn).toBe(seq + 1);
+    // Another's action under that id is an action of its own.
+    expect(await next.send({ t: 'action', intentId, handId, seq: turn, type: 'call' })).toMatchObject({ t: 'ack' });
+    expect(next.state.hand!.seq).toBe(turn + 1);
+    // Sent again by its own player, it counts once.
+    expect(await first.send({ t: 'action', intentId, handId, seq, type: 'call' })).toMatchObject({ t: 'ack' });
+    expect(first.state.hand!.seq).toBe(turn + 1);
+  });
+
+  it('a player who left folds at once when their turn comes, whatever ids the others used', async () => {
+    const ps = [await h.seat('a', 0), await h.seat('b', 1), await h.seat('c', 2)];
+    await h.alarm();
+    const first = actor(...ps);
+    const { id: handId, seq } = first.state.hand!;
+    const i = ps.indexOf(first);
+    await ps[(i + 1) % 3]!.send({ t: 'leave', reqId: 'leave-request-1' });
+    await first.send({ t: 'action', intentId: `leave-fold-${seq + 1}`, handId, seq, type: 'call' });
+    expect(first.state.hand!.actorSeat).toBe((i + 2) % 3);
+  });
+});
+
+describe('a table without spectators', () => {
+  it('tells someone who is not seated nothing of the hand', async () => {
+    h.db.exec(`UPDATE tables SET allow_spectators = 0 WHERE id = 't-1'`);
+    await h.wake();
+    const [a, b] = [await h.seat('a', 0), await h.seat('b', 1)];
+    const out = h.member('out');
+    await h.alarm();
+    await actor(a, b).act('call');
+    await actor(a, b).act('check');
+    expect(a.ws.sent.some((m) => m.t === 'state' && m.cues.some((q) => q.kind === 'street'))).toBe(true);
+    expect(out.state.hand).toBeNull();
+    expect(out.ws.sent.flatMap((m) => (m.t === 'state' ? m.cues : [])).map((q) => q.kind)).toEqual([]);
+    // Who sits down is on the seats they see.
+    await h.seat('c', 2);
+    expect(out.ws.sent.flatMap((m) => (m.t === 'state' ? m.cues : [])).map((q) => q.kind)).toEqual(['seat']);
+  });
+});
+
+describe('a sign-in that ended without the room being told', () => {
+  const end = (id: string) => h.db.exec(`DELETE FROM sessions WHERE id = '${id}'`);
+
+  it('takes no seat: nothing leaves the wallet, and the connection ends', async () => {
+    const a = h.member('a');
+    end(a.session);
+    const r = await a.send({ t: 'sit', seatIndex: 0, buyIn: 500, reqId: 'sit-request-1' });
+    expect(r?.t).not.toBe('ack');
+    expect(a.ws.closed?.code).toBe(4005);
+    expect(h.balance('a')).toBe(10_000);
+    expect(h.db.prepare('SELECT id FROM table_sessions').all()).toEqual([]);
+  });
+
+  it('adds no chips, and sets no automatic purchase; turning one off goes through', async () => {
+    const [a, b, c, d] = [await h.seat('a', 0), await h.seat('b', 1), await h.seat('c', 2), await h.seat('d', 3)];
+    for (const x of [a, b, c, d]) end(x.session);
+    const room = () => h.storage.map.get('room') as { seats: ({ autoBuy?: unknown } | null)[] };
+    await a.send({ t: 'topUp', amount: 200, reqId: 'top-up-request-1' });
+    await b.send({ t: 'autoRebuy', on: true, amount: 500, cap: 1_000, consent: true, reqId: 'rebuy-request-1' });
+    await c.send({ t: 'autoBuy', policy: { mode: 'topup', target: 1_000, cap: 2_000, consent: true }, reqId: 'auto-request-1' });
+    expect([a, b, c].map((x) => x.ws.closed?.code)).toEqual([4005, 4005, 4005]);
+    expect(['a', 'b', 'c'].map((u) => h.balance(u))).toEqual([9_500, 9_500, 9_500]);
+    expect(room().seats.map((s) => s?.autoBuy ?? null)).toEqual([null, null, null, null, null, null]);
+    expect(await d.send({ t: 'autoBuy', policy: { mode: 'off' }, reqId: 'auto-request-2' })).toMatchObject({ t: 'ack' });
+    expect(d.ws.closed).toBeNull();
+  });
+
+  it('one that is still there buys in as before', async () => {
+    const a = h.member('a');
+    expect(await a.send({ t: 'sit', seatIndex: 0, buyIn: 500, reqId: 'sit-request-1' })).toMatchObject({ t: 'ack' });
+    expect(await a.send({ t: 'topUp', amount: 200, reqId: 'top-up-request-1' })).toMatchObject({ t: 'ack' });
+    expect(h.balance('a')).toBe(9_300);
+    expect(a.ws.closed).toBeNull();
+  });
+
+  it('a suspended account whose sign-in is still there is refused by the wallet, as before', async () => {
+    const a = h.member('a');
+    h.db.exec("UPDATE users SET status = 'suspended' WHERE id = 'a'");
+    expect(await a.send({ t: 'sit', seatIndex: 0, buyIn: 500, reqId: 'sit-request-1' })).toMatchObject({ t: 'error', code: 'suspended' });
+    expect(a.ws.closed).toBeNull();
+    expect(h.balance('a')).toBe(10_000);
+  });
+
+  it('no chips are added while D1 cannot tell, and the connection stays to ask again', async () => {
+    const a = await h.seat('a', 0);
+    h.d1Gate = Promise.reject(new Error('D1 down'));
+    h.d1Gate.catch(() => undefined);
+    expect(await a.send({ t: 'topUp', amount: 200, reqId: 'top-up-request-1' })).toMatchObject({ t: 'error', code: 'internal' });
+    expect(await a.send({ t: 'autoBuy', policy: { mode: 'topup', target: 1_000, cap: 2_000, consent: true }, reqId: 'auto-request-1' })).toMatchObject({ t: 'error', code: 'internal' });
+    h.d1Gate = null;
+    expect(a.ws.closed).toBeNull();
+    expect(h.balance('a')).toBe(9_500);
+    expect(await a.send({ t: 'topUp', amount: 200, reqId: 'top-up-request-1' })).toMatchObject({ t: 'ack' });
+    expect(h.balance('a')).toBe(9_300);
+  });
+});
+
+describe('a connection let in by an api that does not name its sign-in (one a deploy has yet to replace)', () => {
+  const cookie = async (userId: string, o: { kind?: string; expiresAt?: number } = {}) => {
+    const token = randomToken();
+    h.db.prepare('INSERT INTO sessions (id, user_id, token_hash, kind, expires_at) VALUES (?1, ?2, ?3, ?4, ?5)').run(`d-${userId}`, userId, await sha256(token), o.kind ?? 'user', o.expiresAt ?? Date.now() + 86_400_000);
+    return { cookie: `theme=dark; jc_sid=${token}; jc_asid=x`, token };
+  };
+  const session = (ws: { deserializeAttachment(): unknown }) => (ws.deserializeAttachment() as { sessionId?: string } | null)?.sessionId;
+
+  it('belongs to the sign-in of the cookie it came with', async () => {
+    h.member('a');
+    const { status, ws } = await h.handshake({ userId: 'a' }, { cookie: (await cookie('a')).cookie });
+    expect([status, ws.taken, ws.closed, session(ws)]).toEqual([200, true, null, 'd-a']);
+    // It ends as any other does: told by the api, or found gone.
+    expect(await (await h.internal('sign-out', '?user=a&session=d-a')).json()).toEqual({ ok: true, sockets: 1 });
+    expect(ws.closed?.code).toBe(4005);
+  });
+
+  it('reads the cookie as the api does', async () => {
+    h.member('a');
+    const { token } = await cookie('a');
+    const coded = `%${token.charCodeAt(0).toString(16)}${token.slice(1)}`;
+    for (const sent of [`jc_sid="${token}"`, `x=1;jc_sid = ${token} ;y=2`, `jc_sid=${coded}`, `xjc_sid=no; jc_sid=${token}; jc_sid=other`]) {
+      const { ws } = await h.handshake({ userId: 'a' }, { cookie: sent });
+      expect([sent, ws.closed, session(ws)]).toEqual([sent, null, 'd-a']);
+    }
+    const { ws } = await h.handshake({ userId: 'a' }, { cookie: 'jc_sid=%E0%A4%A' });
+    expect(ws.closed?.code).toBe(4005);
+  });
+
+  it('is not taken for a sign-in that is over, an administrator’s, another member’s or none at all', async () => {
+    for (const u of ['a', 'b', 'c', 'd']) h.member(u);
+    const over = await cookie('a', { expiresAt: Date.now() - 1 });
+    const console_ = await cookie('b', { kind: 'admin' });
+    const other = await cookie('c');
+    for (const [userId, headers] of [['a', over], ['b', console_], ['d', other], ['a', {}], ['a', { cookie: 'jc_sid=' }], ['a', { cookie: `jc_sid=${'x'.repeat(101)}` }]] as const) {
+      const { ws } = await h.handshake({ userId }, 'cookie' in headers ? { cookie: headers.cookie } : {});
+      expect([ws.taken, ws.closed?.code, session(ws)]).toEqual([false, 4005, undefined]);
+    }
+  });
+
+  it('is not taken while D1 cannot tell whose it is', async () => {
+    h.member('a');
+    const { cookie: sent } = await cookie('a');
+    h.d1Gate = Promise.reject(new Error('D1 down'));
+    h.d1Gate.catch(() => undefined);
+    expect((await h.handshake({ userId: 'a' }, { cookie: sent })).status).toBe(503);
+  });
+
+  it('reads no cookie where the api names the sign-in', async () => {
+    h.member('a');
+    await h.handshake({ userId: 'a', sessionId: 's-a' });
+    const before = h.d1Calls;
+    const { ws } = await h.handshake({ userId: 'a', sessionId: 's-a' }, { cookie: (await cookie('a')).cookie });
+    expect([ws.taken, session(ws), h.d1Calls - before]).toEqual([true, 's-a', 0]);
+  });
+
+  it('takes nothing from the wallet if it carries no sign-in at all, and opens again', async () => {
+    const [a, b] = [h.member('a'), await h.seat('b', 1)];
+    for (const p of [a, b]) {
+      const { sessionId: _, ...rest } = p.ws.deserializeAttachment() as Record<string, unknown>;
+      p.ws.serializeAttachment(rest);
+    }
+    await a.send({ t: 'sit', seatIndex: 0, buyIn: 500, reqId: 'sit-request-1' });
+    await b.send({ t: 'topUp', amount: 200, reqId: 'top-up-request-1' });
+    expect([a, b].map((p) => p.ws.closed?.code)).toEqual([4005, 4005]);
+    expect([h.balance('a'), h.balance('b')]).toEqual([10_000, 9_500]);
+    expect(h.db.prepare(`SELECT user_id AS u FROM table_sessions`).all().map((r) => r.u)).toEqual(['b']);
+  });
+});
+
+describe("a multi-table tournament's table woken by its coordinator", () => {
+  it('asks again by itself when the coordinator did not answer, also after the room was evicted', async () => {
+    const state = h.storage.map.get('room') as Record<string, unknown>;
+    h.storage.map.set('room', {
+      ...state,
+      mtt: { applied: 1, seq: 0, report: null, due: false, ready: true, hold: false, final: false, tables: 1, movedTo: {} },
+      tourney: { id: 'tn-1', status: 'running', players: {}, places: [], confirmed: 0, dirty: false, level: 0, levels: [], levelEndsAt: null, hands: 0 },
+    });
+    h.storage.alarm = null;
+    await h.wake();
+    // (The harness has no coordinator: the call back fails.)
+    expect((await h.internal('mtt-poke')).status).toBe(200);
+    expect((h.storage.map.get('room') as { mtt: { due: boolean } }).mtt.due).toBe(true);
+    expect(h.storage.alarm).not.toBeNull();
+    expect(h.storage.alarm! - Date.now()).toBeGreaterThan(0);
+    expect(h.storage.alarm! - Date.now()).toBeLessThanOrEqual(15_000);
+  });
+});

@@ -3,12 +3,12 @@ import { describe, expect, it } from 'vitest';
 import { preActionSpot } from '../src/game/preAction';
 
 /** Three seats, the viewer in seat 2, seat 0 to act; `bets` are this street's bets by seat. */
-function view(o: { stage?: HandStage; actor?: number | null; you?: number | null; bets?: number[]; state?: SeatState; noHand?: boolean } = {}): TableView {
+function view(o: { stage?: HandStage; actor?: number | null; you?: number | null; bets?: number[]; state?: SeatState; noHand?: boolean; match?: number } = {}): TableView {
   const bets = o.bets ?? [10, 5, 10];
   const you = o.you === undefined ? 2 : o.you;
   return {
     seats: bets.map((b, i) => ({ seatIndex: i, state: i === you ? (o.state ?? 'active') : 'active', stack: 990, streetBet: b, hasCards: true, connected: true })),
-    hand: o.noHand ? null : { id: 'h-1', stage: o.stage ?? 'preflop', actorSeat: o.actor === undefined ? 0 : o.actor },
+    hand: o.noHand ? null : { id: 'h-1', stage: o.stage ?? 'preflop', actorSeat: o.actor === undefined ? 0 : o.actor, ...(o.match ? { betToMatch: o.match } : {}) },
     you: { seatIndex: you, legal: [] },
   } as unknown as TableView;
 }
@@ -22,6 +22,12 @@ describe('preActionSpot', () => {
   it('offers only Fold against a bet: never a call, raise or all-in', () => {
     expect(preActionSpot(view({ you: 1 }))).toMatchObject({ toCall: 5, choices: ['fold'] });
     expect(preActionSpot(view({ bets: [80, 0, 30] }))).toMatchObject({ toCall: 50, choices: ['fold'] });
+  });
+
+  it('a big blind posted all in for less still costs the full blind the room says: no check is offered to the small blind', () => {
+    expect(preActionSpot(view({ you: 1, bets: [0, 5, 2], match: 10 }))).toMatchObject({ toCall: 5, choices: ['fold'] });
+    expect(preActionSpot(view({ you: 1, bets: [0, 5, 7], match: 10 }))).toMatchObject({ toCall: 5, choices: ['fold'] });
+    expect(preActionSpot(view({ you: 1, bets: [30, 5, 2] }))).toMatchObject({ toCall: 25, choices: ['fold'] });
   });
 
   it('offers nothing on the viewer’s own turn, between streets, or with no hand', () => {

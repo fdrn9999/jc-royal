@@ -2,6 +2,7 @@ import fc from 'fast-check';
 import { describe, expect, it } from 'vitest';
 import type { TableCue } from '@jc/types';
 import { HandEngine, type MaxSeats } from '../src';
+import { disagreement, expectedFor } from './oracle';
 
 /**
  * Property: for any table size, stacks, button and sequence of legal actions,
@@ -9,22 +10,27 @@ import { HandEngine, type MaxSeats } from '../src';
  *  - the hand always reaches `settled` (never stuck without an actor),
  *  - payouts equal the chips that left the stacks,
  *  - rebuilding from the persisted event log yields the identical snapshot,
+ *  - the options offered are those of the no-limit betting rules (oracle.ts): the call, who may raise and by how much,
  *  - no viewer ever sees another player's hole cards before showdown.
  */
-const tableArb = fc
+const tableOf = (maxStack: number) => fc
   .constantFrom<MaxSeats>(2, 6, 9)
   .chain((maxSeats) =>
     fc.record({
       maxSeats: fc.constant(maxSeats),
       players: fc.uniqueArray(fc.integer({ min: 0, max: maxSeats - 1 }), { minLength: 2, maxLength: maxSeats }),
-      stacks: fc.array(fc.integer({ min: 1, max: 3000 }), { minLength: maxSeats, maxLength: maxSeats }),
+      stacks: fc.array(fc.integer({ min: 1, max: maxStack }), { minLength: maxSeats, maxLength: maxSeats }),
       button: fc.integer({ min: 0, max: maxSeats - 1 }),
       choices: fc.array(fc.nat(), { minLength: 200, maxLength: 200 }),
       restoreAt: fc.integer({ min: 0, max: 30 }),
     }),
   );
 
-const coverage = { hands: 0, showdowns: 0, sidePots: 0, stalls: 0, returned: 0 };
+const tableArb = tableOf(3000);
+/** Stacks of 8 big blinds at most: blinds all in for less, short all-ins one after another. */
+const shortArb = tableOf(80);
+
+const coverage = { hands: 0, showdowns: 0, sidePots: 0, stalls: 0, returned: 0, shortBlinds: 0 };
 
 type TableCase = typeof tableArb extends fc.Arbitrary<infer T> ? T : never;
 
@@ -71,6 +77,7 @@ async function playRandomHand(t: TableCase, avoidFold: boolean) {
 
           const all = h.legalOptions(actor!);
           expect(all.length).toBeGreaterThan(0);
+          expect(disagreement(all, expectedFor(h, h.seatOf(actor!)!, seats, 10))).toBeNull();
           const legal = avoidFold && all.length > 1 ? all.filter((o) => o.type !== 'fold') : all;
           const pick = legal[t.choices[step % t.choices.length]! % legal.length]!;
           let amount: number | undefined;
@@ -97,6 +104,7 @@ async function playRandomHand(t: TableCase, avoidFold: boolean) {
         sent.push(...batch);
         const rec = h.record(99);
         coverage.hands++;
+        if (rec.actions.some((a) => a.type === 'post-bb' && a.amount < 10)) coverage.shortBlinds++;
         // Chips nobody called go back once: what the one who put in the most put in above the next most (as pot_won
         // leaves out), the record's uncalled pot when it has one; with the payouts they are what the engine paid.
         const back = sent.filter((c) => c.kind === 'returned');
@@ -141,5 +149,12 @@ describe('property: random legal play', () => {
     expect(showdowns).toBeGreaterThan(500);
     expect(sidePots).toBeGreaterThan(100);
     expect(returned).toBeGreaterThan(100);
+  }, 300_000);
+
+  it('short stacks (short blinds and all-ins short of a raise)', async () => {
+    const before = { ...coverage };
+    await fc.assert(fc.asyncProperty(shortArb, (t) => playRandomHand(t, true)), { numRuns: 3000 });
+    expect(coverage.sidePots - before.sidePots).toBeGreaterThan(500);
+    expect(coverage.shortBlinds - before.shortBlinds).toBeGreaterThan(300);
   }, 300_000);
 });

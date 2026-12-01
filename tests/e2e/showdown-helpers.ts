@@ -99,8 +99,8 @@ export const scenesDone = async (p: Page) => (await scene(p)).phases.filter((x) 
 /** What the server said of each hand that ended: the page's truth to hold the scene against. */
 export interface Truth {
   mySeat: number | null;
-  /** The hand being played: its id and how many seats were dealt into it. */
-  current: { id: string; dealt: number } | null;
+  /** The hand being played: its id, how many seats were dealt into it and the board so far. */
+  current: { id: string; dealt: number; board: string[] } | null;
   settled: {
     id: string;
     /** The server sent its showdown cue for this hand. */
@@ -137,7 +137,8 @@ export function truth(page: Page): Truth {
       if (!h) return;
       if (m.cues?.some((c) => c.kind === 'showdown')) cued.add(h.id);
       if (h.stage !== 'settled') {
-        if (w.current?.id !== h.id) w.current = { id: h.id, dealt: m.state.seats.filter((s) => s.hasCards).length };
+        if (w.current?.id !== h.id) w.current = { id: h.id, dealt: m.state.seats.filter((s) => s.hasCards).length, board: [] };
+        w.current.board = h.board;
         return;
       }
       if (h.result && !w.settled.some((x) => x.id === h.id)) {
@@ -322,7 +323,10 @@ export async function fold(page: Page): Promise<boolean> {
   return true;
 }
 
-/** Puts everything in when it is this page's turn: all in if it may bet or raise, a call otherwise. */
+/**
+ * Puts everything in when it is this page's turn: all in if it may bet or raise, a call otherwise, and the all-in that
+ * stands in the call's place when the call is for more than the stack.
+ */
 export async function shove(page: Page): Promise<boolean> {
   const bar = page.getByTestId('action-bar');
   if (!(await bar.isVisible().catch(() => false))) return false;
@@ -346,7 +350,7 @@ export async function shove(page: Page): Promise<boolean> {
       return true;
     }
   }
-  if (await press(/^(콜|Call)/)) {
+  if ((await press(/^(콜|Call)/)) || (await press(/^(올인|All-in)/i))) {
     await page.waitForTimeout(200);
     await press(again);
     await page.waitForTimeout(300);

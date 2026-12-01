@@ -7,8 +7,8 @@ import { fail } from './http';
  * Throws 429 when `limit` is exceeded within `windowMs`.
  */
 export async function rateLimit(c: Context<AppEnv>, bucket: string, limit: number, windowMs: number, opts: { perIp?: boolean } = {}) {
-  // Local test runs share one client IP; RATE_LIMIT_IP_SCALE relaxes only IP-keyed buckets there.
-  if (opts.perIp) limit *= Math.max(1, Number(c.env.RATE_LIMIT_IP_SCALE ?? 1) || 1);
+  // Local test runs share one client IP; RATE_LIMIT_IP_SCALE relaxes only IP-keyed buckets there, and nothing in production.
+  if (opts.perIp && c.env.ENVIRONMENT !== 'production') limit *= Math.max(1, Number(c.env.RATE_LIMIT_IP_SCALE ?? 1) || 1);
   const now = Date.now();
   const windowStart = now - (now % windowMs);
   const key = `${bucket}`;

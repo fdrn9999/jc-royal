@@ -1,6 +1,7 @@
 import type { TableView } from '@jc/types';
 import { expect, type Page, type WebSocketRoute } from '@playwright/test';
 import { balanceOf, checkOrCall, signUp, standUp, test } from './helpers';
+import { openRoom, shove, sitRebuy, truth } from './showdown-helpers';
 
 /**
  * Plays the network for a page's table socket: drop() cuts the live connection (the server sees it close
@@ -182,4 +183,60 @@ test('game recovery: until the room sends its state on the new connection, the t
   await standUp(a.page);
   await standUp(b.page);
   await expect.poll(async () => (await balanceOf(a.page)) + (await balanceOf(b.page)), { timeout: 45_000 }).toBe(20_000);
+});
+
+test('game recovery: a player whose connection drops after going all in comes back to the settled hand and its result', async ({ browser }) => {
+  test.setTimeout(240_000);
+  const a = await signUp(browser);
+  const b = await signUp(browser);
+  const net = await flakyTableSocket(a.page);
+  const tb = truth(b.page);
+  const id = await openRoom(a.page);
+  // (Whoever loses everything buys in again by their own standing order, so both seats are there after the result.)
+  await sitRebuy(a.page, id, 300);
+  await sitRebuy(b.page, id, 300);
+
+  // A goes all in and the room has it: nothing is left for A to do but watch. Then the network drops.
+  const view = () => net.states.at(-1)!.at(-1)!;
+  const inFull = () => view().hand?.stage !== 'settled' && view().you.seatIndex !== null && view().seats[view().you.seatIndex!]!.stack === 0;
+  await expect(async () => {
+    if (!inFull()) (await shove(a.page)) || (await checkOrCall(b.page));
+    expect(inFull()).toBe(true);
+  }).toPass({ timeout: 90_000 });
+  const hand = view().hand!.id;
+  expect(tb.settled).toHaveLength(0);
+  const cut = net.states.at(-1)!;
+  const before = cut.length;
+  const later = () => net.states.slice(net.states.indexOf(cut) + 1).flat();
+  await net.drop();
+  await expect(a.page.getByText(/연결이 끊겼습니다|Connection lost/)).toBeVisible();
+
+  // B calls: the hand runs out and settles with A away.
+  await expect(async () => {
+    if (!tb.settled.length) await shove(b.page);
+    expect(tb.settled.length).toBe(1);
+  }).toPass({ timeout: 60_000 });
+  expect(tb.settled[0]).toMatchObject({ id: hand, showdown: true });
+  expect([cut.length, later().length], 'nothing of it reached A').toEqual([before, 0]);
+
+  // Back online: the first view on the new connection is that hand, settled, with every card it turned over and what it
+  // paid; and A is shown the result, although the moment it was dealt out in has passed.
+  net.restore();
+  await expect.poll(() => later().length, { timeout: 30_000 }).toBeGreaterThan(0);
+  const back = later()[0]!.hand!;
+  expect(back).toMatchObject({ id: hand, stage: 'settled', board: tb.settled[0]!.board });
+  expect(back.result!.showdown.map((x) => x.cards)).toEqual(tb.settled[0]!.shown.map((x) => x.cards));
+  expect(back.result!.winners.length).toBeGreaterThan(0);
+  await expect(a.page.getByTestId('winner-banner')).toBeVisible({ timeout: 5_000 });
+  expect(view().hand!.id, 'shown while the hand is still the one on the table').toBe(hand);
+  const faceUp = () => a.page.getByTestId('table').locator('.jc-card[data-card]').evaluateAll((els) => els.map((e) => e.getAttribute('data-card')));
+  await expect.poll(faceUp).toEqual(expect.arrayContaining([...back.board, ...back.result!.showdown.flatMap((x) => x.cards)]));
+  // (A photograph of it, once the cards have turned.)
+  await a.page.waitForTimeout(1_500);
+  await a.page.screenshot({ path: 'test-results/recovery-showdown-result.png' });
+
+  // The next hand is dealt to both.
+  await expect.poll(() => view().hand?.id, { timeout: 30_000 }).not.toBe(hand);
+  await expect.poll(() => view().seats.filter((s) => s.hasCards).length).toBe(2);
+  for (const p of [a.page, b.page]) await standUp(p);
 });

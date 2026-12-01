@@ -85,6 +85,21 @@ export async function checkOrCall(page: Page): Promise<boolean> {
   return true;
 }
 
+/**
+ * Folds on this page, pressing until the press is heard. The action bar takes none in the 350 ms after it appears, so
+ * that one meant for the buttons before is not an action, and says nothing about it: a test that sees the bar and
+ * presses at once can be that early. A press that is heard disables the button until the room answers, so none that
+ * was heard is pressed again. For a fold that faces a bet: where checking is free the first press only asks for a
+ * second one, under another label.
+ */
+export async function pressFold(page: Page) {
+  const live = page.getByTestId('action-bar').getByRole('button', { name: /^(폴드|Fold)/, disabled: false });
+  await expect(async () => {
+    if (await live.count()) await live.click({ timeout: 1_000 });
+    await expect(live).toHaveCount(0, { timeout: 500 });
+  }).toPass({ timeout: 15_000 });
+}
+
 /** Plays one hand check/call to showdown, then both players stand up before the next hand and get their chips back. */
 export async function playOneHand(a: Page, b: Page) {
   await expect(async () => {

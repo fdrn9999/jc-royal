@@ -271,7 +271,7 @@ describe('rabbit hunting: a request the next deal overtook', () => {
   }, 90_000);
 });
 
-describe('minimum raise: double the highest bet of the street, enforced by the room', () => {
+describe('minimum raise: the last full raise on top of the highest bet, enforced by the room', () => {
   it('an amount under the minimum sent straight over the socket is refused, and the turn stays where it was', async () => {
     const { ps, handId } = await seated('it-minraise-0', 3);
     const actor = () => ps.find((p) => p.ws.state && isMyTurn(p.ws.state) && p.ws.state.hand?.id === handId)!;
@@ -298,30 +298,30 @@ describe('minimum raise: double the highest bet of the street, enforced by the r
     await refused(first, 'raise', 19);
     await taken(first, 'raise', 25);
 
-    // Over a raise to 25: 50 at least. The standard rule's 40 and 45 are refused.
+    // Over a raise to 25 (a raise of 15): 40 at least.
     const second = actor();
     expect(second).not.toBe(first);
-    expect(window(second)).toMatchObject({ type: 'raise', min: 50 });
-    await refused(second, 'raise', 40);
-    await refused(second, 'raise', 45);
-    await refused(second, 'raise', 49);
+    expect(window(second)).toMatchObject({ type: 'raise', min: 40 });
+    await refused(second, 'raise', 26);
+    await refused(second, 'raise', 35);
+    await refused(second, 'raise', 39);
     await taken(second, 'raise', 50);
 
-    // Over 50: 100.
+    // Over 50 (a raise of 25): 75.
     const third = actor();
-    expect(window(third)).toMatchObject({ type: 'raise', min: 100 });
-    await refused(third, 'raise', 75);
-    await refused(third, 'raise', 99);
+    expect(window(third)).toMatchObject({ type: 'raise', min: 75 });
+    await refused(third, 'raise', 60);
+    await refused(third, 'raise', 74);
     await taken(third, 'raise', 100);
 
-    // And over 100: 200, for the player who opened.
+    // And over 100 (a raise of 50): 150, for the player who opened.
     expect(actor()).toBe(first);
-    expect(window(first)).toMatchObject({ type: 'raise', min: 200 });
-    await refused(first, 'raise', 150);
+    expect(window(first)).toMatchObject({ type: 'raise', min: 150 });
+    await refused(first, 'raise', 149);
     await taken(first, 'call');
     await taken(actor(), 'call');
 
-    // The flop: a bet of 30, then 60 at least.
+    // The flop: a bet of 30, then 60 at least, then (a raise of 30) 90.
     for (const p of ps) await p.ws.waitState((s) => s.hand?.id === handId && s.hand.stage === 'flop', 10_000, 'flop');
     const bettor = actor();
     expect(window(bettor)).toMatchObject({ type: 'bet', min: 10 });
@@ -331,6 +331,6 @@ describe('minimum raise: double the highest bet of the street, enforced by the r
     await refused(raiser, 'raise', 50);
     await refused(raiser, 'raise', 59);
     await taken(raiser, 'raise', 60);
-    expect(window(actor())).toMatchObject({ type: 'raise', min: 120 });
+    expect(window(actor())).toMatchObject({ type: 'raise', min: 90 });
   });
 });

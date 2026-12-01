@@ -30,8 +30,8 @@ export async function d1<T = Record<string, unknown>>(sql: string, state = MAIN_
       return out.flatMap((x) => x.results);
     } catch (e) {
       // With --json wrangler reports a failed statement on stdout, which the bare error message leaves out.
-      const { stdout, stderr, message } = e as Error & { stdout?: string; stderr?: string };
-      const why = (stdout || stderr || message).trim().slice(0, 2000);
+      const { stdout, stderr, message, code, signal } = e as Error & { stdout?: string; stderr?: string; code?: number | string; signal?: string };
+      const why = [`exit ${code ?? signal}`, stdout, stderr, stdout || stderr ? '' : message].map((s) => s?.trim()).filter(Boolean).join('\n').slice(0, 2000);
       const busy = why.includes('SQLITE_BUSY') || (readOnly && /fetch failed|internal error/.test(why));
       if (!busy || attempt >= 10) throw new Error(`d1 execute failed (attempt ${attempt}): ${why}`);
       await new Promise((r) => setTimeout(r, 100 * attempt + Math.random() * 100));

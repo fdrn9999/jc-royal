@@ -1,6 +1,6 @@
 import { expect, type Page } from '@playwright/test';
 import type { PlayerHudDto } from '@jc/types';
-import { expectHudBars, signUp, sitWith, standUp, test, widerThanDevice } from './helpers';
+import { expectHudBars, pressFold, signUp, sitWith, standUp, test, widerThanDevice } from './helpers';
 
 /** The pick button on the seat of the member named `nickname` (it carries their name). */
 const seatOf = (page: Page, nickname: string) => page.locator(`[data-testid^="seat-pick-"][aria-label="${nickname}"]`);
@@ -21,7 +21,7 @@ async function foldPreflop(a: Page, b: Page): Promise<Page> {
   }).toPass({ timeout: 45_000 });
   // Not offered while the hand is played.
   for (const p of [a, b]) await expect(p.getByTestId('rabbit-hunt')).toHaveCount(0);
-  await fold(who!).click();
+  await pressFold(who!);
   return who!;
 }
 
@@ -170,7 +170,7 @@ test('my own HUD: my seat opens my own figures, private or not, and nobody elseâ
   await me.page.keyboard.press('Escape');
   await expect(me.page.getByTestId('player-card')).toHaveCount(0);
   await expect(fold(me.page)).toBeEnabled();
-  await fold(me.page).click();
+  await pressFold(me.page);
   await expect(me.page.getByTestId('action-bar')).toHaveCount(0);
   await standUp(a.page);
   await standUp(b.page);

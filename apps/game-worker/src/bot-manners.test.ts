@@ -68,19 +68,25 @@ describe('bot manners after the hand', () => {
     expect(rates('casual', { ...bluffWin, hole: c('Kd Kc') }).show).toBeLessThan(r.casual.show);
   });
 
-  it('holds back as the level rises: an expert shows and reacts least, each style keeping its order', () => {
-    const bigWin = { ...bluffWin, hole: c('9s 8s'), potTotal: 600, net: BIG_POT_BB * BB };
-    for (const style of ['casual', 'balanced'] as const) {
-      const by = Object.fromEntries(BOT_LEVELS.map((l) => [l, { show: rates(style, bluffWin, 6000, l).show, react: rates(style, bigWin, 6000, l).react }]));
-      console.log(`${style}: ${BOT_LEVELS.map((l) => `${l} show ${(by[l]!.show * 100).toFixed(1)}% react ${(by[l]!.react * 100).toFixed(1)}%`).join(' | ')}`);
-      for (const l of BOT_LEVELS) expect(by[l]!.show, `${style} ${l}`).toBeCloseTo(MANNERS[style].show * MANNERS_LEVEL[l], 1);
-      expect(by.easy!.show).toBeGreaterThan(by.expert!.show);
-      expect(by.easy!.react).toBeGreaterThan(by.expert!.react);
-    }
-    // An expert casual still shows more than an easy tight-passive: the style leads.
-    expect(rates('casual', bluffWin, 6000, 'expert').show).toBeGreaterThan(rates('tight-passive', bluffWin, 6000, 'easy').show);
+  // Each style's shows and reactions are a test of their own: reading the hand is nearly all the time (about 20 µs a
+  // hand), and all of them in one test ran past its time limit on a slow machine.
+  it.each(['casual', 'balanced'] as const)('shows less as the level rises, an expert least: %s', (style) => {
+    const by = Object.fromEntries(BOT_LEVELS.map((l) => [l, rates(style, bluffWin, 6000, l).show])) as Record<BotLevel, number>;
+    console.log(`${style}: ${BOT_LEVELS.map((l) => `${l} show ${(by[l] * 100).toFixed(1)}%`).join(' | ')}`);
+    for (const l of BOT_LEVELS) expect(by[l], `${style} ${l}`).toBeCloseTo(MANNERS[style].show * MANNERS_LEVEL[l], 1);
+    expect(by.easy).toBeGreaterThan(by.expert);
   });
 
+  it.each(['casual', 'balanced'] as const)('reacts less as the level rises, an expert least: %s', (style) => {
+    const bigWin = { ...bluffWin, hole: c('9s 8s'), potTotal: 600, net: BIG_POT_BB * BB };
+    const by = Object.fromEntries(BOT_LEVELS.map((l) => [l, rates(style, bigWin, 6000, l).react])) as Record<BotLevel, number>;
+    console.log(`${style}: ${BOT_LEVELS.map((l) => `${l} react ${(by[l] * 100).toFixed(1)}%`).join(' | ')}`);
+    expect(by.easy).toBeGreaterThan(by.expert);
+  });
+
+  it('keeps the order of the styles at every level: an expert casual still shows more than an easy tight-passive', () => {
+    expect(rates('casual', bluffWin, 6000, 'expert').show).toBeGreaterThan(rates('tight-passive', bluffWin, 6000, 'easy').show);
+  });
   it('reacts only after a big pot or a bluff shown, and never while reactions are off', () => {
     const small = { ...bluffWin, hole: c('9s 8s') };
     expect(rates('casual', small).react).toBe(0);

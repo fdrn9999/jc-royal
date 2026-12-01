@@ -1,6 +1,6 @@
 import { schema } from '@jc/db';
 import { HAND_RANK_CLASSES, HandListQuerySchema, HandNoteInputSchema, POSITIONS, SettingsSaveSchema, type SettingsSaveResult, TREND_DAYS, type HandDetailDto, type HandSummaryDto, type LedgerEntryDto, type PositionStatsDto, type StatsDto, type StatsTrendDto, type TrendDays } from '@jc/types';
-import { and, desc, eq, lt } from 'drizzle-orm';
+import { and, desc, eq, lt, ne } from 'drizzle-orm';
 import { Hono } from 'hono';
 import type { AppEnv } from '../env';
 import { requireUser } from '../lib/auth';
@@ -82,7 +82,8 @@ export const meRoutes = new Hono<AppEnv>()
     const rows = await c.var.db
       .select()
       .from(schema.chipLedger)
-      .where(and(eq(schema.chipLedger.userId, c.var.user!.id), before ? lt(schema.chipLedger.createdAt, before) : undefined))
+      // (A row of 0 chips marks a buy-in or top-up that was never taken: nothing of the member's moved.)
+      .where(and(eq(schema.chipLedger.userId, c.var.user!.id), ne(schema.chipLedger.amount, 0), before ? lt(schema.chipLedger.createdAt, before) : undefined))
       .orderBy(desc(schema.chipLedger.createdAt))
       .limit(limit);
     const out: LedgerEntryDto[] = rows.map((r) => ({
