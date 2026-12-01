@@ -21,6 +21,6 @@ export function preActionSpot(s: TableView): PreActionSpot | null {
   const mine = s.seats.find((x) => x.seatIndex === s.you.seatIndex);
   if (!h || !mine || s.you.seatIndex === null || mine.state !== 'active') return null;
   if (h.stage === 'showdown' || h.stage === 'settled' || h.actorSeat === null || h.actorSeat === s.you.seatIndex) return null;
-  const toCall = Math.max(0, ...s.seats.map((x) => x.streetBet)) - mine.streetBet;
+  const toCall = Math.max(h.betToMatch ?? 0, ...s.seats.map((x) => x.streetBet)) - mine.streetBet;
   return { handId: h.id, stage: h.stage, toCall, choices: toCall > 0 ? ['fold'] : ['checkFold', 'check'] };
 }

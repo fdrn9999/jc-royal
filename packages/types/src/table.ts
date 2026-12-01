@@ -120,6 +120,11 @@ export interface HandView {
   board: Card[];
   pots: PotView[];
   potTotal: number;
+  /**
+   * What a player's bets of this street must come to to stay in, where that is more than the highest bet on the table:
+   * before the flop, the big blind posted all in for less. Absent otherwise (the highest bet is it), and from older rooms.
+   */
+  betToMatch?: number;
   actorSeat: number | null;
   /** Epoch ms when the current actor times out (time added from their time bank included). */
   deadline: number | null;

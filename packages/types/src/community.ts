@@ -104,8 +104,9 @@ export interface HandReplayFields {
   returned: { seatIndex: number; amount: number } | null;
   actions: { seatIndex: number; stage: string; type: string; amount: number }[];
   /**
-   * `'double'` for a hand played under the minimum raise of twice the highest bet; absent or null for a hand recorded
-   * under the earlier rule (the options a replay reads off the record follow the rule the hand was played under).
+   * `'double'` for a hand played under the minimum raise of twice the highest bet (hands dealt from 2026-11-23 until the
+   * standard rule came back); absent or null for a hand played under the standard rule. The options a replay reads off
+   * the record follow the rule the hand was played under.
    */
   minRaise?: 'double' | null;
 }

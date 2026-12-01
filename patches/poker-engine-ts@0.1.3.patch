@@ -1,8 +1,51 @@
 diff --git a/dist/chunk-ENZA3NKL.js b/dist/chunk-ENZA3NKL.js
-index 0e9a96e15a25fb5e2d01d1e28519c5f6d27fe74d..2154a7660c087321e8530e49e82621d3d62819da 100644
+index 0e9a96e15a25fb5e2d01d1e28519c5f6d27fe74d..0f7fba97fd923c8a3110c6c3f7b7740b4de8f377 100644
 --- a/dist/chunk-ENZA3NKL.js
 +++ b/dist/chunk-ENZA3NKL.js
-@@ -219,7 +219,7 @@ function determineLegalOptions(input) {
+@@ -84,7 +84,7 @@ function deriveTurnOrderActors(round, seating) {
+ // src/core/intent/round-context.ts
+ function deriveRoundComputation(round) {
+   const contributions = calculateRoundContributions(round);
+-  const metrics = analyzeTurns(round.turns);
++  const metrics = analyzeTurns(round.turns, round.openingBet ?? 0);
+   const highestContribution = Math.max(
+     round.highestBet,
+     metrics.highestContribution
+@@ -98,7 +98,20 @@ function deriveRoundComputation(round) {
+     lastActedHighestContribution: metrics.lastActedHighestContribution
+   };
+ }
+-function analyzeTurns(turns) {
++function deriveBetToMatch(snapshot, actor, computation) {
++  const openingBet = computation.round.openingBet ?? 0;
++  if (openingBet <= computation.highestContribution) {
++    return computation.highestContribution;
++  }
++  const foldedPlayers = collectFoldedPlayers(snapshot.hand);
++  const allInPlayers = collectAllInPlayers(snapshot);
++  const contested = snapshot.seating.seats.some((seat) => {
++    const playerId = seat.occupant?.playerId;
++    return playerId && playerId !== actor && seat.stack > 0 && !foldedPlayers.has(playerId) && !allInPlayers.has(playerId);
++  });
++  return contested ? openingBet : computation.highestContribution;
++}
++function analyzeTurns(turns, openingBet) {
+   let runningRaiseSize = 0;
+   let highestContribution = 0;
+   const contributions = /* @__PURE__ */ new Map();
+@@ -112,9 +125,9 @@ function analyzeTurns(turns) {
+     const isRaiseAction = turn.action.type === "bet" || turn.action.type === "raise" || turn.action.type === "all-in" && (turn.action.from === "bet" || turn.action.from === "raise");
+     const increased = updated > highestContribution;
+     if (increased) {
+-      const delta = updated - highestContribution;
++      const delta = updated - Math.max(highestContribution, openingBet);
+       highestContribution = updated;
+-      if (!isBlindPost && delta >= runningRaiseSize) {
++      if (!isBlindPost && delta > 0 && delta >= runningRaiseSize) {
+         runningRaiseSize = delta;
+       }
+     }
+@@ -219,7 +232,7 @@ function determineLegalOptions(input) {
      baseIncrement,
      lastRaiseSize
    });
@@ -11,7 +54,7 @@ index 0e9a96e15a25fb5e2d01d1e28519c5f6d27fe74d..2154a7660c087321e8530e49e82621d3
    const raisesRemaining = resolveRaisesRemaining(
      config.maxRaisesPerRound,
      raisesThisRound
-@@ -236,7 +236,7 @@ function determineLegalOptions(input) {
+@@ -236,7 +249,7 @@ function determineLegalOptions(input) {
      baseIncrement,
      bigBlind: config.bigBlind
    });
@@ -20,6 +63,37 @@ index 0e9a96e15a25fb5e2d01d1e28519c5f6d27fe74d..2154a7660c087321e8530e49e82621d3
    if (minRaiseTo > effectiveStack) {
      minRaiseTo = effectiveStack;
    }
+@@ -431,10 +444,8 @@ function deriveLegalOptionsForActor(snapshot, actor, options = {}) {
+   }
+   const computation = deriveRoundComputation(round);
+   const playerContribution = computation.contributions.get(actor) ?? 0;
+-  const callAmount = Math.max(
+-    0,
+-    computation.highestContribution - playerContribution
+-  );
++  const highestContribution = deriveBetToMatch(snapshot, actor, computation);
++  const callAmount = Math.max(0, highestContribution - playerContribution);
+   const foldedPlayers = collectFoldedPlayers(snapshot.hand);
+   const pendingEliminations = new Set(snapshot.flags.pendingEliminations);
+   const allInPlayers = collectAllInPlayers(snapshot);
+@@ -494,7 +505,7 @@ function deriveLegalOptionsForActor(snapshot, actor, options = {}) {
+     config,
+     context: {
+       callAmount,
+-      highestContribution: computation.highestContribution,
++      highestContribution,
+       lastRaiseSize: computation.lastAggressiveRaise,
+       playerContribution,
+       remainingStack: seatLookup.seat.stack,
+@@ -532,6 +543,6 @@ function deriveMaxRaisesPerRound(config) {
+   return 4;
+ }
+ 
+-export { buildStandardOptions, calculateHandContributions, calculateRoundContributions, collectAllInPlayers, collectFoldedPlayers, createValidationConfig, deriveLegalOptionsForActor, deriveRoundComputation, deriveTurnOrderActors, determineLegalOptions, findSeatByPlayerId, sumPotAmounts };
++export { buildStandardOptions, calculateHandContributions, calculateRoundContributions, collectAllInPlayers, collectFoldedPlayers, createValidationConfig, deriveBetToMatch, deriveLegalOptionsForActor, deriveRoundComputation, deriveTurnOrderActors, determineLegalOptions, findSeatByPlayerId, sumPotAmounts };
+ //# sourceMappingURL=chunk-ENZA3NKL.js.map
+ //# sourceMappingURL=chunk-ENZA3NKL.js.map
+\ No newline at end of file
 diff --git a/dist/chunk-G7UTOEPN.js b/dist/chunk-G7UTOEPN.js
 index f017a967f3342557b6e32dc20a8e7ce5db943318..486cccdd619e306e8d8d12c492678046e09a54f3 100644
 --- a/dist/chunk-G7UTOEPN.js
@@ -33,6 +107,27 @@ index f017a967f3342557b6e32dc20a8e7ce5db943318..486cccdd619e306e8d8d12c492678046
    let nextActor = determineNextActor({
      round: updatedRound,
      seating,
+diff --git a/dist/chunk-THHXHHCW.js b/dist/chunk-THHXHHCW.js
+index 32f851634b13da36531e5b4e21f873681a24be7c..9ce8dcc9a3169f9ee94d9229e9c407743119f18f 100644
+--- a/dist/chunk-THHXHHCW.js
++++ b/dist/chunk-THHXHHCW.js
+@@ -1,6 +1,6 @@
+ import { createPersonaProfile, ENGINE_VERSION, requireIntegerChips, RuntimeModeViolationError, bootstrapSession, toSnapshotEnvelope, fromSnapshotEnvelope, fromTurnEventEnvelope, reduce, toTurnEventEnvelope, completeHand, IllegalIntentError, applyAutoRunout, dealHoleCards, applyCommunityDistribution } from './chunk-G7UTOEPN.js';
+ import { computePersonaAdjustments, selectTelemetryEvent, selectDecisionContext } from './chunk-XXXP5TKL.js';
+-import { findSeatByPlayerId, deriveRoundComputation, sumPotAmounts, determineLegalOptions, createValidationConfig, deriveLegalOptionsForActor, collectFoldedPlayers, collectAllInPlayers } from './chunk-ENZA3NKL.js';
++import { findSeatByPlayerId, deriveRoundComputation, deriveBetToMatch, sumPotAmounts, determineLegalOptions, createValidationConfig, deriveLegalOptionsForActor, collectFoldedPlayers, collectAllInPlayers } from './chunk-ENZA3NKL.js';
+ import { sha256 } from '@noble/hashes/sha2.js';
+ import { utf8ToBytes } from '@noble/hashes/utils.js';
+ 
+@@ -426,7 +426,7 @@ function validateIntent(snapshot, intent, options) {
+   const config = resolveValidationConfig(snapshot, options?.config);
+   const computation = deriveRoundComputation(currentRound);
+   const playerContribution = computation.contributions.get(intent.actor) ?? 0;
+-  const highestContribution = computation.highestContribution;
++  const highestContribution = deriveBetToMatch(snapshot, intent.actor, computation);
+   const callAmount = Math.max(0, highestContribution - playerContribution);
+   const stackBefore = seatingLookup.seat.stack;
+   const totalPot = sumPotAmounts(snapshot.pots);
 diff --git a/dist/chunk-XXXP5TKL.js b/dist/chunk-XXXP5TKL.js
 index 9f19a14536434205f67f8e82c36ef1104c0ef124..827f690b169c08a6e801a9b9714ddff44206f7b2 100644
 --- a/dist/chunk-XXXP5TKL.js
@@ -46,6 +141,19 @@ index 9f19a14536434205f67f8e82c36ef1104c0ef124..827f690b169c08a6e801a9b9714ddff4
    const actorOrder = deriveTurnOrderActors(round, snapshot.seating);
    const pendingEliminations = new Set(snapshot.flags.pendingEliminations);
    const eligiblePlayers = actorOrder.filter((playerId) => {
+diff --git a/dist/events-PQ-v_wwG.d.ts b/dist/events-PQ-v_wwG.d.ts
+index 97edcfde0dbd3b81e1f5fda021151ad425be4414..47c02ca409944a6aa56eb446d9aab81fcebf1146 100644
+--- a/dist/events-PQ-v_wwG.d.ts
++++ b/dist/events-PQ-v_wwG.d.ts
+@@ -109,6 +109,8 @@ interface BettingRound {
+     readonly turns: readonly TurnEvent[];
+     readonly roundPot: Chips;
+     readonly highestBet: Chips;
++    /** The bet to match when the round opened, where the blind posted came to less (a big blind all in for less). */
++    readonly openingBet?: Chips;
+     readonly lastAggressor?: PlayerId;
+ }
+ interface ShowdownSummary {
 diff --git a/dist/types/index.d.ts b/dist/types/index.d.ts
 index 174de5d42477eebba45c556d1d052240243eb388..ad2e9907cd9549c7cfed77a8a0edada9fa021206 100644
 --- a/dist/types/index.d.ts

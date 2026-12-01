@@ -5,7 +5,7 @@ import { describe, expect, it, vi } from 'vitest';
 import { ActionBar } from '../src/game/ActionBar';
 import { captionFace, lineFace, wrapPoints } from '../src/game/amountFit';
 import { HandEngine } from '@jc/poker-engine';
-import { commitAction } from '../src/game/actionSafety';
+import { commitAction, potRaise } from '../src/game/actionSafety';
 import { amounts, type Amounts } from '../src/lib/amount';
 import { I18nProvider } from '../src/lib/i18n';
 
@@ -141,7 +141,7 @@ describe('the action bar', () => {
   });
 });
 
-describe('the minimum raise (twice the highest bet of the street), from the engine to the bar', () => {
+describe('the minimum raise (the last full raise on top of the highest bet), from the engine to the bar', () => {
   /** Blinds 50/100, three seats: the first to act opens to 250 (2.5 BB); what the next player may do. */
   async function afterOpen() {
     const hand = HandEngine.start({
@@ -160,17 +160,28 @@ describe('the minimum raise (twice the highest bet of the street), from the engi
   }
   const html = (state: TableView, unit?: Amounts) => renderToStaticMarkup(h(I18nProvider, null, h(ActionBar, { state, onAct: () => true, busy: false, column: false, amounts: unit })));
 
-  it('after an open to 2.5 BB the bar starts at 5 BB (500), in chips and in big blinds', async () => {
+  it('after an open to 2.5 BB (a raise of 1.5 BB) the bar starts at 4 BB (400), in chips and in big blinds', async () => {
     const { legal, state } = await afterOpen();
-    expect(legal.find((o) => o.type === 'raise')).toMatchObject({ min: 500 });
-    expect(textOf(html(state), 'action-commit')).toBe('레이즈 500');
-    expect(textOf(html(state, amounts('bb', 100)), 'action-commit')).toBe('레이즈 5 BB (500)');
+    expect(legal.find((o) => o.type === 'raise')).toMatchObject({ min: 400 });
+    expect(textOf(html(state), 'action-commit')).toBe('레이즈 400');
+    expect(textOf(html(state, amounts('bb', 100)), 'action-commit')).toBe('레이즈 4 BB (400)');
   });
 
-  it('4 BB is not sent (the server would refuse it), 5 BB is', async () => {
+  it('sizes the pot buttons by what it costs to call, a big blind posted all in for less included', () => {
+    // Blinds 50/100, the big blind all in for 30: calling costs 100, and the pot raise is to 100 + (80 + 100).
+    const legal: LegalOption[] = [{ type: 'fold' }, { type: 'call', amount: 100 }, { type: 'raise', min: 200, max: 10_000 }, { type: 'allin', amount: 10_000 }];
+    expect(potRaise(legal, 0, 80, 1)).toBe(280);
+    expect(potRaise(legal, 0, 80, 0.5)).toBe(190);
+    // A bet of 100 into 200, 50 of it called already; an unopened pot; and the big blind's own option.
+    expect(potRaise([{ type: 'fold' }, { type: 'call', amount: 50 }], 50, 350, 1)).toBe(500);
+    expect(potRaise([{ type: 'check' }, { type: 'bet', min: 100, max: 5_000 }], 0, 300, 0.5)).toBe(150);
+    expect(potRaise([{ type: 'check' }, { type: 'raise', min: 200, max: 5_000 }], 100, 300, 1)).toBe(400);
+  });
+
+  it('3.5 BB is not sent (the server would refuse it), 4 BB is', async () => {
     const { legal } = await afterOpen();
-    for (const to of [300, 350, 400, 450, 499]) expect(commitAction(legal, to)).toBeNull();
-    expect(commitAction(legal, 500)).toEqual({ type: 'raise', amount: 500 });
+    for (const to of [251, 300, 350, 399]) expect(commitAction(legal, to)).toBeNull();
+    expect(commitAction(legal, 400)).toEqual({ type: 'raise', amount: 400 });
     expect(commitAction(legal, 1_000)).toEqual({ type: 'raise', amount: 1_000 });
   });
 });

@@ -198,7 +198,7 @@ function fullSpot(base: Base, v: ViewLike, tendOf: (seat: number) => Tendencies 
       opener = e.seat;
       openTo = e.to;
     }
-  });
+  }, base.bb);
   const sameStreet = st.stage === v.stage;
   const bet = sameStreet ? st.bet : 0;
   const level = sameStreet ? st.level : 0;
