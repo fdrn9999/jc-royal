@@ -1,5 +1,5 @@
 import { expect, type Page, type WebSocketRoute } from '@playwright/test';
-import { expectHudBars, signUp, sitWith, test, widerThanDevice } from './helpers';
+import { expectHudBars, pressFold, signUp, sitWith, test, widerThanDevice } from './helpers';
 
 /**
  * Rabbit hunting against the room's own clock, in a real browser with the page's table connection held up on the way
@@ -102,7 +102,7 @@ async function foldedHand(a: Page, b: Page, table: string) {
   await sitWith(b, table, 1000);
   await expect(async () => {
     for (const p of [a, b]) {
-      if (await fold(p).isVisible().catch(() => false)) return void (await fold(p).click());
+      if (await fold(p).isVisible().catch(() => false)) return pressFold(p);
     }
     throw new Error('nobody to act yet');
   }).toPass({ timeout: 45_000 });
