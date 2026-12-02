@@ -457,6 +457,22 @@
 .jc-turn::after {
   box-shadow: 0 0 18px rgba(230, 197, 107, 0.6);
 }
+/* A big pot's winner (web victory.ts, Seat): a brighter gold ring and glow; won in front of us, three quick pulses of
+   the glow before it breathes as a winner's does. Still opacity only; the plate keeps its size. */
+.jc-winner[data-victory] {
+  box-shadow: 0 0 0 2px #f3d98b, 0 0 26px rgba(255, 214, 102, 0.55);
+}
+.jc-winner[data-victory]::after {
+  box-shadow: 0 0 42px 6px rgba(255, 214, 102, 0.7);
+}
+.jc-winner[data-victory='live']::after {
+  animation: jc-breathe 0.5s ease-in-out 3, jc-breathe var(--jc-breathe) ease-in-out 1.5s infinite;
+}
+/* Its amount under the plate, the same size, lit. */
+.jc-win-big-amount {
+  color: #fbe7a6;
+  text-shadow: 0 0 6px rgba(255, 214, 102, 0.75);
+}
 
 /* Academy feedback: correct answers pop, wrong ones shake. */
 @keyframes jc-pop {
@@ -574,6 +590,89 @@
   background: linear-gradient(90deg, #e6c56b 0%, #fff6d6 25%, #e6c56b 50%, #f0a6ff 75%, #e6c56b 100%);
   background-size: 300% 100%;
   animation: jc-win-shine 1.6s linear 2;
+}
+/* A big pot (web victory.ts): BIG POT WIN in metallic gold on a warmer ground, a brighter ring and a larger amount
+   (data-victory). Won in front of us with motion ('live', web VictoryBurst's moment, its times pressed by --vk when the
+   next deal is near): it grows in, a light runs once across its title (gone by T+900 ms) and its glow swells and
+   settles by T+1500 ms, in place of a rare hand's glow (whose look stays on the hand's name). Never a flash. */
+@keyframes jc-win-big {
+  0% { opacity: 0; transform: scale(0.72); }
+  55% { opacity: 1; transform: scale(1.07); }
+  100% { opacity: 1; transform: scale(1); }
+}
+@keyframes jc-win-big-glow {
+  0% { box-shadow: 0 0 0 1.5px var(--win-ring), 0 0 0 0 rgba(255, 214, 102, 0), 0 4px 14px rgba(0, 0, 0, 0.55); }
+  35% { box-shadow: 0 0 0 1.5px var(--win-ring), 0 0 30px 6px rgba(255, 214, 102, 0.5), 0 4px 14px rgba(0, 0, 0, 0.55); }
+  100% { box-shadow: 0 0 0 1.5px var(--win-ring), 0 0 14px 1px rgba(255, 214, 102, 0.3), 0 4px 14px rgba(0, 0, 0, 0.55); }
+}
+@keyframes jc-win-sheen {
+  from { background-position: 100% 0; }
+  to { background-position: 0 0; }
+}
+.jc-win-banner[data-victory] {
+  --win-ring: rgba(255, 226, 140, 0.9);
+  background: linear-gradient(180deg, rgba(48, 36, 10, 0.95), rgba(10, 10, 12, 0.94));
+  box-shadow: 0 0 0 1.5px var(--win-ring), 0 0 14px 1px rgba(255, 214, 102, 0.3), 0 4px 14px rgba(0, 0, 0, 0.55);
+}
+.jc-win-banner[data-victory] .jc-win-banner-title {
+  background: linear-gradient(100deg, #c9a14a 0%, #f3d98b 30%, #fffbea 50%, #f3d98b 70%, #c9a14a 100%);
+  background-size: 300% 100%;
+  background-position: 0 0;
+  -webkit-background-clip: text;
+  background-clip: text;
+  color: transparent;
+}
+.jc-win-banner[data-victory] .jc-win-amount {
+  font-size: 13.5px;
+  color: #fbe7a6;
+  text-shadow: 0 0 8px rgba(255, 214, 102, 0.55);
+}
+.jc-win-banner[data-victory][data-tight] .jc-win-amount {
+  font-size: 12.5px;
+}
+.jc-win-banner[data-victory='live'],
+.jc-win-banner[data-victory='live'][data-tier] {
+  animation:
+    jc-win-big calc(450ms * var(--vk, 1)) cubic-bezier(0.2, 0.8, 0.2, 1) both,
+    jc-win-big-glow calc(1500ms * var(--vk, 1)) ease-out both;
+}
+.jc-win-banner[data-victory='live'] .jc-win-banner-title {
+  animation: jc-win-sheen calc(900ms * var(--vk, 1)) ease-out both;
+}
+/* The moment around the banner (web VictoryBurst): a soft gold light on the felt and confetti thrown up from it, each
+   piece across (outer, slowing) and up then down (inner, turning, slowing to the top and gathering speed as it falls),
+   faded by T+1500 ms. Transform and opacity only. */
+@keyframes jc-victory-light {
+  0% { opacity: 0; transform: translate(-50%, -50%) scale(0.7); }
+  15% { opacity: 1; transform: translate(-50%, -50%) scale(1); }
+  55% { opacity: 0.8; }
+  100% { opacity: 0; transform: translate(-50%, -50%) scale(1.08); }
+}
+.jc-victory-light {
+  position: absolute;
+  border-radius: 50%;
+  background: radial-gradient(closest-side, rgba(255, 214, 102, 0.32), rgba(230, 197, 107, 0.12) 60%, rgba(230, 197, 107, 0) 100%);
+  animation: jc-victory-light 1.5s ease-out both;
+}
+@keyframes jc-confetti-x {
+  from { transform: translate(-50%, -50%); }
+  to { transform: translate(-50%, -50%) translateX(var(--dx)); }
+}
+@keyframes jc-confetti-y {
+  0% { opacity: 0; transform: translateY(0) rotate(0deg) scale(0.6); animation-timing-function: cubic-bezier(0.2, 0.7, 0.4, 1); }
+  6% { opacity: 1; }
+  32% { transform: translateY(var(--up)) rotate(calc(var(--rot) * 0.35)) scale(1); animation-timing-function: cubic-bezier(0.45, 0, 0.75, 0.6); }
+  70% { opacity: 1; }
+  100% { opacity: 0; transform: translateY(var(--down)) rotate(var(--rot)) scale(1); }
+}
+.jc-confetti {
+  position: absolute;
+  animation: jc-confetti-x 1.2s cubic-bezier(0.12, 0.7, 0.3, 1) both;
+}
+.jc-confetti > i {
+  display: block;
+  border-radius: 1.5px;
+  animation: jc-confetti-y 1.2s linear both;
 }
 /* A chat line as a speech bubble by its sender's seat (web Seat): pops in, holds, fades over the 4 s the table keeps it
    (chatBubbles.ts CHAT_BUBBLE_MS). Opacity and transform only. */
@@ -774,8 +873,17 @@
   .jc-rabbit-slot,
   .jc-win-banner,
   .jc-win-banner[data-tier],
-  .jc-win-banner[data-tier] .jc-win-banner-hand {
+  .jc-win-banner[data-tier] .jc-win-banner-hand,
+  .jc-win-banner[data-victory] .jc-win-banner-title,
+  .jc-winner[data-victory='live']::after,
+  .jc-victory-light,
+  .jc-confetti,
+  .jc-confetti > i {
     animation: none !important;
+  }
+  .jc-victory-light,
+  .jc-confetti {
+    display: none;
   }
   .jc-spot {
     transition: none;

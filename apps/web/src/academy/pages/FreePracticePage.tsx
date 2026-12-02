@@ -236,6 +236,8 @@ function FreeTable({ cfg, back, onSetup, onRestart }: { cfg: FreeConfig; back: R
   const [net, setNet] = useState(s.net);
 
   useEffect(() => sound.installAutoUnlock(), []);
+  // The table's recordings start loading with the table, ready by the first hand.
+  useEffect(() => sound.table.preload(), []);
   useEffect(() => track({ kind: 'scenario', id: 'free', phase: 'start' }), []);
   const refresh = useCallback(() => {
     setView(s.view());

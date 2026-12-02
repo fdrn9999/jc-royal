@@ -8,6 +8,7 @@ import { ChipStack, cx, Logo, PlayingCard, RabbitIcon, Spinner } from '@jc/ui';
 import { memo, useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState, type ComponentProps, type CSSProperties, type ReactNode } from 'react';
 import { amounts as chipAmounts, type Amounts, type AmountUnit } from '../lib/amount';
 import { useI18n, type MsgKey } from '../lib/i18n';
+import { serverNow } from '../lib/service';
 import { Flights, useCueStaging } from './CueLayer';
 import { planForText, planHeight, planTable, scalePlan, type Density, type PlanInput, type Point, type SeatGeometry, type TablePlan } from './layout';
 import type { ChatBubble } from './chatBubbles';
@@ -18,6 +19,8 @@ import { Seat } from './Seat';
 import { seatSpot, showdownSeats, winBanner, winningCards } from './showdown';
 import { collected as collectedOf } from './staging';
 import type { CueEvent } from './useTableSocket';
+import { victoryOf } from './victory';
+import { VictoryBurst, victoryPace } from './VictoryBurst';
 import { wonFrom } from './won';
 
 export function useBoxSize<T extends HTMLElement>() {
@@ -271,6 +274,7 @@ export const TableScene = memo(function TableScene({
   reducedMotion,
   showdownMode = 'cinematic',
   winEffects = true,
+  online = true,
   amounts = CHIPS,
   onResultShown,
   turnNote,
@@ -316,6 +320,8 @@ export const TableScene = memo(function TableScene({
   showdownMode?: ShowdownMode;
   /** The winner's banner and the look of a rare winning hand (the member's setting). */
   winEffects?: boolean;
+  /** The table's connection is up (the real table; elsewhere always): lost, a run-out's ticker still to come never starts. */
+  online?: boolean;
   /** How amounts read (the player's unit at a real table or a replay; the Academy keeps chips, as its lessons do). */
   amounts?: Amounts;
   /** Told whether the hand's result shows yet: it waits for the hands to turn, so a page can hold its own word on it. */
@@ -332,7 +338,7 @@ export const TableScene = memo(function TableScene({
   const hand = s.hand;
   // The server state, as the cues that brought it play out (CueLayer): bets land, then go to the pot, cards turn in
   // order, the hands show before the result, the result before the payouts.
-  const { staged, flights, start, arrival, titleMs, seats, mine, skip } = useCueStaging(s, cues, consumeCues, mySeat, reducedMotion, showdownMode);
+  const { staged, flights, start, arrival, titleMs, seats, mine, skip, live } = useCueStaging(s, cues, consumeCues, mySeat, reducedMotion, showdownMode, online);
   // My seat in the picture: the one I sit at, or the one the picture keeps for me until the next deal after the room
   // stood me up (out of chips). Only what is drawn: nothing I can do reads it.
   const me = mySeat ?? mine;
@@ -370,6 +376,21 @@ export const TableScene = memo(function TableScene({
   );
   // Chips already gathered in the middle; after settlement they have been paid out.
   const collected = staged?.pot ?? collectedOf(s);
+  // Once the pot is paid, where it lay: who won it, with what, how much.
+  const bannerShown = !!(banner && bannerAt && result && collected === 0);
+  // How big the win is (victory.ts), the same for the sound (staging's winSound) as for what is drawn: a big pot's
+  // banner and winners' seats look it, and won in front of us with motion its moment plays from the banner's appearance
+  // (VictoryBurst), pressed into what is left before the next deal, once per hand.
+  const victory = bannerShown ? (victoryOf(s) ?? 'normal') : 'normal';
+  // Once: the banner hidden (the win effects turned off) and shown again for the same hand stands still.
+  const once = useRef<{ hand: string; gone: boolean } | null>(null);
+  if (bannerShown && once.current?.hand !== hand!.id) once.current = { hand: hand!.id, gone: false };
+  else if (!bannerShown && once.current && once.current.hand === hand?.id) once.current.gone = true;
+  const fresh = live && !once.current?.gone;
+  const moment = bannerShown && victory === 'big' && fresh && !reducedMotion;
+  const pace = useRef<{ hand: string; k: number } | null>(null);
+  if (moment && pace.current?.hand !== hand!.id) pace.current = { hand: hand!.id, k: victoryPace(s.nextHandAt === null ? null : s.nextHandAt - serverNow()) };
+  const k = moment ? pace.current!.k : 1;
   const boardShown = staged?.board ?? hand?.board.length ?? 0;
   // Rabbit cards once the settled hand's own board is all shown. They do not wait for the staged result (a hand with a
   // rabbit hunt ended by a fold: they say nothing of who won), which could take what is left of the time to the deal.
@@ -440,8 +461,9 @@ export const TableScene = memo(function TableScene({
       <div className="pointer-events-none absolute z-20 flex flex-col items-center gap-2" style={{ left: plan.block.x, top: plan.block.y, width: plan.block.w, height: plan.block.h }}>
         <div className="jc-sd-lit flex shrink-0 items-center justify-center [&>*]:pointer-events-auto" style={{ height: plan.potRowH }} data-testid="pot">
           {collected > 0 && <ChipStack amount={collected} size={`${plan.potChip}px`} text={amounts.fmt(collected, true)} />}
-          {/* Once the pot is paid, where it lay: who won it, with what, how much. */}
-          {banner && bannerAt && result && collected === 0 && <WinnerBanner key={hand!.id} banner={banner} names={bannerNames.current?.names ?? names} amounts={amounts} effects={winEffects} still={reducedMotion} maxWidth={bannerAt.w} />}
+          {bannerShown && (
+            <WinnerBanner key={hand!.id} banner={banner!} names={bannerNames.current?.names ?? names} amounts={amounts} effects={winEffects} still={reducedMotion} maxWidth={bannerAt!.w} victory={victory} live={fresh} pace={k} />
+          )}
         </div>
         <div className="jc-sd-lit pointer-events-auto relative flex shrink-0 rounded-xl bg-black/35 shadow-[inset_0_1px_8px_rgba(0,0,0,0.45)]" style={{ gap: d.boardGap, padding: d.boardPad }} data-testid="board">
           {hunted && (
@@ -553,6 +575,7 @@ export const TableScene = memo(function TableScene({
               isHost={!!s.table.hostId && seat.userId === s.table.hostId}
               blind={hand && hand.stage === 'preflop' ? (hand.sbSeat === seat.seatIndex ? 'SB' : hand.bbSeat === seat.seatIndex ? 'BB' : null) : null}
               winAmount={winners.get(seat.seatIndex) ?? null}
+              bigWin={victory === 'big' && winners.has(seat.seatIndex) ? (moment ? 'live' : 'still') : null}
               handLabel={label}
               // (The gold is the winners': a hand turned over and beaten shows its name, not a ring on its cards.)
               bestFive={sd && winners.has(seat.seatIndex) ? sd.bestFive : null}
@@ -584,6 +607,7 @@ export const TableScene = memo(function TableScene({
       })}
 
       <Flights flights={flights} start={start} geometry={placed} pot={layout.pot} box={box} amounts={amounts} />
+      {moment && <VictoryBurst key={hand!.id} x={plan.block.x + plan.block.w / 2} y={plan.block.y + plan.potRowH / 2} w={bannerAt!.w} width={box.w} height={box.h} pace={k} />}
       {/* The showdown's title, over the middle of the table for the moment before the hands turn: it takes no tap and
           no room, and is gone (unmounted) once they do. */}
       {/* The scene of a hand's end can be skipped: on this screen only, to the result as it stands. */}

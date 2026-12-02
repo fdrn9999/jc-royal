@@ -19,8 +19,12 @@
 import { Mixer } from './mixer';
 import { BGM_TRACKS } from './bgm';
 import { Music, MUSIC_DEFAULT } from './music';
+import { TableSfx } from './table-sfx';
 
 export { AMBIENT, GAP_MS, LENGTH_MS, MAX_VOICES, Mixer } from './mixer';
+export type { MixPolicy } from './mixer';
+export { TABLE_POLICY, TABLE_SFX, TABLE_SOUND_IDS, TableSfx, tableOutputGain, tableVoiceGain } from './table-sfx';
+export type { SfxLog, TableHost, TablePlay, TableSample, TableSoundId } from './table-sfx';
 export { LEAVE_GRACE_MS, Music, MUSIC_DEFAULT, MUSIC_TRIM } from './music';
 export type { MusicHost, MusicSettings, MusicTrack, MusicTracks } from './music';
 export { BGM_TRACKS } from './bgm';
@@ -120,6 +124,18 @@ class SoundEngine {
     },
     BGM_TRACKS,
   );
+  /**
+   * The holdem table's recorded effects (table-sfx.ts): their own keys, files and mixer, through this engine's context
+   * and effects fader (so the master, the effects volume and mute are the same ones), never the music's.
+   */
+  readonly table = new TableSfx({
+    output: () => {
+      const ctx = this.ready();
+      return ctx && this.fx ? { ctx, into: this.fx } : null;
+    },
+    settings: () => this.settings,
+    context: () => (this.unlocked && this.ctx && this.ctx.state !== 'closed' ? this.ctx : null),
+  });
 
   /** Must be called from a user gesture (click/keydown/touch). */
   unlock() {
@@ -150,6 +166,7 @@ class SoundEngine {
       src.start();
       this.unlocked = true;
       this.decode(ctx);
+      this.table.decode(ctx);
       // Inside the gesture: a browser that refused the music before a tap lets it start now; started, the tap it
       // waited for is not needed any more (refused again, it asks for the next one).
       this.music.sync();
@@ -218,6 +235,9 @@ class SoundEngine {
       /* ignore */
     }
     this.applyGains();
+    // Muted (or the effects at nothing): the table's voices stop now, so none plays on once the sound is back.
+    if (this.settings.muted || this.settings.effects <= 0) this.table.stopAll(this.settings.muted ? 'mute' : 'effects off');
+    else this.table.retune();
     this.music.sync();
     for (const l of this.listeners) l(this.settings);
   }

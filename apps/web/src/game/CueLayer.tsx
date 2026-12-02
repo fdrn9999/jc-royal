@@ -4,6 +4,10 @@
  * instead lasts a few seconds at most, never reaches the action bar or a dialog, and gives way at once to anything new
  * (a new batch starts from where the last one ends, a new hand or a state no cue explains ends it, a hidden tab drops
  * it with its sounds). Cues delivered again with a state of the same version never get here (useTableSocket).
+ *
+ * The plan's sounds run on their own timers, through @jc/audio's table voices (sfx.ts): the hand's sounds still due
+ * carry on when the next batch of the same hand replaces the plan (a call's chips just before the street turns), and
+ * end with the hand, a skip, a hidden tab, a jump to a state no cue explains, or the scene leaving the page.
  */
 import { sound } from '@jc/audio';
 import { RESULT_HOLD_MS, SCENE_MS, type ShowdownMode, type TableView } from '@jc/types';
@@ -11,7 +15,8 @@ import { ChipStack } from '@jc/ui';
 import { useCallback, useEffect, useLayoutEffect, useMemo, useReducer, useRef } from 'react';
 import type { Amounts } from '../lib/amount';
 import type { Point, SeatGeometry } from './layout';
-import { boundaries, dealDelays, holdSeats, plan, quickSounds, sig, STAGED_KINDS, stagedAt, type Flight, type Plan, type Staged } from './staging';
+import { firstTime, playSound, sfxScope } from './sfx';
+import { boundaries, dealDelays, holdSeats, plan, quickSounds, RUNOUT_TICKER, sig, STAGED_KINDS, stagedAt, type Flight, type Plan, type PlanSound, type Staged } from './staging';
 import type { CueEvent } from './useTableSocket';
 
 /** How the current hand's cards came in: dealt in front of us (when each card lands), or already there when we arrived. */
@@ -40,6 +45,12 @@ export interface Staging {
   mine: number | null;
   /** Ends the running scene on this screen only: the state shows at once (nothing is sent, nothing else changes). */
   skip: () => void;
+  /**
+   * The settled hand shown was settled in front of us: its result came with its cues, on a page in view. Not one found
+   * settled (entering the table, a reload, a reconnect: their state comes without cues) or settled while the page was
+   * hidden: those show their result only, with nothing of the moment it was won played again.
+   */
+  live: boolean;
 }
 
 /** The longest a seat left after the result stays in the picture: the longest the room leaves before a deal (pace.ts). */
@@ -52,17 +63,24 @@ interface Run {
   view: TableView;
 }
 
+/** A hand's sounds still due, in its scope (sfx.ts): each with its timer. */
+interface Due {
+  scope: string;
+  due: { x: PlanSound; h: ReturnType<typeof setTimeout> }[];
+}
+
 function cardsOf(v: TableView): Set<string> {
   const out = new Set<string>(v.hand?.board ?? []);
   for (const x of v.seats) for (const c of [...(x.holeCards ?? []), ...(x.shown ?? [])]) if (c) out.add(c);
   return out;
 }
 
-export function useCueStaging(s: TableView, cues: CueEvent[], consume: (upToId: number) => void, mySeat: number | null, reducedMotion: boolean, mode: ShowdownMode = 'cinematic'): Staging {
+export function useCueStaging(s: TableView, cues: CueEvent[], consume: (upToId: number) => void, mySeat: number | null, reducedMotion: boolean, mode: ShowdownMode = 'cinematic', online = true): Staging {
   const last = useRef(0);
   const prev = useRef<TableView | null>(null);
   const run = useRef<Run | null>(null);
   const timers = useRef<ReturnType<typeof setTimeout>[]>([]);
+  const sfx = useRef<Due | null>(null);
   // The Academy pages pass a new function every render.
   const consumeRef = useRef(consume);
   consumeRef.current = consume;
@@ -92,9 +110,9 @@ export function useCueStaging(s: TableView, cues: CueEvent[], consume: (upToId: 
   // not already see), kept for that hand only. A seat its player left since stays in the picture until the next deal.
   // Never longer than the longest time the room leaves before a deal (a table left with nobody to deal to keeps its
   // last hand's result: the seat is free there, and shows as free).
-  const settledAs = useRef<{ view: TableView; at: number } | null>(null);
+  const settledAs = useRef<{ view: TableView; at: number; live: boolean } | null>(null);
   if (!hand || hand.stage !== 'settled') settledAs.current = null;
-  else if (settledAs.current?.view.hand?.id !== hand.id) settledAs.current = { view: s, at: performance.now() };
+  else if (settledAs.current?.view.hand?.id !== hand.id) settledAs.current = { view: s, at: performance.now(), live: staging && !document.hidden };
   const heldId = settledAs.current ? hand!.id : null;
   useEffect(() => {
     if (!heldId) return;
@@ -113,6 +131,43 @@ export function useCueStaging(s: TableView, cues: CueEvent[], consume: (upToId: 
     clear();
     if (was) redraw();
   }, []);
+  // The hand's sounds still due end, and a run-out's ticker with them. `flush`: the win sounds now instead (a skip
+  // shows the result at once).
+  const hush = useCallback((reason: string, flush = false) => {
+    const cur = sfx.current;
+    sfx.current = null;
+    for (const d of cur?.due ?? []) {
+      clearTimeout(d.h);
+      if (flush && d.x.once === 'win') playSound(d.x, cur!.scope);
+    }
+    sound.table.stop('ticker', reason, RUNOUT_TICKER);
+  }, []);
+  // Sounds of `scope`'s hand from `late` ms into their plan: those due already at once, the rest on time. Another
+  // hand's still due end first. A ticker whose end has passed already is not started.
+  const schedule = (sounds: PlanSound[], scope: string, late: number) => {
+    if (sfx.current && sfx.current.scope !== scope) hush('next hand');
+    const cur = (sfx.current ??= { scope, due: [] });
+    const over = new Set(sounds.filter((x) => x.stop && x.at <= late).map((x) => x.owner));
+    for (const x of [...sounds].sort((a, b) => a.at - b.at)) {
+      if (x.at <= late) {
+        if (x.stop || !x.owner || !over.has(x.owner)) playSound(x, scope);
+        continue;
+      }
+      const d: Due['due'][number] = {
+        x,
+        h: setTimeout(() => {
+          cur.due = cur.due.filter((y) => y !== d);
+          playSound(x, scope);
+        }, x.at - late),
+      };
+      cur.due.push(d);
+    }
+  };
+  // The player skipping the scene: the state shows at once, with its result.
+  const skip = useCallback(() => {
+    stop();
+    hush('skip', true);
+  }, [stop, hush]);
 
   useLayoutEffect(() => {
     prev.current = s;
@@ -125,34 +180,63 @@ export function useCueStaging(s: TableView, cues: CueEvent[], consume: (upToId: 
       // A seat taken or left, a reconnect: the plan goes on unless the hand moved on without it, or the plan no longer
       // applies (chips on their way to a seat left or taken), so its timers and sounds end with it.
       const r = run.current;
-      if (r && (sig(s) !== r.plan.final || !stagedAt(r.plan, performance.now() - r.start, holdSeats(r.view, s)))) stop();
+      if (r && (sig(s) !== r.plan.final || !stagedAt(r.plan, performance.now() - r.start, holdSeats(r.view, s)))) {
+        stop();
+        // (A state no cue explains, a reconnect's: what was due belongs to a scene no longer shown.)
+        if (sig(s) !== r.plan.final) hush('resync');
+      }
       return;
     }
     // Anything new catches up: the old plan gives way, the new one starts from the state it left.
     stop();
     if (document.hidden) return;
+    const scope = sfxScope(s.table.id, s.hand?.id);
+    // The same events heard again (their table, hand, engine sequence and kinds): the scene catches up, silently.
+    const unheard = firstTime(`${scope}:${s.hand?.seq ?? '-'}:${batch.map((e) => e.cue.kind).join(',')}`);
+    if (!unheard) sound.table.log?.('skip', `batch ${s.hand?.seq ?? '-'} (duplicate event)`);
     if (!next) {
-      for (const id of quickSounds(batch, mySeat)) sound.play(id);
+      if (unheard) schedule(quickSounds(batch, s), scope, 0);
       return;
     }
     run.current = next;
     const late = performance.now() - next.start;
-    for (const x of next.plan.sounds) {
-      if (x.at <= late) sound.play(x.id);
-      else timers.current.push(setTimeout(() => sound.play(x.id), x.at - late));
-    }
+    if (unheard) schedule(next.plan.sounds, scope, late);
     for (const b of boundaries(next.plan)) timers.current.push(setTimeout(b >= next.plan.end ? stop : redraw, Math.max(0, b - late)));
   }, [cues, s]); // eslint-disable-line react-hooks/exhaustive-deps
 
-  // A hidden tab keeps nothing for later: it shows the state when it comes back, without the sounds it missed.
+  // The instant result (the fast setting) or reduced motion chosen mid-scene, or the table's connection lost: no run-out
+  // keeps ticking, and none still due starts.
+  const motion = `${mode}:${reducedMotion}:${online}`;
+  const quiet = mode === 'fast' || reducedMotion ? 'instant result' : online ? null : 'disconnect';
+  const lastMotion = useRef(motion);
   useEffect(() => {
-    const hide = () => document.hidden && stop();
+    if (lastMotion.current === motion) return;
+    lastMotion.current = motion;
+    if (!quiet) return;
+    const cur = sfx.current;
+    if (cur) {
+      for (const d of cur.due) if (d.x.owner === RUNOUT_TICKER) clearTimeout(d.h);
+      cur.due = cur.due.filter((d) => d.x.owner !== RUNOUT_TICKER);
+    }
+    sound.table.stop('ticker', quiet, RUNOUT_TICKER);
+  }, [motion, quiet]);
+
+  // A hidden tab keeps nothing for later: it shows the state when it comes back, without the sounds it missed, and what
+  // the table was sounding ends with it (as nothing starts while it is hidden).
+  useEffect(() => {
+    const hide = () => {
+      if (!document.hidden) return;
+      stop();
+      hush('hidden');
+      sound.table.stopAll('hidden');
+    };
     document.addEventListener('visibilitychange', hide);
     return () => {
       document.removeEventListener('visibilitychange', hide);
       clear();
+      hush('leave');
     };
-  }, [stop]);
+  }, [stop, hush]);
 
   const active = staging ? next : run.current && sig(s) === run.current.plan.final ? run.current : null;
   // (A player the room stood up after the result, out of chips, stays in the scene until it is over.)
@@ -167,7 +251,8 @@ export function useCueStaging(s: TableView, cues: CueEvent[], consume: (upToId: 
     titleMs: cine ? active!.plan.reveal - cine.title : 0,
     seats: shown.seats,
     mine: heldMine(kept, s, shown),
-    skip: stop,
+    skip,
+    live: settledAs.current?.live ?? false,
   };
 }
 

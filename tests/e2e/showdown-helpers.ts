@@ -9,7 +9,10 @@ export interface Snap {
   boardLit: string[];
   title: boolean;
 }
-/** The filters the page had settled on a moment into a phase (`now`: the phase it was in when they were read). */
+/**
+ * The filters the page had set a moment into a phase, the title's as it went up (`now`: the phase it was in when they
+ * were read).
+ */
 export interface Styles {
   phase: string;
   now: string | null;
@@ -29,7 +32,7 @@ interface Watched {
 
 /**
  * Records the showdown's scene in the page (an init script): every change of the table's data-showdown, what the table
- * showed at that change, the title each time it is drawn, and the filters once their transition is over.
+ * showed at that change, the title each time it is drawn, and the filters each layer was set to.
  */
 export function watchShowdown() {
   const w: Watched = { phases: [], snaps: [], styles: [], titles: 0 };
@@ -47,7 +50,14 @@ export function watchShowdown() {
   const styles = (phase: string) => {
     const table = document.querySelector<HTMLElement>('[data-testid=table]');
     if (!table) return;
-    const f = (el: Element | null) => (el ? getComputedStyle(el).filter : 'missing');
+    // A layer's filter, or where its transition is going: a transition moves only as the page draws, so a page held up
+    // across a change (a loaded runner) still has the filter from before it, however long after the change it is read.
+    const f = (el: Element | null) => {
+      if (!el) return 'missing';
+      const run = el.getAnimations().find((a) => a instanceof CSSTransition && a.transitionProperty === 'filter');
+      const to = (run?.effect as KeyframeEffect | null | undefined)?.getKeyframes().at(-1)?.filter;
+      return typeof to === 'string' ? to : getComputedStyle(el).filter;
+    };
     const title = document.querySelector<HTMLElement>('[data-testid=showdown-title]');
     const box = title?.getBoundingClientRect();
     const out: Styles = {
@@ -76,7 +86,8 @@ export function watchShowdown() {
       if (w.phases[w.phases.length - 1] === p && w.phases.length) continue;
       w.phases.push(p);
       if (p) snap(p);
-      if (p === 'title') setTimeout(() => styles('title'), 300);
+      // (The title's as it goes up: it is up for 0.57 s, which a page held up can spend without drawing or reading.)
+      if (p === 'title') styles('title');
       if (p === 'reveal') setTimeout(() => styles('reveal'), 700);
       if (p === 'highlight') setTimeout(() => styles('highlight'), 450);
       if (!p) setTimeout(() => styles('after'), 600);
@@ -269,8 +280,6 @@ export function expectScene(w: Watched, n: number, t: Truth['settled'][number], 
 const GREY = /grayscale\(1\)/;
 /** In its own colour: no filter, or the last few hundredths of the transition back to none. */
 const clear = (f: string | null) => f === 'none' || Number(/grayscale\(([\d.e-]+)\)/.exec(f ?? '')?.[1] ?? 1) < 0.05;
-/** Back in colour or nearly: the transition (0.32 s) can still be at its end on a page drawing late. Never the grey of a loser. */
-const coming = (f: string | null) => clear(f) || Number(/grayscale\(([\d.e-]+)\)/.exec(f ?? '')?.[1] ?? 1) < 0.5;
 /** The filters a moment after the hands turned: the table grey, the board, the pot and the showdown's hands not. */
 export function expectLit(w: Watched, n: number, t: Truth['settled'][number]) {
   const st = w.styles.filter((s) => s.phase === 'reveal')[n]!;
@@ -288,12 +297,12 @@ export function expectLit(w: Watched, n: number, t: Truth['settled'][number]) {
       expect(s.plate, `seat ${k}'s plate grey`).toMatch(GREY);
     }
   }
-  // A winner's plate, once the result has been up for the transition's length: in colour, the others' still grey.
+  // A winner's plate, once the result is up: back to its colour, the others' still grey.
   const won = w.styles.filter((s) => s.phase === 'highlight')[n];
   if (won?.now && won.now !== 'restore') {
     for (const [k, s] of Object.entries(won.seats)) {
       expect(s.winner, `winner mark on seat ${k}`).toBe(t.winners.includes(Number(k)));
-      if (s.winner) expect(coming(s.plate), `the winner's plate in colour: ${s.plate}`).toBe(true);
+      if (s.winner) expect(clear(s.plate), `the winner's plate in colour: ${s.plate}`).toBe(true);
       else expect(s.plate, `seat ${k}'s plate grey`).toMatch(GREY);
     }
   }
