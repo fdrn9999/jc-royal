@@ -5,34 +5,80 @@
  */
 import { handLabelKey } from '@jc/types';
 import { cx } from '@jc/ui';
-import { memo, useEffect, useRef } from 'react';
+import { memo, useLayoutEffect, useMemo, useRef, type CSSProperties } from 'react';
 import type { Amounts } from '../lib/amount';
 import { useI18n, type MsgKey } from '../lib/i18n';
 import { winTier, type Outcome, type WinBanner } from './showdown';
+import type { VictoryTier } from './victory';
 
 /** How long the banner's amount counts up. */
 const COUNT_MS = 700;
+/** A big pot's count (VictoryBurst's moment): from T+150 ms to T+800 ms after the banner shows. */
+export const BIG_COUNT = { delay: 150, ms: 650 } as const;
 
-/** `to` counting up from nothing, written straight to the element (no redraw of anything else). */
-function CountUp({ to, fmt, still }: { to: number; fmt: (n: number) => string; still: boolean }) {
+/** The count at `k` (0…1) of its time, eased out: exactly `to` at the end. */
+export const countAt = (to: number, k: number) => Math.round(to * (1 - (1 - Math.max(0, Math.min(1, k))) ** 3));
+
+/**
+ * Every look the count takes on its way to `to`, its digits as 0s (with tabular digits, the width a number takes): its
+ * eased curve sampled finely, each power of ten and the number under it (where a format changes: 9,999 before 10K,
+ * 999.9K before 1M), and its end. A compact or big-blind amount can end narrower than it passed ("+12.5K" after
+ * "+9,999"): held under the count, the widest keeps the banner's width while it counts.
+ */
+export function countShapes(to: number, fmt: (n: number) => string, steps = 400): string[] {
+  const shapes = new Set<string>();
+  const add = (n: number) => shapes.add(`+${fmt(n)}`.replace(/\d/g, '0'));
+  for (let i = 0; i <= steps; i++) add(countAt(to, i / steps));
+  for (let p = 1; p <= to; p *= 10) {
+    add(p - 1);
+    add(p);
+  }
+  add(to);
+  return [...shapes];
+}
+
+/**
+ * `to` counting up from nothing after `delay` ms, written straight to the element (no redraw of anything else), in the
+ * room its final value takes (the banner keeps its width while the digits grow).
+ */
+function CountUp({ to, fmt, still, delay = 0, ms = COUNT_MS }: { to: number; fmt: (n: number) => string; still: boolean; delay?: number; ms?: number }) {
   const ref = useRef<HTMLSpanElement>(null);
-  useEffect(() => {
+  const end = fmt(to);
+  // Standing still, it shows only its end.
+  // eslint-disable-next-line react-hooks/exhaustive-deps -- `end` is what `fmt` says of it
+  const room = useMemo(() => (still ? [] : countShapes(to, fmt)), [to, still, end]);
+  // Before the frame is painted, so the count never shows its end first.
+  useLayoutEffect(() => {
     const el = ref.current;
     if (!el || still || typeof requestAnimationFrame !== 'function') return;
-    const t0 = performance.now();
+    const t0 = performance.now() + delay;
     let raf = 0;
     const step = (now: number) => {
-      const k = Math.min(1, (now - t0) / COUNT_MS);
-      el.textContent = `+${fmt(Math.round(to * (1 - (1 - k) ** 3)))}`;
+      const k = (now - t0) / ms;
+      el.textContent = `+${fmt(countAt(to, k))}`;
       if (k < 1) raf = requestAnimationFrame(step);
     };
+    el.textContent = `+${fmt(0)}`;
     raf = requestAnimationFrame(step);
-    return () => cancelAnimationFrame(raf);
+    return () => {
+      cancelAnimationFrame(raf);
+      el.textContent = `+${fmt(to)}`;
+    };
     // eslint-disable-next-line react-hooks/exhaustive-deps -- one count per amount
   }, [to, still]);
   return (
-    <span ref={ref} className="tabular-nums" data-amount={to}>
-      +{fmt(to)}
+    <span className="inline-grid tabular-nums [&>*]:[grid-area:1/1]">
+      <span aria-hidden className="invisible">
+        +{end}
+      </span>
+      {room.map((s) => (
+        <span key={s} aria-hidden className="invisible">
+          {s}
+        </span>
+      ))}
+      <span ref={ref} className="justify-self-end" data-amount={to}>
+        +{end}
+      </span>
     </span>
   );
 }
@@ -41,7 +87,10 @@ const handName = (t: (k: MsgKey) => string, h: { rankClass: string; bestFive: re
 
 /**
  * The winner's banner: WINNER (or SPLIT POT), who, with what hand (only one the showdown turned over), how much. A four
- * of a kind, a straight flush and a royal flush each get their own look (`data-tier`), with `effects` on.
+ * of a kind, a straight flush and a royal flush each get their own look (`data-tier`), with `effects` on. A big pot
+ * (`victory`, victory.ts) is BIG POT WIN in gold, its amount larger (`data-victory`): won in front of us (`live`) and
+ * with motion, it also grows in, catches the light once and counts its amount up later and quicker (VictoryBurst's
+ * moment, `pace` pressing its times); otherwise it shows as it ends. The rare hand's look stays on its hand's name.
  */
 export const WinnerBanner = memo(function WinnerBanner({
   banner,
@@ -50,6 +99,9 @@ export const WinnerBanner = memo(function WinnerBanner({
   effects,
   still,
   maxWidth,
+  victory = 'normal',
+  live = true,
+  pace = 1,
 }: {
   banner: WinBanner;
   /** Nicknames by seat index. */
@@ -59,15 +111,32 @@ export const WinnerBanner = memo(function WinnerBanner({
   /** No count-up (reduced motion). */
   still: boolean;
   maxWidth: number;
+  victory?: VictoryTier;
+  /** The result came in front of us (CueLayer `live`): a big pot's moment plays. */
+  live?: boolean;
+  pace?: number;
 }) {
   const { t } = useI18n();
   const first = banner.winners[0]!;
   const many = banner.winners.length > 1;
   const tier = effects ? winTier(banner.hand) : null;
   const hand = handName(t, banner.hand);
+  const big = effects && victory === 'big';
+  const moment = big && live && !still;
   return (
-    <div className="jc-win-banner" style={{ maxWidth }} role="status" data-testid="winner-banner" data-tight={maxWidth < 340 ? '1' : undefined} data-tier={tier ?? undefined} data-split={banner.split ? '1' : undefined}>
-      <span className="jc-win-banner-title">{banner.split ? 'SPLIT POT' : many ? 'WINNERS' : 'WINNER'}</span>
+    <div
+      className="jc-win-banner"
+      style={{ maxWidth, ...(moment && ({ '--vk': pace } as CSSProperties)) }}
+      role="status"
+      data-testid="winner-banner"
+      data-tight={maxWidth < 340 ? '1' : undefined}
+      data-tier={tier ?? undefined}
+      data-split={banner.split ? '1' : undefined}
+      data-victory={big ? (moment ? 'live' : 'still') : undefined}
+    >
+      <span className="jc-win-banner-title" data-testid="winner-title">
+        {big ? t('table.bigPotWin') : banner.split ? 'SPLIT POT' : many ? 'WINNERS' : 'WINNER'}
+      </span>
       {many ? (
         <span className="min-w-0 truncate">
           {banner.winners
@@ -86,8 +155,13 @@ export const WinnerBanner = memo(function WinnerBanner({
               {hand}
             </span>
           )}
-          <span className="shrink-0 font-bold text-gold-300">
-            <CountUp to={first.amount} fmt={(n) => amounts.fmt(n, true)} still={still} />
+          <span className="jc-win-amount shrink-0 font-bold text-gold-300">
+            {moment ? (
+              <CountUp to={first.amount} fmt={(n) => amounts.fmt(n, true)} still={false} delay={BIG_COUNT.delay * pace} ms={BIG_COUNT.ms * pace} />
+            ) : (
+              // (A big pot found settled, or under reduced motion, shows its amount as it is.)
+              <CountUp to={first.amount} fmt={(n) => amounts.fmt(n, true)} still={still || big} />
+            )}
           </span>
         </>
       )}

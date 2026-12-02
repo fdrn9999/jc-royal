@@ -1,7 +1,7 @@
 import { createElement as h } from 'react';
 import { renderToStaticMarkup } from 'react-dom/server';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
-import { cueTurn, holdTurnTitle, resetTurnCue, takeTurnCue, TURN_BUZZ, TURN_LOW_MS, TurnBanner } from '../src/game/TurnCue';
+import { cueTurn, holdTurnTitle, resetTurnCue, takeTurnCue, tickStep, TURN_BUZZ, TURN_LOW_MS, TurnBanner } from '../src/game/TurnCue';
 import { I18nProvider } from '../src/lib/i18n';
 
 // The server's clock minus this device's (lib/service.ts sets it from /api/service/status); 0 unless a test sets it.
@@ -82,6 +82,50 @@ describe('the turn cue', () => {
     // A device without vibration.
     expect(cueTurn('h1:4', true, { hidden: false, play })).toBe(true);
     expect(play).toHaveBeenCalledTimes(4);
+    // One buzz of 120 ms.
+    expect(TURN_BUZZ).toEqual([120]);
+  });
+
+  it('the state a connection starts from (entering, a reconnect) cues nothing, then or later; the next decision does', () => {
+    const play = vi.fn();
+    const buzz = vi.fn();
+    expect(cueTurn('h1:4', true, { hidden: false, quiet: true, play, buzz })).toBe(false);
+    // The next state of the same decision is no news either.
+    expect(cueTurn('h1:4', true, { hidden: false, play, buzz })).toBe(false);
+    expect(play).not.toHaveBeenCalled();
+    expect(buzz).not.toHaveBeenCalled();
+    expect(cueTurn('h1:6', true, { hidden: false, play, buzz })).toBe(true);
+    expect(play).toHaveBeenCalledTimes(1);
+    expect(buzz).toHaveBeenCalledTimes(1);
+  });
+});
+
+describe('the turn clock ticking', () => {
+  /** The steps of looking at the clock at each of `lefts` (ms to the deadline; null: nothing to read). */
+  const run = (lefts: (number | null)[], st = { sec: null as number | null }) => lefts.map((l) => tickStep(st, l));
+
+  it('ticks once at each of the last five seconds as it comes, however often it is looked at, and stops at 0', () => {
+    expect(run([9000, 5200, 5000, 4900, 4500, 4000, 3999, 3000, 2000, 1500, 1000, 1, 0, -200])).toEqual([
+      null, null, 'tick', null, null, 'tick', null, 'tick', 'tick', null, 'tick', null, 'stop', null,
+    ]);
+    // The same as the label reads low from: TURN_LOW_MS.
+    expect(run([TURN_LOW_MS + 1, TURN_LOW_MS])).toEqual([null, 'tick']);
+  });
+
+  it('a page that was asleep ticks the second it wakes in, not the ones it missed', () => {
+    expect(run([5000, 1900])).toEqual(['tick', 'tick']);
+    expect(run([4800, 4700, 900, 0])).toEqual(['tick', null, 'tick', 'stop']);
+  });
+
+  it('the time bank taking the clock back above 5 s stops it; coming down again it counts from 5 anew', () => {
+    expect(run([3000, 2000, 32000, 31000, 5000, 4000])).toEqual(['tick', 'tick', 'stop', null, 'tick', 'tick']);
+  });
+
+  it('a hidden page (nothing to read) stops it; back in view it ticks the second it is at only', () => {
+    const st = { sec: null as number | null };
+    expect(run([4000, null, null], st)).toEqual(['tick', 'stop', null]);
+    expect(run([2500, 2100, 1000], st)).toEqual(['tick', null, 'tick']);
+    expect(run([NaN], st)).toEqual(['stop']);
   });
 });
 

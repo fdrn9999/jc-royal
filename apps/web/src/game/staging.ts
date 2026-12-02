@@ -8,8 +8,9 @@
  * passed through, no chip is ever shown in two places at once, and a batch whose amounts do not add up to its final
  * state is not staged at all (the scene shows the server state at once).
  */
-import type { SoundId } from '@jc/audio';
-import { SCENE_MS, type ShowdownMode, type TableCue, type TableView } from '@jc/types';
+import type { TableSoundId } from '@jc/audio';
+import { SCENE_MS, type ActionType, type ShowdownMode, type TableCue, type TableView } from '@jc/types';
+import { victoryOf } from './victory';
 
 /** A cue as the scene receives it (useTableSocket's CueEvent, without the state each one carries). */
 export interface StageCue {
@@ -34,6 +35,20 @@ export interface Flight {
 /** A value over time: [from ms, value] steps, in order, the first one at 0. */
 type Track = [number, number][];
 
+/**
+ * A sound of a plan, at `at` ms: `scale` its volume (1 when absent). `owner` names the voice, which a later entry with
+ * `stop` ends (a run-out's ticker, from its river's switch until the card turns). `once` plays it once per hand at the
+ * table, whichever batch or path gets there first (the hand's start, the showdown, the pot paid out, the win).
+ */
+export interface PlanSound {
+  at: number;
+  id: TableSoundId;
+  scale?: number;
+  owner?: string;
+  stop?: boolean;
+  once?: string;
+}
+
 export interface Plan {
   hand: string;
   /** The state the plan ends in (sig): a state for the same hand that no cue explains ends the plan. */
@@ -41,7 +56,7 @@ export interface Plan {
   /** When everything has landed; the scene shows the server state from then on. */
   end: number;
   flights: Flight[];
-  sounds: { at: number; id: SoundId }[];
+  sounds: PlanSound[];
   /** Per seat index, the bet in front of the seat. */
   bets: Record<number, Track>;
   /** The chips gathered in the middle, when staged. */
@@ -98,6 +113,16 @@ const BACK = 280; // chips nobody called, back to their seat
 const DIM = 180; // a showdown: the table goes grey
 const TITLE = 570; // its title, until the hands turn
 const RESTORE = 320; // the colour comes back
+// Sounds. A street's switch sounds that long before its cards turn (the river's longer), unless the step before is
+// still under way: the cards never wait for it.
+const SWITCH = 300;
+const RIVER_SWITCH = 500;
+const SHUFFLE = 800; // a new hand: the cards' sound that long after the shuffle's
+const RIVER_CARD = 1.2; // the river's card, louder
+const TICKER = 0.6; // a run-out's river, ticking until the card turns
+const BET_CHIPS = 0.5; // chips on the table (a call, bet or raise, chips handed back), quieter than the action
+/** The run-out's ticker voice: its own, never the action timer's. */
+export const RUNOUT_TICKER = 'runout';
 /**
  * Everything is over well before the next hand: the room deals it a fixed time after the result, which for a showdown
  * is its scene's budget and then the time its result is held (packages/types pace.ts, the room's and the scene's both).
@@ -113,7 +138,36 @@ export const MAX_CUES = 30;
 /** The cues that move chips or cards. A seat taken or left is not one of them: it ends a plan only at a seat the plan moves chips at. */
 export const STAGED_KINDS: ReadonlySet<TableCue['kind']> = new Set(['handStart', 'deal', 'action', 'returned', 'street', 'showdown', 'payout', 'handEnd']);
 
-export const ACTION_SOUND: Record<string, SoundId> = { fold: 'fold', check: 'check', call: 'call', bet: 'raise', raise: 'raise', allin: 'allin' };
+/** Each of the six actions' own sound (a bet and a raise sound different); anything else has none. */
+export const ACTION_SOUND: Readonly<Record<ActionType, TableSoundId>> = {
+  fold: 'action_fold',
+  check: 'action_check',
+  call: 'action_call',
+  bet: 'action_bet',
+  raise: 'action_raise',
+  allin: 'action_allin',
+};
+/** Chips that follow an action into its bet, that long after the action's sound. An all-in has its own, never also a call's or a raise's. */
+const ACTION_CHIPS: Partial<Record<ActionType, { id: TableSoundId; after: number; scale: number }>> = {
+  call: { id: 'chip', after: 150, scale: BET_CHIPS },
+  bet: { id: 'chip', after: 150, scale: BET_CHIPS },
+  raise: { id: 'chip', after: 150, scale: BET_CHIPS },
+  allin: { id: 'chip_allin', after: 200, scale: 1 },
+};
+
+/** An action's sounds from `at`: the action's own, then its chips when it put any in. None for a type the six do not include. */
+export function actionSounds(type: string, amount: number, at: number): PlanSound[] {
+  if (!Object.prototype.hasOwnProperty.call(ACTION_SOUND, type)) return [];
+  const out: PlanSound[] = [{ at, id: ACTION_SOUND[type as ActionType] }];
+  const chips = amount > 0 ? ACTION_CHIPS[type as ActionType] : undefined;
+  if (chips) out.push({ at: at + chips.after, id: chips.id, scale: chips.scale });
+  return out;
+}
+
+/** A settled hand's win, once per hand: win_awesome for a big pot (victory.ts), never both. */
+export function winSound(v: TableView, at: number): PlanSound {
+  return { at, id: victoryOf(v) === 'big' ? 'win_awesome' : 'win', once: 'win' };
+}
 
 /** Identifies where a state's hand stands: a plan ends when the hand moves on without it. */
 export function sig(v: TableView): string {
@@ -152,8 +206,11 @@ export function collected(v: TableView): number {
   return h && h.stage !== 'settled' ? h.potTotal - v.seats.reduce((a, x) => a + x.streetBet, 0) : 0;
 }
 
-/** Plans `cues`, which took the table from `prev` to `next`; null when they are not to be staged (the state shows at once). */
-export function plan(prev: TableView | null, cues: StageCue[], next: TableView, mySeat: number | null, mode: ShowdownMode = 'cinematic'): Plan | null {
+/**
+ * Plans `cues`, which took the table from `prev` to `next`; null when they are not to be staged (the state shows at once).
+ * The plan is the same for every viewer (`_mySeat` no longer changes it: the win sounds for the whole table).
+ */
+export function plan(prev: TableView | null, cues: StageCue[], next: TableView, _mySeat: number | null, mode: ShowdownMode = 'cinematic'): Plan | null {
   const h = next.hand;
   const ph = prev?.hand;
   const staged = cues.filter((c) => STAGED_KINDS.has(c.cue.kind));
@@ -175,6 +232,9 @@ export function plan(prev: TableView | null, cues: StageCue[], next: TableView, 
   const payouts: { seat: number; amount: number }[] = [];
   const back = new Map<number, { at: number; amount: number }>();
   let t = 0;
+  // Where the step before ends (an action, chips handed back, the hands turning, a street's cards): a street's switch
+  // sounds from there at the earliest.
+  let free = 0;
   let reveal = 0;
   let cine: Plan['cine'] = null;
   let fid = 0;
@@ -199,16 +259,17 @@ export function plan(prev: TableView | null, cues: StageCue[], next: TableView, 
     // (The standard scene has neither: the hands turn at once.)
     if (mode === 'cinematic') {
       cine = { dim: t, title: t + DIM, settle: 0, restore: 0 };
-      sounds.push({ at: cine.title, id: 'showdown' });
+      sounds.push({ at: cine.title, id: 'showdown', once: 'showdown' });
       t += DIM + TITLE;
-    } else sounds.push({ at: t, id: 'showdown' });
+    } else sounds.push({ at: t, id: 'showdown', once: 'showdown' });
     reveal = t;
+    free = t;
     t += READ;
   };
 
   for (const { cue: c } of staged) {
     if (c.kind === 'action') {
-      sounds.push({ at: t, id: ACTION_SOUND[c.type] ?? 'chip' });
+      sounds.push(...actionSounds(c.type, c.amount, t));
       if (c.amount > 0) {
         const v = (running.get(c.seatIndex) ?? 0) + c.amount;
         running.set(c.seatIndex, v);
@@ -216,6 +277,7 @@ export function plan(prev: TableView | null, cues: StageCue[], next: TableView, 
         t += BET;
         setBet(c.seatIndex, t, v);
       } else t += CHECK;
+      free = t;
     } else if (c.kind === 'returned') {
       // Chips nobody called are still in front of the seat that bet them (the hand ended on that street): they go back
       // from there, and only the rest goes to the pot. Anywhere else, the batch does not add up.
@@ -227,15 +289,23 @@ export function plan(prev: TableView | null, cues: StageCue[], next: TableView, 
       setBet(c.seatIndex, t, v - c.amount);
       t += BACK;
       back.set(c.seatIndex, { at: t, amount: c.amount });
-      sounds.push({ at: t, id: 'chip' });
+      sounds.push({ at: t, id: 'chip', scale: BET_CHIPS });
+      free = t;
     } else if (c.kind === 'street') {
       sweep();
       if (runout) showHands();
       t += GAP;
+      const river = c.stage === 'river';
       // The last card of a run-out is the one everybody waits for.
-      if (runout && c.stage === 'river' && mode === 'cinematic') t += RIVER;
-      sounds.push({ at: t, id: 'flip' });
+      if (runout && river && mode === 'cinematic') t += RIVER;
+      // The street's switch, then one sound for its cards as they turn (however many); a run-out's river ticks in
+      // between, stopped as its card turns.
+      const sw = Math.min(t, Math.max(free, t - (river ? RIVER_SWITCH : SWITCH)));
+      sounds.push({ at: sw, id: 'switch' });
+      if (runout && river && t > sw) sounds.push({ at: sw, id: 'ticker', scale: TICKER, owner: RUNOUT_TICKER }, { at: t, id: 'ticker', owner: RUNOUT_TICKER, stop: true });
+      sounds.push(river ? { at: t, id: 'card_distribute', scale: RIVER_CARD } : { at: t, id: 'card_distribute' });
       c.cards.forEach((_, i) => boardAt.push(t + i * CARD));
+      free = t + (c.cards.length - 1) * CARD;
       t += runout ? STREET : (c.cards.length - 1) * CARD;
     } else if (c.kind === 'showdown') {
       sweep();
@@ -265,9 +335,14 @@ export function plan(prev: TableView | null, cues: StageCue[], next: TableView, 
       potT.push([at, pot]);
       const stack = next.seats.find((x) => x.seatIndex === p.seat)?.stack ?? 0;
       stacks[p.seat] = { before: (stacks[p.seat]?.before ?? stack) - p.amount, until: at + PAY, stack };
-      sounds.push({ at: at + PAY, id: p.seat === mySeat ? 'win' : 'chip' });
     });
-    if (payouts.length) t += (payouts.length - 1) * PAY_GAP + PAY;
+    if (payouts.length) {
+      // The pot paid out sounds once, as its first chips leave it; the win once, for everyone at the table, as the pot
+      // empties and the result's banner shows (TableScene: from the last payout's start).
+      sounds.push({ at: t, id: 'chip_drop', once: 'chip_drop' });
+      sounds.push(winSound(next, t + (payouts.length - 1) * PAY_GAP));
+      t += (payouts.length - 1) * PAY_GAP + PAY;
+    }
   }
   if (cine) {
     const c: NonNullable<Plan['cine']> = cine;
@@ -302,13 +377,16 @@ export function plan(prev: TableView | null, cues: StageCue[], next: TableView, 
   return p.end > budget ? scale(p, budget / p.end) : p;
 }
 
-/** A new hand: its cards go round from the seat after the button, one card each and then the second. */
+/**
+ * A new hand: its cards go round from the seat after the button, one card each and then the second. It sounds its
+ * start, the shuffle, and the cards once (not per card, nor per round), SHUFFLE after the shuffle.
+ */
 function dealPlan(next: TableView, cues: StageCue[]): Plan {
   const h = next.hand!;
   const order = dealOrder(next);
   const step = dealStep(order.length);
-  const sounds: Plan['sounds'] = [];
-  if (cues.some((c) => c.cue.kind === 'deal') && order.length) sounds.push({ at: 0, id: 'deal' }, { at: order.length * step, id: 'deal' });
+  const sounds: Plan['sounds'] = [{ at: 0, id: 'game_start', once: 'start' }];
+  if (cues.some((c) => c.cue.kind === 'deal') && order.length) sounds.push({ at: 0, id: 'card_shuffle' }, { at: SHUFFLE, id: 'card_distribute' });
   return { hand: h.id, final: sig(next), end: order.length * 2 * step, flights: [], sounds, bets: {}, pot: null, board: null, reveal: 0, result: 0, stacks: {}, who: {}, cine: null };
 }
 
@@ -400,17 +478,23 @@ export function boundaries(p: Plan): number[] {
   return [...out].filter((a) => a > 0).sort((a, b) => a - b);
 }
 
-/** Sounds for cues that are not staged (reduced motion, a batch that did not add up): the two that matter most, at once. */
-const PRIORITY: SoundId[] = ['win', 'showdown', 'allin', 'raise', 'call', 'flip', 'deal', 'check', 'fold', 'chip'];
-export function quickSounds(cues: StageCue[], mySeat: number | null): SoundId[] {
-  const ids = new Set<SoundId>();
+/**
+ * Sounds for cues that are not staged (reduced motion, the fast setting's result, a batch that did not add up): the
+ * two that matter most, at once, as the state shows at once (with it a hand's result). `v`: the state they brought.
+ */
+const PRIORITY: TableSoundId[] = ['win_awesome', 'win', 'showdown', 'action_allin', 'action_raise', 'action_bet', 'action_call', 'game_start', 'card_distribute', 'action_check', 'action_fold', 'chip'];
+export function quickSounds(cues: StageCue[], v: TableView): PlanSound[] {
+  const ids = new Map<TableSoundId, PlanSound>();
+  const add = (x: PlanSound) => void (ids.has(x.id) || ids.set(x.id, { ...x, at: 0 }));
   for (const { cue: c } of cues) {
-    if (c.kind === 'deal') ids.add('deal');
-    else if (c.kind === 'action') ids.add(ACTION_SOUND[c.type] ?? 'chip');
-    else if (c.kind === 'returned') ids.add('chip');
-    else if (c.kind === 'street') ids.add('flip');
-    else if (c.kind === 'showdown') ids.add('showdown');
-    else if (c.kind === 'payout') ids.add(c.seatIndex === mySeat ? 'win' : 'chip');
+    if (c.kind === 'handStart') add({ at: 0, id: 'game_start', once: 'start' });
+    else if (c.kind === 'deal' || c.kind === 'street') add({ at: 0, id: 'card_distribute' });
+    else if (c.kind === 'action') actionSounds(c.type, 0, 0).forEach(add);
+    else if (c.kind === 'returned') add({ at: 0, id: 'chip', scale: BET_CHIPS });
+    else if (c.kind === 'showdown') add({ at: 0, id: 'showdown', once: 'showdown' });
+    else if (c.kind === 'payout' && v.hand?.stage === 'settled') add(winSound(v, 0));
   }
-  return PRIORITY.filter((id) => ids.has(id)).slice(0, 2);
+  return PRIORITY.filter((id) => ids.has(id))
+    .slice(0, 2)
+    .map((id) => ids.get(id)!);
 }

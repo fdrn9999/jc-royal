@@ -74,7 +74,13 @@ describe('staging: chips', () => {
     expect(stagedAt(p, sweep.at + sweep.dur, next)!.pot).toBe(200);
     expect(p.board!.at[0]).toBeGreaterThanOrEqual(sweep.at + sweep.dur);
     expect(stagedAt(p, p.end, next)).toBeNull();
-    expect(p.sounds.map((x) => x.id)).toEqual(['call', 'flip']);
+    // The call, its chips 150 ms on (quieter); the street's switch, then its card's one sound as it turns, 300 ms on.
+    expect(p.sounds.map((x) => x.id)).toEqual(['action_call', 'chip', 'switch', 'card_distribute']);
+    const [called, chip, sw, card] = p.sounds;
+    expect(chip).toEqual({ at: called!.at + 150, id: 'chip', scale: 0.5 });
+    expect(card!.at).toBe(p.board!.at[0]);
+    expect(card!.at - sw!.at).toBe(300);
+    expect(sw!.at).toBeGreaterThanOrEqual(call.at + call.dur);
   });
 
   it('pays each winner once, with what they won, side pots first; the pot empties as they leave', () => {
@@ -105,9 +111,12 @@ describe('staging: chips', () => {
     expect(p.reveal).toBeGreaterThan(0);
     expect(p.result).toBeGreaterThan(p.reveal);
     expect(pays[0]!.at).toBeGreaterThan(p.result);
-    // Not my seat: no win sound, a chip sound per payout.
-    expect(p.sounds.filter((x) => x.id === 'win')).toEqual([]);
-    expect(p.sounds.filter((x) => x.id === 'chip')).toHaveLength(2);
+    // The pot sounds once as its first chips leave (not per payout), the win once for the whole table as the pot
+    // empties and the result shows (mine or not); the only chip sound is the call's.
+    expect(p.sounds.filter((x) => x.id === 'chip_drop')).toEqual([{ at: pays[0]!.at, id: 'chip_drop', once: 'chip_drop' }]);
+    expect(p.sounds.filter((x) => x.id === 'win' || x.id === 'win_awesome')).toEqual([{ at: lastPay.at, id: 'win', once: 'win' }]);
+    expect(p.sounds.filter((x) => x.id === 'chip')).toHaveLength(1);
+    expect(p.sounds.filter((x) => x.id === 'showdown')).toHaveLength(1);
   });
 
   it('splits a pot one winner after another, each with their share', () => {
@@ -135,7 +144,7 @@ describe('staging: chips', () => {
       ['payout', 1, 15],
     ]);
     expect(p.reveal).toBe(0);
-    expect(p.sounds.map((x) => x.id)).toEqual(['fold', 'win']);
+    expect(p.sounds.map((x) => x.id)).toEqual(['action_fold', 'chip_drop', 'win']);
   });
 
   it('shows the server state at once when a batch does not add up to it', () => {
@@ -295,12 +304,13 @@ describe('staging: chips nobody called', () => {
     expect(stagedAt(p, 0, next)!.stacks[0]).toBe(960);
     expect(stagedAt(p, back.at + back.dur, next)!.stacks[0]).toBe(990);
     expect(stagedAt(p, pay.at + pay.dur, next)!.stacks[0]).toBeUndefined();
-    expect(p.sounds.map((x) => x.id)).toEqual(['fold', 'chip', 'win']);
+    expect(p.sounds.map((x) => x.id)).toEqual(['action_fold', 'chip', 'chip_drop', 'win']);
+    expect(p.sounds[1]).toEqual({ at: back.at + back.dur, id: 'chip', scale: 0.5 });
     const total = chips(next);
     for (const t of moments(p)) expect(shown(p, t, next), `t=${t}`).toBe(total);
   });
 
-  it('a covering all-in that loses: its excess goes back before the run-out, the winner alone is paid (and no win sound for it)', () => {
+  it('a covering all-in that loses: its excess goes back before the run-out, the winner alone is paid (its chips back are no win)', () => {
     // Heads-up preflop: seat 0 all in for 1000, seat 1 calls all in for 500 and wins.
     const prev = view({ seq: 3, stage: 'preflop', potTotal: 1010, seats: { 0: { bet: 1000, stack: 0 }, 1: { bet: 10, stack: 490 } } });
     const board: Card[] = [...FLOP, '2s', '9d'];
@@ -334,7 +344,9 @@ describe('staging: chips nobody called', () => {
     expect(stagedAt(p, 0, next)!.stacks).toEqual({ 0: 0, 1: 0 });
     expect(stagedAt(p, back.at + back.dur, next)!.stacks).toEqual({ 1: 0 });
     expect(boundaries(p)).toContain(back.at + back.dur);
-    expect(p.sounds.some((x) => x.id === 'win')).toBe(false);
+    // The chips back sound as chips as they land; the one win is the winner's pot, once for the table.
+    expect(p.sounds.filter((x) => x.id === 'chip' && x.at === back.at + back.dur)).toHaveLength(1);
+    expect(p.sounds.filter((x) => x.id === 'win' || x.id === 'win_awesome')).toHaveLength(1);
     const lastBet = p.flights[0]!.at + p.flights[0]!.dur;
     for (const t of moments(p)) {
       if (t >= lastBet) expect(shown(p, t, next), `t=${t}`).toBe(chips(next));
@@ -352,7 +364,8 @@ describe('staging: chips nobody called', () => {
   });
 
   it('without a plan, chips handed back sound as a chip, not a win', () => {
-    expect(quickSounds(batch({ kind: 'returned', seatIndex: 0, amount: 30 }), 0)).toEqual(['chip']);
+    const v = view({ stage: 'preflop', seats: { 0: {}, 1: {} } });
+    expect(quickSounds(batch({ kind: 'returned', seatIndex: 0, amount: 30 }), v)).toEqual([{ at: 0, id: 'chip', scale: 0.5 }]);
   });
 });
 
@@ -374,6 +387,23 @@ describe('staging: cards', () => {
     expect(p).not.toBeNull();
     expect(p.end).toBeLessThanOrEqual(RUNOUT_BUDGET);
     const [f1, f2, f3, turn, river] = p.board!.at;
+    // Sounds: the showdown once, as the run-out starts (before any card); each street its switch, then one card sound
+    // as its first card turns, the river's louder; the river ticks (its own voice) from its switch until its card.
+    const at = (id: string) => p.sounds.filter((x) => x.id === id && !x.stop).map((x) => x.at);
+    expect(p.sounds.filter((x) => x.id === 'showdown')).toEqual([{ at: p.cine!.title, id: 'showdown', once: 'showdown' }]);
+    expect(p.cine!.title).toBeLessThan(f1!);
+    expect(at('card_distribute')).toEqual([f1, turn, river]);
+    expect(p.sounds.find((x) => x.id === 'card_distribute' && x.at === river)!.scale).toBe(1.2);
+    const sws = at('switch');
+    expect(sws).toHaveLength(3);
+    expect(sws.every((a, i) => a < [f1!, turn!, river!][i]!)).toBe(true);
+    const ticks = p.sounds.filter((x) => x.id === 'ticker');
+    expect(ticks).toEqual([
+      { at: sws[2], id: 'ticker', scale: 0.6, owner: 'runout' },
+      { at: river, id: 'ticker', owner: 'runout', stop: true },
+    ]);
+    // The win after the river, never before: as the pot empties.
+    expect(at('win')[0]).toBeGreaterThan(river!);
     expect(p.board!.from).toBe(0);
     expect(p.reveal).toBeLessThan(f1!);
     expect(f1! < f2! && f2! < f3! && f3! < turn! && turn! < river!).toBe(true);
@@ -401,7 +431,12 @@ describe('staging: cards', () => {
     expect(Math.min(...Object.values(d).map((x) => x[1]))).toBeGreaterThan(Math.max(...Object.values(d).map((x) => x[0])));
     const p = plan(null, batch({ kind: 'handStart', handNumber: 2 }, { kind: 'deal' }), v, 0)!;
     expect(p.flights).toEqual([]);
-    expect(p.sounds.map((x) => x.id)).toEqual(['deal', 'deal']);
+    // The hand's start and the shuffle at once, the cards' one sound (not per card or round) 800 ms after the shuffle.
+    expect(p.sounds).toEqual([
+      { at: 0, id: 'game_start', once: 'start' },
+      { at: 0, id: 'card_shuffle' },
+      { at: 800, id: 'card_distribute' },
+    ]);
     expect(stagedAt(p, 0, v)!).toMatchObject({ bets: {}, pot: null, board: null, reveal: true, result: true });
   });
 });
@@ -409,9 +444,16 @@ describe('staging: cards', () => {
 describe('staging: sounds without a plan', () => {
   it('keeps the two that matter most, once each', () => {
     const cues = batch(act(1, 'call', 10), act(2, 'call', 10), act(3, 'raise', 40), { kind: 'street', stage: 'flop', cards: FLOP }, { kind: 'payout', seatIndex: 0, amount: 10 });
-    expect(quickSounds(cues, 0)).toEqual(['win', 'raise']);
-    expect(quickSounds(batch(act(1, 'check'), act(2, 'check')), 0)).toEqual(['check']);
-    expect(quickSounds(batch({ kind: 'seat', seatIndex: 1, nickname: 'x' }), 0)).toEqual([]);
+    const settled = view({ stage: 'settled', board: FLOP, seats: { 0: {}, 1: {} }, winners: [{ seatIndex: 0, amount: 70, potIds: ['pot-main-0'] }] });
+    const ids = (v: TableView, c: StageCue[]) => quickSounds(c, v).map((x) => x.id);
+    expect(ids(settled, cues)).toEqual(['win', 'action_raise']);
+    expect(quickSounds(cues, settled)[0]).toEqual({ at: 0, id: 'win', once: 'win' });
+    // A hand not settled has no win yet.
+    expect(ids(view({ seats: { 0: {} } }), cues)).toEqual(['action_raise', 'action_call']);
+    expect(ids(view({ seats: { 0: {} } }), batch(act(1, 'check'), act(2, 'check')))).toEqual(['action_check']);
+    expect(ids(view({ seats: { 0: {} } }), batch({ kind: 'seat', seatIndex: 1, nickname: 'x' }))).toEqual([]);
+    // A type outside the six sounds nothing.
+    expect(ids(view({ seats: { 0: {} } }), batch(act(1, 'post' as ActionType, 10)))).toEqual([]);
   });
 });
 

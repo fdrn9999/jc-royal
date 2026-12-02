@@ -1,9 +1,9 @@
 /**
- * My turn, said so it is hard to miss: a label with the time left above the action bar (TurnBanner), a sound and, when
- * asked for, a short vibration once per decision, and the tab's title while the page is hidden (useTurnCue). The time
- * left is the room's deadline (time bank included) on the server's clock, read the same way as the seat's timer ring.
- * Mute, a hidden page and reduced motion are kept: the sound engine plays nothing muted or hidden, and the pulse stops
- * under reduced motion.
+ * My turn, said so it is hard to miss: a label with the time left above the action bar (TurnBanner), the table's alert
+ * and, when asked for, a 120 ms vibration once per decision, and the tab's title while the page is hidden (useTurnCue).
+ * The time left is the room's deadline (time bank included) on the server's clock, read the same way as the seat's
+ * timer ring; its last seconds tick, whoever's turn it is (useTurnTicker). Mute, a hidden page and reduced motion are
+ * kept: the sound engine plays nothing muted or hidden, and the pulse stops under reduced motion.
  */
 import { sound } from '@jc/audio';
 import { cx, TriangleAlertIcon } from '@jc/ui';
@@ -11,7 +11,7 @@ import { useEffect, useState } from 'react';
 import { useI18n } from '../lib/i18n';
 import { serverNow } from '../lib/service';
 
-/** From this much time left the clock reads low: the label turns to the warning colour and the timer beeps. */
+/** From this much time left the clock reads low: the label turns to the warning colour and the clock ticks. */
 export const TURN_LOW_MS = 5_000;
 
 const SEEN_KEY = 'jc.turn';
@@ -43,16 +43,16 @@ export function resetTurnCue() {
   }
 }
 
-/** Two short buzzes. */
-export const TURN_BUZZ = [40, 60, 40];
+/** One buzz of 120 ms. */
+export const TURN_BUZZ = [120];
 
 /**
- * Cues the decision `key` once: the sound and, with `vibrate`, the buzz. While the page is hidden nothing plays, but
- * the decision still counts as cued, so coming back to the page does not set off a turn already under way. Whether it
- * played.
+ * Cues the decision `key` once: the sound and, with `vibrate`, the buzz. While the page is hidden, or `quiet` (the state
+ * a connection starts from: entering the table, a reconnect), nothing plays, but the decision still counts as cued, so
+ * coming back to the page does not set off a turn already under way. Whether it played.
  */
-export function cueTurn(key: string, vibrate: boolean, env: { hidden: boolean; play: () => void; buzz?: (pattern: number[]) => unknown }): boolean {
-  if (!takeTurnCue(key) || env.hidden) return false;
+export function cueTurn(key: string, vibrate: boolean, env: { hidden: boolean; quiet?: boolean; play: () => void; buzz?: (pattern: number[]) => unknown }): boolean {
+  if (!takeTurnCue(key) || env.hidden || env.quiet) return false;
   env.play();
   if (vibrate) {
     try {
@@ -86,16 +86,65 @@ export function holdTurnTitle(doc: TitleDoc, title: string): () => void {
 
 /**
  * `key`: the decision now asked of me (`${hand.id}:${hand.seq}`, the same through a time bank's extra time), or null
- * when it is not my turn. See cueTurn and holdTurnTitle.
+ * when it is not my turn. `baseline`: the state shown is the one the connection started from (no alert, no buzz). See
+ * cueTurn and holdTurnTitle.
  */
-export function useTurnCue(key: string | null, o: { vibrate: boolean; title: string }) {
-  const { vibrate, title } = o;
+export function useTurnCue(key: string | null, o: { vibrate: boolean; title: string; baseline?: boolean }) {
+  const { vibrate, title, baseline = false } = o;
   useEffect(() => {
     if (!key) return;
-    cueTurn(key, vibrate, { hidden: document.hidden, play: () => sound.play('turn'), buzz: (p) => navigator.vibrate?.(p) });
-  }, [key, vibrate]);
+    cueTurn(key, vibrate, { hidden: document.hidden, quiet: baseline, play: () => sound.table.play('alert'), buzz: (p) => navigator.vibrate?.(p) });
+  }, [key, vibrate, baseline]);
 
   useEffect(() => (key ? holdTurnTitle(document, title) : undefined), [key, title]);
+}
+
+/** The turn clock's ticker voice (the run-out's is CueLayer's own: one never stops the other). */
+export const TIMER_TICKER = 'timer';
+/** Quieter than the table's other sounds. */
+export const TICK_SCALE = 0.6;
+/** One tick of the recording: its ticks come 0.2 s apart and fade within 50 ms. */
+const TICK = { offset: 0, duration: 0.15 };
+
+/**
+ * One look at the clock: `left` ms to the deadline (null: no clock to read, the page hidden). 'tick' once for each of
+ * the last whole seconds (5…1) as it comes, only the one now (a page that was asleep does not catch up on those it
+ * missed), 'stop' as the clock leaves them (0, or the time bank taking it back above 5 s: a new count from 5 then).
+ * `st` is the clock's memory between looks.
+ */
+export function tickStep(st: { sec: number | null }, left: number | null): 'tick' | 'stop' | null {
+  const sec = left === null || !Number.isFinite(left) ? null : Math.ceil(left / 1000);
+  if (sec === null || sec <= 0 || sec * 1000 > TURN_LOW_MS) {
+    const was = st.sec;
+    st.sec = null;
+    return was !== null ? 'stop' : null;
+  }
+  if (sec === st.sec) return null;
+  st.sec = sec;
+  return 'tick';
+}
+
+/**
+ * The last seconds of the turn `key` (its hand, version and actor; null: no turn running, the hand at its showdown or
+ * over, the table not connected) tick, until `deadline`. A new turn, the time bank, leaving the table or a hidden page
+ * stop it.
+ */
+export function useTurnTicker(key: string | null, deadline: number | null) {
+  useEffect(() => {
+    if (!key || !deadline) return;
+    const st = { sec: null as number | null };
+    const look = () => {
+      const step = tickStep(st, document.hidden ? null : deadline - serverNow());
+      if (step === 'tick') sound.table.play('ticker', TICK_SCALE, { owner: TIMER_TICKER, ...TICK });
+      else if (step === 'stop') sound.table.stop('ticker', 'turn clock', TIMER_TICKER);
+    };
+    look();
+    const h = setInterval(look, 100);
+    return () => {
+      clearInterval(h);
+      sound.table.stop('ticker', 'turn over', TIMER_TICKER);
+    };
+  }, [key, deadline]);
 }
 
 /** Whole seconds left to `deadline` (epoch ms, the room's clock), counting down; null without one. */

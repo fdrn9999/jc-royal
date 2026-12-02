@@ -129,6 +129,11 @@ export interface SeatProps {
   isHost: boolean;
   blind: 'SB' | 'BB' | null;
   winAmount: number | null;
+  /**
+   * A big pot's winner (victory.ts): a brighter gold ring and amount, 'live' with three quick pulses first (the pot won
+   * in front of us, with motion), 'still' without. The seat keeps its size.
+   */
+  bigWin?: 'live' | 'still' | null;
   handLabel: string | null;
   bestFive: string[] | null;
   newHandKey: string | null;
@@ -414,6 +419,7 @@ function SeatPlace(p: SeatProps) {
             winner && 'jc-winner',
           )}
           style={{ background: 'var(--t-seat)' }}
+          data-victory={winner && p.bigWin ? p.bigWin : undefined}
         >
           <span className={cx('relative grid shrink-0 place-items-center rounded-full', z.avatar)}>
             {p.isActor && p.deadline && <TimerRing deadline={p.deadline} totalMs={p.turnMs} />}
@@ -463,7 +469,7 @@ function SeatPlace(p: SeatProps) {
           {p.turnNote ? (
             p.turnNote
           ) : winner ? (
-            <span className="text-[var(--t-winner)]" title={`${t('table.winner')} ${won}`}>
+            <span className={cx('text-[var(--t-winner)]', p.bigWin && 'jc-win-big-amount')} title={`${t('table.winner')} ${won}`}>
               {/* The smallest seats keep the word for screen readers only: the plate already glows. */}
               <span className={cx(p.density === 'dense' && 'sr-only')}>{t('table.winner')} </span>
               {won}

@@ -159,6 +159,8 @@ function PracticeTable({ id, onAgain }: { id: ScenarioId; onAgain: () => void })
   const delay = reducedMotion ? 350 : 800;
 
   useEffect(() => sound.installAutoUnlock(), []);
+  // The table's recordings start loading with the table, ready by the first hand.
+  useEffect(() => sound.table.preload(), []);
   useEffect(() => {
     if (me) updateProgress(me.id, (p) => startScenario(p, sc.id));
     track({ kind: 'scenario', id: sc.id, phase: 'start' });

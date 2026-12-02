@@ -39,7 +39,7 @@ import { ActionHelp, CurrentHandPill, StageNote, useNotesFit } from '../game/Beg
 import { BuyInModal, ChatPanel, SettingsModal, TopUpModal } from '../game/Panels';
 import { PreActions } from '../game/PreActions';
 import { TimeBankButton } from '../game/TimeBank';
-import { TURN_LOW_MS, TurnBanner, useTurnCue } from '../game/TurnCue';
+import { TurnBanner, useTurnCue, useTurnTicker } from '../game/TurnCue';
 import { legacyMuckStep } from '../game/olderRooms';
 import { seatBubbles } from '../game/chatBubbles';
 import { ReactionButton, ReactionTray, useReactionSender, useReactionTray } from '../game/Reactions';
@@ -274,6 +274,14 @@ export function TablePage() {
   const reducedMotion = useMemo(() => window.matchMedia?.('(prefers-reduced-motion: reduce)').matches ?? false, []);
 
   useEffect(() => sound.installAutoUnlock(), []);
+  // The table's recordings start loading with the table, ready by the first hand.
+  useEffect(() => sound.table.preload(), []);
+  // Leaving the table, or moved to another: what this one was sounding stops with it.
+  useEffect(() => () => sound.table.stopAll('leave'), [id]);
+  // The connection lost or being made again: no clock or run-out ticks over a table that is not live.
+  useEffect(() => {
+    if (sock.status !== 'open') sound.table.stop('ticker', 'disconnect');
+  }, [sock.status]);
   // The table's music: on for the table's whole life (a hand, a reconnect, a move to another table goes on with it).
   useEffect(() => {
     sound.music.enter();
@@ -451,22 +459,19 @@ export function TablePage() {
   // Short, the status line under the board goes to the column instead.
   const tableStatus = useTableStatus(s, nextIn, amt);
 
-  // My turn: a sound (and a buzz, if asked for) once per decision, and the tab's title while the page is hidden.
-  useTurnCue(myTurn && hand ? `${hand.id}:${hand.seq}` : null, { vibrate: prefs.turnVibrate, title: t('table.turnTitle') });
-
-  // Timer warning beeps on my turn.
-  const lastBeep = useRef(0);
-  useEffect(() => {
-    if (!myTurn || !hand?.deadline) return;
-    const h = setInterval(() => {
-      const left = hand.deadline! - serverNow();
-      if (left < TURN_LOW_MS && left > 0 && Date.now() - lastBeep.current > 950) {
-        lastBeep.current = Date.now();
-        sound.play('timer');
-      }
-    }, 200);
-    return () => clearInterval(h);
-  }, [myTurn, hand?.deadline]);
+  // The state each connection starts from (entering the table, a reconnect) is where the table stands: a turn of mine
+  // already in it is not news (no alert, no buzz).
+  const baseVersion = useRef<number | null>(null);
+  if (!sock.synced) baseVersion.current = null;
+  else if (s && baseVersion.current === null) baseVersion.current = s.version;
+  const baseline = !!s && s.version === baseVersion.current;
+  // A hand still being bet: not waiting for one, nor at its showdown or settled.
+  const betting = !!hand && hand.stage !== 'showdown' && hand.stage !== 'settled';
+  // My turn: the alert (and a buzz, if asked for) once per decision, and the tab's title while the page is hidden.
+  useTurnCue(myTurn && betting && hand ? `${hand.id}:${hand.seq}` : null, { vibrate: prefs.turnVibrate, title: t('table.turnTitle'), baseline });
+  // Whoever's turn it is, its last seconds tick (over a live connection only).
+  const clockLive = betting && hand?.actorSeat != null && sock.status === 'open' && sock.synced;
+  useTurnTicker(clockLive && hand ? `${hand.id}:${hand.seq}:${hand.actorSeat}` : null, hand?.deadline ?? null);
 
 
   const onAct = useCallback((type: ActionType, amount?: number) => sock.act(type, amount), [sock]);
@@ -928,6 +933,7 @@ export function TablePage() {
                 reducedMotion={reducedMotion}
                 showdownMode={prefs.showdownMode}
                 winEffects={prefs.winEffects}
+                online={sock.status === 'open'}
                 onResultShown={setResultShown}
                 amounts={amt}
                 turnNote={turnNote}
