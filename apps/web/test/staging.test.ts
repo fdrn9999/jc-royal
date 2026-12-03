@@ -42,7 +42,8 @@ const act = (seatIndex: number, type: ActionType, amount = 0): TableCue => ({ ki
 /**
  * The showdown's scene as a page on time draws it: where it stands at the start and at each moment its timers redraw.
  * (A page held up is drawn where the clock stands then, and can pass a short phase by: the E2E holds such a page to the
- * title, the hands and the result. That a page on time draws every phase is the plan's.)
+ * title, the hands and the result, but one it measured held up across them. That a page on time draws every phase is the
+ * plan's.)
  */
 const onTime = (p: Plan, v: TableView) =>
   [0, ...boundaries(p)].map((t) => stagedAt(p, t, v)?.cine ?? null).filter((c, i, all): c is NonNullable<typeof c> => !!c && c !== all[i - 1]);
