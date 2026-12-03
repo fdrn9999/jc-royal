@@ -234,8 +234,12 @@ export function phasesOf(w: Watched, n: number): string[] {
  */
 export function expectScene(w: Watched, n: number, t: Truth['settled'][number], mySeat: number | null, photographed = false) {
   const ph = phasesOf(w, n);
+  // Every phase no page can pass by: the title, the hands, the result. A page held up (a loaded runner, or one
+  // photographed at each phase) is drawn where the scene's clock stands, and can pass by the grey coming, a half of the
+  // result and the colour going, all three in one scene; that a page on time draws all six is the plan's (staging.test).
   // (A page photographed at each phase is held up while it is: it can pass a phase by. What it did draw is checked.)
-  expect(ph.length, `phases of scene ${n}: ${JSON.stringify(w.phases)}`).toBeGreaterThanOrEqual(photographed ? 2 : 4);
+  if (photographed) expect(ph.length, `phases of scene ${n}: ${JSON.stringify(w.phases)}`).toBeGreaterThanOrEqual(2);
+  else expect(drawn(ph), `phases of scene ${n}: ${JSON.stringify(w.phases)}`).toEqual(DRAWN);
   expect(new Set(ph).size, `no phase twice: ${ph}`).toBe(ph.length);
   expect([...ph].sort((a, b) => ORDER.indexOf(a) - ORDER.indexOf(b)), 'in order').toEqual(ph);
   // (The colour coming back lasts a third of a second: a page too busy to draw it in time goes from the result

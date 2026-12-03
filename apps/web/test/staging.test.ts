@@ -38,6 +38,15 @@ function view(o: { id?: string; seq?: number; stage?: HandStage; board?: Card[];
 let cueId = 0;
 const batch = (...cues: TableCue[]): StageCue[] => cues.map((cue) => ({ id: ++cueId, cue }));
 const act = (seatIndex: number, type: ActionType, amount = 0): TableCue => ({ kind: 'action', seatIndex, type, amount });
+
+/**
+ * The showdown's scene as a page on time draws it: where it stands at the start and at each moment its timers redraw.
+ * (A page held up is drawn where the clock stands then, and can pass a short phase by: the E2E holds such a page to the
+ * title, the hands and the result. That a page on time draws every phase is the plan's.)
+ */
+const onTime = (p: Plan, v: TableView) =>
+  [0, ...boundaries(p)].map((t) => stagedAt(p, t, v)?.cine ?? null).filter((c, i, all): c is NonNullable<typeof c> => !!c && c !== all[i - 1]);
+const EVERY_PHASE = ['dimming', 'title', 'reveal', 'highlight', 'settlement', 'restore'];
 const FLOP: Card[] = ['Ah', 'Kd', '7c'];
 
 /** The chips the table shows at `t` of `p` over `v`, as TableScene draws them: stacks, bets, the pot and chips in the air. */
@@ -210,6 +219,7 @@ describe('staging: chips', () => {
     const next = view({ seq: 5, stage: 'settled', potTotal: 200, seats: { 0: { stack: 0 }, 1: { stack: 1100 } }, winners });
     const p = plan(prev, batch({ kind: 'showdown' }, { kind: 'payout', seatIndex: 1, amount: 200 }, { kind: 'handEnd' }), next, 1)!;
     expect(p.cine).not.toBeNull();
+    expect(onTime(p, next), 'a page on time draws every phase of the scene, once each, in order').toEqual(EVERY_PHASE);
     const t = p.cine!.title + 1;
     // The loser stood up: the state alone ends the plan, the state with the seat held does not.
     const left = view({ seq: 5, stage: 'settled', potTotal: 200, seats: { 1: { stack: 1100 } }, winners });
@@ -417,6 +427,7 @@ describe('staging: cards', () => {
     expect(sig(next)).toBe(p.final);
     expect(boundaries(p)).toContain(p.result);
     expect(boundaries(p).at(-1)).toBe(p.end);
+    expect(onTime(p, next), 'a page on time draws every phase of the run-out scene, once each, in order').toEqual(EVERY_PHASE);
   });
 
   it('deals clockwise from the seat after the button, a round of first cards then the second, within a second', () => {
