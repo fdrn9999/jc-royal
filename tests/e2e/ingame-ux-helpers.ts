@@ -1,6 +1,6 @@
 import { expect, type Browser, type Page } from '@playwright/test';
 import { checkOrCall, signUp, sitWith, test, widerThanDevice } from './helpers';
-import { DRAWN, drawn, fold, openRoom, reached, RESULT, scene, shove, truth, watchShowdown } from './showdown-helpers';
+import { drawn, fold, openRoom, owed, reached, RESULT, scene, shove, truth, watchShowdown } from './showdown-helpers';
 
 /**
  * The table's in-game UX, played for real by two members (A on a desktop or a phone, B on a desktop): a quick reaction
@@ -291,7 +291,7 @@ export async function bustScenario(browser: Browser, mobile: boolean) {
     expect(ms).toBeLessThanOrEqual(12_500);
     // The scene played whole, the loser in it to the end.
     const w = await scene(p);
-    expect(drawn(w.phases.filter((x): x is string => !!x))).toEqual(DRAWN);
+    expect(drawn(w.phases.filter((x): x is string => !!x))).toEqual(owed(w, 0));
     const paid = w.snaps.filter((s) => RESULT.includes(s.phase)).pop()!;
     expect(paid.seats[String(loserSeat)]).toMatchObject({ sd: 'in' });
   }

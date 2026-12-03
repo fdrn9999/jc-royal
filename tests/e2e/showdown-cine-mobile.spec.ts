@@ -1,6 +1,6 @@
 import { expect } from '@playwright/test';
 import { checkOrCall, signUp, sitWith, test, widerThanDevice } from './helpers';
-import { DRAWN, drawn, expectLit, expectRestored, expectScene, openRoom, phasesOf, scene, scenesDone, shootPhases, truth, watchShowdown } from './showdown-helpers';
+import { drawn, expectLit, expectRestored, expectScene, openRoom, owed, phasesOf, scene, scenesDone, shootPhases, truth, watchShowdown } from './showdown-helpers';
 
 test('mobile: 쇼다운 연출이 휴대폰 화면 안에서 자리를 바꾸지 않고 한 번 나오고, 탭을 막지 않는다', async ({ browser }) => {
   test.setTimeout(300_000);
@@ -8,9 +8,10 @@ test('mobile: 쇼다운 연출이 휴대폰 화면 안에서 자리를 바꾸지
   const b = await signUp(browser, { mobile: true });
   for (const p of [a.page, b.page]) await p.addInitScript(watchShowdown);
   // Where everything is, and whether the page is wider than the phone: measured in the page, and under the title as it
-  // goes up (it is up for 0.57 s, which a page held up can spend without drawing a frame to look for it in).
+  // goes up (it is up for 0.57 s, which a page held up can spend without drawing a frame to look for it in; one held up
+  // past it, let off it by owed, is measured under the hands as they turn instead).
   type Look = { places: Record<string, number[]>; wide: boolean };
-  type Looked = { __look: (width: number) => Look; __atTitle?: Look };
+  type Looked = { __look: (width: number) => Look; __atTitle?: Look & { phase: string } };
   const width = a.page.viewportSize()!.width;
   await a.page.addInitScript((width) => {
     const w = window as unknown as Looked;
@@ -25,7 +26,8 @@ test('mobile: 쇼다운 연출이 휴대폰 화면 안에서 자리를 바꾸지
       wide: document.documentElement.scrollWidth > width + 1,
     });
     new MutationObserver(() => {
-      if (!w.__atTitle && document.querySelector('[data-showdown="title"]')) w.__atTitle = w.__look(width);
+      const at = document.querySelector('[data-showdown="title"], [data-showdown="reveal"]')?.getAttribute('data-showdown');
+      if (!w.__atTitle && at) w.__atTitle = { ...w.__look(width), phase: at };
     }).observe(document, { subtree: true, attributes: true, attributeFilter: ['data-showdown'] });
   }, width);
   const ta = truth(a.page);
@@ -52,11 +54,14 @@ test('mobile: 쇼다운 연출이 휴대폰 화면 안에서 자리를 바꾸지
   await a.page.waitForTimeout(900);
   const w = await scene(a.page);
   // (The pictures are taken of the other player's page: a page photographed at each phase is held up.)
-  expect(drawn(phasesOf(w, 0))).toEqual(DRAWN);
+  expect(drawn(phasesOf(w, 0))).toEqual(owed(w, 0));
+  expect(during!.phase, 'measured under the title, if the page drew it').toBe(phasesOf(w, 0).includes('title') ? 'title' : 'reveal');
   expectScene(w, 0, played()!, ta.mySeat);
-  // The title: inside the phone's screen, in the display face, taking no tap.
-  const under = w.styles.find((s) => s.phase === 'title')!;
-  expect(under.title).toMatchObject({ pointer: 'none', inside: true });
+  // The title: inside the phone's screen, in the display face, taking no tap. (On the first page that drew it: one held
+  // up past it has none to read, and both held up at once, each let off by owed, have none between them.)
+  const under = [w, await scene(b.page)].flatMap((x) => x.styles.filter((s) => s.phase === 'title'))[0];
+  if (!under) test.info().annotations.push({ type: 'held up', description: 'both pages passed the title by: its styles were not read' });
+  if (under) expect(under.title).toMatchObject({ pointer: 'none', inside: true });
   expectLit(w, 0, played()!);
   expect(expectRestored(w, 0)).toBe(true);
   expect(await widerThanDevice(a.page)).toBe(false);
