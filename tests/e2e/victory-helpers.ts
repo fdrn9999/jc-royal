@@ -1,6 +1,6 @@
 import { expect, type Browser, type Page } from '@playwright/test';
 import { pressFold, signUp, sitWith, test } from './helpers';
-import { openRoom, shove } from './showdown-helpers';
+import { openRoom, shove, truth } from './showdown-helpers';
 
 /**
  * What a page shows of each hand's result and plays (window.__vic): each winner's banner as it appears (its tier and
@@ -145,7 +145,9 @@ async function shootBanner(p: Page, n: number, name: string) {
  * Two players and a spectator at a 10-chip big blind, 1,000 chips (100 BB) each. A fold wins the first hand's blinds: a
  * plain WINNER, its own sound, no moment. Then both go all in: 200 BB won, BIG POT WIN with its fanfare (win_awesome,
  * once, never with win), its moment (confetti, light, glowing seats, the amount counted up in place) for the player
- * and the spectator, and for the player with reduced motion the same banner and sound, standing still.
+ * and the spectator, and for the player with reduced motion the same banner and sound, standing still. The deal is
+ * the server's own: when the all-in splits the pot, the banner shows each winner's share as it was paid (one line,
+ * no count) and the moment is the same.
  */
 export async function victoryScenario(browser: Browser, mobile: boolean) {
   test.setTimeout(360_000);
@@ -155,6 +157,7 @@ export async function victoryScenario(browser: Browser, mobile: boolean) {
   const c = await signUp(browser, { mobile });
   await b.page.emulateMedia({ reducedMotion: 'reduce' });
   for (const p of [a.page, b.page, c.page]) await p.addInitScript(watchVictory);
+  const told = truth(a.page);
   const id = await openRoom(a.page);
   await sitWith(a.page, id, 1000);
   await sitWith(b.page, id, 1000);
@@ -212,6 +215,12 @@ export async function victoryScenario(browser: Browser, mobile: boolean) {
     console.log(`[victory ${tag}] shown again ${Math.round(again.at - (await vic(a.page)).banners[1]!.at)} ms after the banner: still`);
   }
 
+  // The big pot as the server paid it (the second hand settled): who won, and how much each.
+  await expect.poll(() => told.settled.length, { message: 'the all-in settled' }).toBeGreaterThanOrEqual(2);
+  const paid = told.settled[1]!.won;
+  const chips = (n: number) => `+${n.toLocaleString('en-US')}`;
+  const nick = (seat: number) => (seat === told.mySeat ? a.nickname : b.nickname);
+  const split = paid.length > 1;
   for (const [i, { page }] of [a, b, c].entries()) {
     const v = await vic(page);
     const big = v.banners[1]!;
@@ -221,17 +230,21 @@ export async function victoryScenario(browser: Browser, mobile: boolean) {
     expect(big.victory).toBe(still ? 'still' : 'live');
     expect(big.seats, "the winners' seats glow (one, or both in a split)").toBeGreaterThanOrEqual(1);
     // The count: its final amount's room from the first frame (the banner never changes width), the exact amount at the end.
+    // A split pot counts nothing: each winner's share is on the banner's one line as it was paid.
     const final = big.samples.at(-1)!.text;
-    expect(final).toMatch(/^\+[\d,.]+/);
+    if (split) for (const w of paid) expect(big.text, `${tag} page ${i}: seat ${w.seatIndex}'s share of the split`).toContain(`${nick(w.seatIndex)} ${chips(w.amount)}`);
+    else expect(final, `${tag} page ${i}: the amount paid`).toBe(chips(paid[0]!.amount));
     expect(new Set(big.samples.map((s) => s.width)).size, `${tag} page ${i}: the banner keeps its width while the amount counts`).toBe(1);
     if (still) {
       expect(big.samples.every((s) => s.text === final), 'reduced motion: the amount as it is').toBe(true);
       expect(v.bursts, 'reduced motion: no moment').toHaveLength(0);
     } else {
-      expect(big.samples[0]!.text).toBe('+0');
-      const counting = big.samples.filter((s) => s.text !== final && s.text !== '+0');
-      expect(counting.length, 'the amount counts up').toBeGreaterThan(0);
-      expect(Math.min(...counting.map((s) => s.t)), 'from T+150 ms').toBeGreaterThanOrEqual(100);
+      if (!split) {
+        expect(big.samples[0]!.text).toBe('+0');
+        const counting = big.samples.filter((s) => s.text !== final && s.text !== '+0');
+        expect(counting.length, 'the amount counts up').toBeGreaterThan(0);
+        expect(Math.min(...counting.map((s) => s.t)), 'from T+150 ms').toBeGreaterThanOrEqual(100);
+      }
       expect(v.bursts, 'one moment').toHaveLength(1);
       const m = v.bursts[0]!;
       expect(Math.abs(m.at - big.at), 'with the banner').toBeLessThan(50);
@@ -247,5 +260,5 @@ export async function victoryScenario(browser: Browser, mobile: boolean) {
     await expect.poll(() => wins(page, t2[i]!), { message: `${tag} page ${i}: the big pot's sound, once` }).toEqual(['win_awesome']);
   }
 
-  console.log(`[victory ${tag}] big pot: ${(await vic(a.page)).banners[1]!.samples.at(-1)!.text}, moment ${(await vic(a.page)).bursts[0]!.gone! - (await vic(a.page)).bursts[0]!.at} ms`);
+  console.log(`[victory ${tag}] big pot: ${paid.map((w) => chips(w.amount)).join(' · ')}${split ? ' (split)' : ''}, moment ${(await vic(a.page)).bursts[0]!.gone! - (await vic(a.page)).bursts[0]!.at} ms`);
 }

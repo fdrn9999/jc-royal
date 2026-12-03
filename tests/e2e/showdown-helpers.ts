@@ -147,6 +147,8 @@ export interface Truth {
     /** The server sent its showdown cue for this hand. */
     showdown: boolean;
     winners: number[];
+    /** What each winner took (without chips handed back), by seat. */
+    won: { seatIndex: number; amount: number }[];
     pots: number;
     shown: { seatIndex: number; cards: string[]; bestFive: string[] }[];
     board: string[];
@@ -188,11 +190,13 @@ export function truth(page: Page): Truth {
         const won = new Map<number, number>();
         for (const x of r.winners) won.set(x.seatIndex, (won.get(x.seatIndex) ?? 0) + x.amount);
         if (r.returned) won.set(r.returned.seatIndex, (won.get(r.returned.seatIndex) ?? 0) - r.returned.amount);
-        const winners = [...won].filter(([, v]) => v > 0).map(([k]) => k);
+        const paid = [...won].filter(([, v]) => v > 0).map(([seatIndex, amount]) => ({ seatIndex, amount }));
+        const winners = paid.map((x) => x.seatIndex);
         w.settled.push({
           id: h.id,
           showdown: cued.has(h.id),
           winners,
+          won: paid,
           pots: new Set(r.winners.flatMap((x) => x.potIds)).size - (r.returned ? 1 : 0),
           shown: h.result.showdown.map((x) => ({ seatIndex: x.seatIndex, cards: x.cards, bestFive: x.bestFive })),
           board: h.board,
