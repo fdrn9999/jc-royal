@@ -56,6 +56,19 @@ export interface Staging {
 /** The longest a seat left after the result stays in the picture: the longest the room leaves before a deal (pace.ts). */
 export const SEAT_HOLD_MS = SCENE_MS.runout + RESULT_HOLD_MS.bust;
 
+type Timer = ReturnType<typeof setTimeout>;
+
+/**
+ * `fn` once `b` ms of a plan begun at `start` (performance.now()) have passed, and not before. setTimeout drops a
+ * delay's fraction of a millisecond, so a timer set for the rest of the time can go off just short of `b`: the redraw it
+ * asks for would read the clock there and draw the phase before, until the next boundary (one as short as the title,
+ * never). One that went off early waits out the rest. Its timers go to `keep`, for whoever clears them.
+ */
+export function atBoundary(start: number, b: number, fn: () => void, keep: { current: Timer[] }): void {
+  const wait = Math.max(0, Math.ceil(start + b - performance.now()));
+  keep.current.push(setTimeout(() => (performance.now() - start < b ? atBoundary(start, b, fn, keep) : fn()), wait));
+}
+
 interface Run {
   plan: Plan;
   start: number;
@@ -79,7 +92,7 @@ export function useCueStaging(s: TableView, cues: CueEvent[], consume: (upToId: 
   const last = useRef(0);
   const prev = useRef<TableView | null>(null);
   const run = useRef<Run | null>(null);
-  const timers = useRef<ReturnType<typeof setTimeout>[]>([]);
+  const timers = useRef<Timer[]>([]);
   const sfx = useRef<Due | null>(null);
   // The Academy pages pass a new function every render.
   const consumeRef = useRef(consume);
@@ -201,7 +214,7 @@ export function useCueStaging(s: TableView, cues: CueEvent[], consume: (upToId: 
     run.current = next;
     const late = performance.now() - next.start;
     if (unheard) schedule(next.plan.sounds, scope, late);
-    for (const b of boundaries(next.plan)) timers.current.push(setTimeout(b >= next.plan.end ? stop : redraw, Math.max(0, b - late)));
+    for (const b of boundaries(next.plan)) atBoundary(next.start, b, b >= next.plan.end ? stop : redraw, timers);
   }, [cues, s]); // eslint-disable-line react-hooks/exhaustive-deps
 
   // The instant result (the fast setting) or reduced motion chosen mid-scene, or the table's connection lost: no run-out

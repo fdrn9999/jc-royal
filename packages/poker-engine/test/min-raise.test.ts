@@ -402,5 +402,7 @@ describe('bots under the minimum raise rule', () => {
     expect(hands).toBe(BOT_LEVELS.length * 25);
     expect(raises).toBeGreaterThan(hands);
     expect(allins).toBeGreaterThan(0);
-  });
+    // (Every hand of every level played out: about a second alone, five times that on a CI runner running every
+    // package's tests at once.)
+  }, 60_000);
 });
