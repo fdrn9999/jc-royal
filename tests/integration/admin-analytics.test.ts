@@ -53,13 +53,23 @@ async function markers(userId: string) {
   return (await d1<{ day: number }>(`SELECT day FROM active_days WHERE user_id = '${userId}' ORDER BY day`)).map((r) => r.day);
 }
 
-/** The marker is written after the response (waitUntil). */
-async function waitForMarker(userId: string, day: number) {
-  for (let i = 0; i < 20; i++) {
-    if ((await markers(userId)).includes(day)) return;
+/**
+ * The marker is written after the response (waitUntil), best effort: a write that fails is logged and dropped. Waits
+ * for it for `within` ms, not a number of looks: each look is a wrangler process of its own, a second on a quiet runner
+ * and several on a busy one, so twenty looks could outlast the test's minute and hide this message behind a timeout.
+ * Without `need`, a marker that never comes is answered false instead.
+ */
+async function waitForMarker(userId: string, day: number, { within = 20_000, need = true } = {}) {
+  const start = Date.now();
+  for (let looks = 1; ; looks++) {
+    if ((await markers(userId)).includes(day)) return true;
+    const spent = Date.now() - start;
+    if (spent >= within) {
+      if (!need) return false;
+      throw new Error(`no activity marker for ${userId} on ${iso(day)} after ${looks} looks in ${spent} ms`);
+    }
     await new Promise((r) => setTimeout(r, 250));
   }
-  throw new Error(`no activity marker for ${userId} on ${iso(day)}`);
 }
 
 async function seed() {
@@ -208,8 +218,11 @@ describe('operations statistics', () => {
 
   it("deletes a member's activity markers when the member leaves", async () => {
     const u = await newUser();
-    await waitForMarker(u.me.id, today);
-    await d1(`INSERT INTO active_days (day, user_id) VALUES (${today - 3}, '${u.me.id}')`);
+    // The sign-in marker is waited for so that it cannot land after the deletion; it is best effort (the test above
+    // checks it is written), so one dropped on the way is written here. The member has two days either way.
+    await waitForMarker(u.me.id, today, { need: false });
+    await d1(`INSERT OR IGNORE INTO active_days (day, user_id) VALUES (${today}, '${u.me.id}'), (${today - 3}, '${u.me.id}')`);
+    expect(await markers(u.me.id)).toEqual([today - 3, today]);
     expect((await u.client.post('/api/auth/me/delete', { password: PASSWORD })).status).toBe(200);
     expect(await markers(u.me.id)).toEqual([]);
   });
