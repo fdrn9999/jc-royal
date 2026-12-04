@@ -3,7 +3,7 @@
  * once is remembered here per table and hand (a hand's start, its showdown, its pot paid out, its win), and so is each
  * batch of cues already heard: whichever plan, path or copy of a message gets there first plays it, never another.
  */
-import { sound } from '@jc/audio';
+import { isTableLayer, sound } from '@jc/audio';
 import type { PlanSound } from './staging';
 
 const heard = new Set<string>();
@@ -28,8 +28,15 @@ export function sfxScope(tableId: string, handId: string | null | undefined): st
   return `${tableId}:${handId ?? '-'}`;
 }
 
-/** Plays (or, for `stop`, ends) `x` now, in `scope`; a `once` sound already heard there is skipped. */
+/**
+ * Plays (or, for `stop`, ends) `x` now, in `scope`; a `once` sound already heard there is skipped. A layer (the check's
+ * knocks, chips landing) is the engine's own voice, under the table's recordings.
+ */
 export function playSound(x: PlanSound, scope: string): void {
+  if (isTableLayer(x.id)) {
+    sound.table.layer(x.id, x.scale ?? 1);
+    return;
+  }
   if (x.stop) {
     sound.table.stop(x.id, `${x.owner ?? x.id} complete`, x.owner);
     return;

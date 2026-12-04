@@ -9,6 +9,9 @@
  *   nothing comes back when the sound comes back on.
  * - The mixer (mixer.ts) keeps a burst from piling into noise: at most MAX_VOICES at once, a few voices per key, the
  *   alert, the showdown and a win before anything else, and nothing waits for later.
+ * - Under the recordings, the table also plays two of the engine's own older voices as layers of the same moments
+ *   (`layer`, TableLayerId): the check's two knocks on the felt, and chips landing (chip.mp3). The engine plays them,
+ *   through its own mixer and the same effects fader; they stop with the table's voices (`stopAll`, `stopLayers`).
  */
 import { MAX_VOICES, Mixer, type MixPolicy } from './mixer';
 
@@ -31,6 +34,19 @@ export type TableSoundId =
   | 'win_awesome'
   | 'ticker'
   | 'alert';
+
+/**
+ * The engine's own voices (index.ts SoundId `check`, `chip`) the table plays under its recordings: no file of this set,
+ * no key of TABLE_SFX. `legacy_check`: two knocks on the felt (synthesized); `legacy_chip`: chips landing (chip.mp3, or
+ * its synthesized stand-in until it is decoded or if it cannot be).
+ */
+export type TableLayerId = 'legacy_check' | 'legacy_chip';
+export const TABLE_LAYER_IDS: readonly TableLayerId[] = ['legacy_check', 'legacy_chip'];
+
+/** Whether `id` is one of the layers (played by the engine), not one of the table's recordings. */
+export function isTableLayer(id: string): id is TableLayerId {
+  return (TABLE_LAYER_IDS as readonly string[]).includes(id);
+}
 
 export interface TableSample {
   /** The recording's file name (sfx/table/). */
@@ -110,6 +126,13 @@ export interface TableHost {
    * once the sound is back). Without it, decoding waits for `output`.
    */
   context?(): AudioContext | null;
+  /**
+   * Plays the engine's own voice for a layer now, at `scale` times its level, through the engine's mixer: whether it
+   * plays. Without it, no layer plays.
+   */
+  layer?(id: TableLayerId, scale: number): boolean;
+  /** Stops the layers still sounding: how many. */
+  stopLayers?(): number;
 }
 
 export interface TablePlay {
@@ -257,11 +280,33 @@ export class TableSfx {
     if (n) this.log?.('stop', `${id} ×${n} (${reason})`);
   }
 
-  /** Stops every table voice (mute, leaving the table). */
+  /**
+   * Plays the layer `id` now, at `scale` times its own level (or not at all: muted, the effects at 0, a hidden tab, or
+   * the engine's no, audio locked or its mixer full). Not a recording of the table's: it plays even when those could not
+   * be fetched. Whether it plays.
+   */
+  layer(id: TableLayerId, scale = 1): boolean {
+    if (typeof document !== 'undefined' && document.hidden) return this.skip(id, 'hidden');
+    const s = this.host.settings();
+    if (s.muted) return this.skip(id, 'muted');
+    if (tableVoiceGain(s.effects, scale) <= 0) return this.skip(id, 'silent');
+    if (!this.host.layer?.(id, scale)) return this.skip(id, 'locked or mixer');
+    this.log?.('play', `${id} ×${Math.round(scale * 100) / 100}`);
+    return true;
+  }
+
+  /** Stops the layers still sounding (a hand moving on, a scene ended), not the recordings. */
+  stopLayers(reason = 'stop') {
+    const n = this.host.stopLayers?.() ?? 0;
+    if (n) this.log?.('stop', `layers ×${n} (${reason})`);
+  }
+
+  /** Stops every table voice, the layers with them (mute, the effects at 0, a hidden tab, leaving the table). */
   stopAll(reason = 'stop') {
     const n = this.live.size;
     for (const v of [...this.live]) v.stop();
-    if (n) this.log?.('stop', `all ×${n} (${reason})`);
+    const layers = this.host.stopLayers?.() ?? 0;
+    if (n + layers) this.log?.('stop', `all ×${n + layers} (${reason})`);
   }
 
   /**
@@ -316,7 +361,7 @@ export class TableSfx {
     }, 60);
   }
 
-  private skip(id: TableSoundId, why: string): false {
+  private skip(id: TableSoundId | TableLayerId, why: string): false {
     this.log?.('skip', `${id} (${why})`);
     return false;
   }

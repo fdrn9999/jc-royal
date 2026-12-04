@@ -16,15 +16,15 @@
  * context is suspended (iOS, a phone call, the first moments after a tap) is dropped, not saved for later, so a tab
  * coming back or a reconnect never sets off a pile of old sounds.
  */
-import { Mixer } from './mixer';
+import { LENGTH_MS, Mixer } from './mixer';
 import { BGM_TRACKS } from './bgm';
 import { Music, MUSIC_DEFAULT } from './music';
-import { TableSfx } from './table-sfx';
+import { TableSfx, type TableLayerId } from './table-sfx';
 
 export { AMBIENT, GAP_MS, LENGTH_MS, MAX_VOICES, Mixer } from './mixer';
 export type { MixPolicy } from './mixer';
-export { TABLE_POLICY, TABLE_SFX, TABLE_SOUND_IDS, TableSfx, tableOutputGain, tableVoiceGain } from './table-sfx';
-export type { SfxLog, TableHost, TablePlay, TableSample, TableSoundId } from './table-sfx';
+export { isTableLayer, TABLE_LAYER_IDS, TABLE_POLICY, TABLE_SFX, TABLE_SOUND_IDS, TableSfx, tableOutputGain, tableVoiceGain } from './table-sfx';
+export type { SfxLog, TableHost, TableLayerId, TablePlay, TableSample, TableSoundId } from './table-sfx';
 export { LEAVE_GRACE_MS, Music, MUSIC_DEFAULT, MUSIC_TRIM } from './music';
 export type { MusicHost, MusicSettings, MusicTrack, MusicTracks } from './music';
 export { BGM_TRACKS } from './bgm';
@@ -84,6 +84,9 @@ const SAMPLES: Partial<Record<SoundId, { url: string; volume: number }>> = {
   win: { url: new URL('./sfx/win.mp3', import.meta.url).href, volume: 0.6 },
 };
 
+/** The engine's voice each of the table's layers plays (table-sfx.ts TableLayerId). */
+const LAYER_VOICE: Readonly<Record<TableLayerId, SoundId>> = { legacy_check: 'check', legacy_chip: 'chip' };
+
 function readSettings(): AudioSettings {
   try {
     const raw = localStorage.getItem(KEY);
@@ -108,6 +111,8 @@ class SoundEngine {
   private mixer = new Mixer();
   /** While a sound is being started: the fader its parts play through, and the parts, should the mixer need its place. */
   private current: { bus: GainNode; parts: Part[] } | null = null;
+  /** The table's layers (`table.layer`) not over yet: each one's stop. */
+  private layers = new Set<() => void>();
   private gesture: (() => void) | null = null;
   private listeners = new Set<(s: AudioSettings) => void>();
   settings: AudioSettings = typeof window === 'undefined' ? { ...DEFAULTS } : readSettings();
@@ -135,6 +140,10 @@ class SoundEngine {
     },
     settings: () => this.settings,
     context: () => (this.unlocked && this.ctx && this.ctx.state !== 'closed' ? this.ctx : null),
+    // The layers are this engine's own voices, through its mixer and effects fader like any other: no second context,
+    // engine or mixer. Only their place in the table's life is the table's (they stop with its voices).
+    layer: (id, scale) => this.start(LAYER_VOICE[id], scale, true),
+    stopLayers: () => this.stopLayers(),
   });
 
   /** Must be called from a user gesture (click/keydown/touch). */
@@ -328,14 +337,30 @@ class SoundEngine {
   }
 
   play(id: SoundId) {
-    if (typeof document !== 'undefined' && document.hidden) return;
+    this.start(id, 1, false);
+  }
+
+  /**
+   * Starts `id` now, its fader at `scale` (its voice's own volumes under it, the effects fader over it, each once), or
+   * not at all (a hidden tab, audio locked or muted, the mixer's no): whether it plays. `layer`: one of the table's,
+   * which stops with the table's voices.
+   */
+  private start(id: SoundId, scale: number, layer: boolean): boolean {
+    if (typeof document !== 'undefined' && document.hidden) return false;
     const ctx = this.ready();
-    if (!ctx || !this.fx) return;
+    if (!ctx || !this.fx) return false;
     const recorded = this.buffers.get(id);
+    const length = recorded ? recorded.duration * 1000 : LENGTH_MS[id];
     const parts: Part[] = [];
     let bus: GainNode | undefined;
-    if (!this.mixer.admit(id, performance.now(), recorded && recorded.duration * 1000, () => bus && fade(ctx, bus, parts))) return;
+    const stop = () => {
+      this.layers.delete(stop);
+      if (bus) fade(ctx, bus, parts);
+    };
+    const now = performance.now();
+    if (!this.mixer.admit(id, now, length, stop)) return false;
     bus = ctx.createGain();
+    if (scale !== 1) bus.gain.value = Math.max(0, Number.isFinite(scale) ? scale : 0);
     bus.connect(this.fx);
     this.current = { bus, parts };
     try {
@@ -343,6 +368,28 @@ class SoundEngine {
     } finally {
       this.current = null;
     }
+    if (layer && parts.length) {
+      // Over once every part has ended, on the audio clock: not the page's, which runs on while the context is
+      // suspended (a call, the app switcher) and its parts wait to sound once it runs again.
+      this.layers.add(stop);
+      let left = parts.length;
+      for (const p of parts)
+        p.src.onended = () => {
+          if (--left === 0) this.layers.delete(stop);
+        };
+    }
+    return true;
+  }
+
+  /** Stops the table's layers not over yet (and frees their places in the mixer): how many. */
+  private stopLayers(): number {
+    const live = [...this.layers];
+    for (const s of live) {
+      s();
+      this.mixer.release(s);
+    }
+    this.layers.clear();
+    return live.length;
   }
 
   private voice(id: SoundId) {
