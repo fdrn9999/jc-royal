@@ -8,7 +8,7 @@
  * passed through, no chip is ever shown in two places at once, and a batch whose amounts do not add up to its final
  * state is not staged at all (the scene shows the server state at once).
  */
-import type { TableSoundId } from '@jc/audio';
+import type { TableLayerId, TableSoundId } from '@jc/audio';
 import { SCENE_MS, type ActionType, type ShowdownMode, type TableCue, type TableView } from '@jc/types';
 import { victoryOf } from './victory';
 
@@ -38,11 +38,13 @@ type Track = [number, number][];
 /**
  * A sound of a plan, at `at` ms: `scale` its volume (1 when absent). `owner` names the voice, which a later entry with
  * `stop` ends (a run-out's ticker, from its river's switch until the card turns). `once` plays it once per hand at the
- * table, whichever batch or path gets there first (the hand's start, the showdown, the pot paid out, the win).
+ * table, whichever batch or path gets there first (the hand's start, the showdown, the pot paid out, the win). `id` is
+ * one of the table's recordings, or a layer under them (TableLayerId: the check's knocks, chips landing), which never
+ * has an owner, a stop or a once.
  */
 export interface PlanSound {
   at: number;
-  id: TableSoundId;
+  id: TableSoundId | TableLayerId;
   scale?: number;
   owner?: string;
   stop?: boolean;
@@ -121,6 +123,17 @@ const SHUFFLE = 800; // a new hand: the cards' sound that long after the shuffle
 const RIVER_CARD = 1.2; // the river's card, louder
 const TICKER = 0.6; // a run-out's river, ticking until the card turns
 const BET_CHIPS = 0.5; // chips on the table (a call, bet or raise, chips handed back), quieter than the action
+// The layers under the recordings (the engine's own voices, at their own volumes times these). A check knocks on the felt
+// with its sound; chips clink as they land: a bet at its spot, chips handed back at their seat, a payout at its
+// winner (each a little under the rest), a street's bets in the pot once, whoever they came from.
+const KNOCK_AFTER = 0; // the knocks with the check's sound: the first falls in its silent first ~35 ms
+const KNOCK = 1;
+const LAND_BET = 0.8;
+const LAND_SWEEP = 1;
+const LAND_BACK = 0.8;
+const LAND_PAY = 0.8;
+/** At most that many payouts clink as they land (the first ones): a pot split many ways is not a run of clinks. */
+const LAND_PAYS = 4;
 /** The run-out's ticker voice: its own, never the action timer's. */
 export const RUNOUT_TICKER = 'runout';
 /**
@@ -155,13 +168,22 @@ const ACTION_CHIPS: Partial<Record<ActionType, { id: TableSoundId; after: number
   allin: { id: 'chip_allin', after: 200, scale: 1 },
 };
 
-/** An action's sounds from `at`: the action's own, then its chips when it put any in. None for a type the six do not include. */
+/**
+ * An action's sounds from `at`: the action's own (first), a check's knocks on the felt with it, then its chips when it
+ * put any in. None for a type the six do not include. (The chips landing at the bet's spot are its flight's: `landed`.)
+ */
 export function actionSounds(type: string, amount: number, at: number): PlanSound[] {
   if (!Object.prototype.hasOwnProperty.call(ACTION_SOUND, type)) return [];
   const out: PlanSound[] = [{ at, id: ACTION_SOUND[type as ActionType] }];
+  if (type === 'check') out.push({ at: at + KNOCK_AFTER, id: 'legacy_check', scale: KNOCK });
   const chips = amount > 0 ? ACTION_CHIPS[type as ActionType] : undefined;
   if (chips) out.push({ at: at + chips.after, id: chips.id, scale: chips.scale });
   return out;
+}
+
+/** Chips clinking as `f` lands (a bet at its spot, a street's bets in the pot, chips back at their seat, a payout). */
+function landed(f: Flight, scale: number): PlanSound {
+  return { at: f.at + f.dur, id: 'legacy_chip', scale };
 }
 
 /** A settled hand's win, once per hand: win_awesome for a big pot (victory.ts), never both. */
@@ -248,6 +270,8 @@ export function plan(prev: TableView | null, cues: StageCue[], next: TableView, 
       setBet(seat, t, 0);
       pot += amount;
     }
+    // One clink as they land in the pot together, however many seats they came from.
+    sounds.push(landed(flights.at(-1)!, LAND_SWEEP));
     running.clear();
     t += SWEEP;
     potT.push([t, pot]);
@@ -274,6 +298,7 @@ export function plan(prev: TableView | null, cues: StageCue[], next: TableView, 
         const v = (running.get(c.seatIndex) ?? 0) + c.amount;
         running.set(c.seatIndex, v);
         flights.push({ id: ++fid, kind: 'bet', seat: c.seatIndex, amount: c.amount, at: t, dur: BET });
+        sounds.push(landed(flights.at(-1)!, LAND_BET));
         t += BET;
         setBet(c.seatIndex, t, v);
       } else t += CHECK;
@@ -285,6 +310,7 @@ export function plan(prev: TableView | null, cues: StageCue[], next: TableView, 
       if (c.amount <= 0 || v < c.amount || back.has(c.seatIndex)) return null;
       t += GAP;
       flights.push({ id: ++fid, kind: 'return', seat: c.seatIndex, amount: c.amount, at: t, dur: BACK });
+      sounds.push(landed(flights.at(-1)!, LAND_BACK));
       running.set(c.seatIndex, v - c.amount);
       setBet(c.seatIndex, t, v - c.amount);
       t += BACK;
@@ -331,6 +357,7 @@ export function plan(prev: TableView | null, cues: StageCue[], next: TableView, 
     payouts.forEach((p, k) => {
       const at = t + k * PAY_GAP;
       flights.push({ id: ++fid, kind: 'payout', seat: p.seat, amount: p.amount, at, dur: PAY });
+      if (k < LAND_PAYS) sounds.push(landed(flights.at(-1)!, LAND_PAY));
       pot -= p.amount;
       potT.push([at, pot]);
       const stack = next.seats.find((x) => x.seatIndex === p.seat)?.stack ?? 0;
@@ -480,21 +507,23 @@ export function boundaries(p: Plan): number[] {
 
 /**
  * Sounds for cues that are not staged (reduced motion, the fast setting's result, a batch that did not add up): the
- * two that matter most, at once, as the state shows at once (with it a hand's result). `v`: the state they brought.
+ * two moments that matter most, at once, as the state shows at once (with it a hand's result). A moment is its sound
+ * with its layers (a check: its sound and its knocks), which come and go with it. `v`: the state they brought.
  */
 const PRIORITY: TableSoundId[] = ['win_awesome', 'win', 'showdown', 'action_allin', 'action_raise', 'action_bet', 'action_call', 'game_start', 'card_distribute', 'action_check', 'action_fold', 'chip'];
 export function quickSounds(cues: StageCue[], v: TableView): PlanSound[] {
-  const ids = new Map<TableSoundId, PlanSound>();
-  const add = (x: PlanSound) => void (ids.has(x.id) || ids.set(x.id, { ...x, at: 0 }));
+  // Per moment, by its own sound (the first): that sound and its layers, the first time it comes.
+  const ids = new Map<TableSoundId | TableLayerId, PlanSound[]>();
+  const add = (...xs: PlanSound[]) => void (xs.length && !ids.has(xs[0]!.id) && ids.set(xs[0]!.id, xs.map((x) => ({ ...x, at: 0 }))));
   for (const { cue: c } of cues) {
     if (c.kind === 'handStart') add({ at: 0, id: 'game_start', once: 'start' });
     else if (c.kind === 'deal' || c.kind === 'street') add({ at: 0, id: 'card_distribute' });
-    else if (c.kind === 'action') actionSounds(c.type, 0, 0).forEach(add);
+    else if (c.kind === 'action') add(...actionSounds(c.type, 0, 0));
     else if (c.kind === 'returned') add({ at: 0, id: 'chip', scale: BET_CHIPS });
     else if (c.kind === 'showdown') add({ at: 0, id: 'showdown', once: 'showdown' });
     else if (c.kind === 'payout' && v.hand?.stage === 'settled') add(winSound(v, 0));
   }
   return PRIORITY.filter((id) => ids.has(id))
     .slice(0, 2)
-    .map((id) => ids.get(id)!);
+    .flatMap((id) => ids.get(id)!);
 }

@@ -144,11 +144,12 @@ export function useCueStaging(s: TableView, cues: CueEvent[], consume: (upToId: 
     clear();
     if (was) redraw();
   }, []);
-  // The hand's sounds still due end, and a run-out's ticker with them. `flush`: the win sounds now instead (a skip
-  // shows the result at once).
+  // The hand's sounds still due end, and a run-out's ticker with them, and the knocks and chips (layers) still sounding.
+  // `flush`: the win sounds now instead (a skip shows the result at once).
   const hush = useCallback((reason: string, flush = false) => {
     const cur = sfx.current;
     sfx.current = null;
+    sound.table.stopLayers(reason);
     for (const d of cur?.due ?? []) {
       clearTimeout(d.h);
       if (flush && d.x.once === 'win') playSound(d.x, cur!.scope);
