@@ -2,6 +2,8 @@
 
 # JC ROYAL
 
+[![OpenSSF Best Practices](https://www.bestpractices.dev/projects/17462/badge)](https://www.bestpractices.dev/projects/17462)
+
 프리미엄 온라인 텍사스 홀덤 라운지. 실시간 멀티플레이 NLHE(2~9인), 회원·가상 칩 원장, 게시판·쪽지, 관리자 콘솔을 Cloudflare Workers, Durable Objects, D1 위에서 운영한다.
 
 > **모든 칩은 현금 가치가 없는 플레이 전용 가상 칩이다.** 입금·출금·환전·양도 기능은 없다.
@@ -65,3 +67,32 @@ docs/               문서
 | [docs/TEST_REPORT.md](docs/TEST_REPORT.md) | 테스트 결과(실행 로그 포함) |
 | [docs/STATUS.md](docs/STATUS.md) | 구현 · 미구현 · 알려진 문제 |
 | [THIRD_PARTY_NOTICES.md](THIRD_PARTY_NOTICES.md) | 오픈소스 라이선스 고지 |
+| [CONTRIBUTING.md](CONTRIBUTING.md) | 기여 절차 · 요구 사항 · 테스트 정책 |
+| [SECURITY.md](SECURITY.md) | 보안 취약점 비공개 신고 |
+
+## 피드백 · 기여 · 보안
+
+- 버그 신고와 기능 제안은 [GitHub Issues](https://github.com/fdrn9999/jc-royal/issues)에 남긴다.
+- 기여는 Pull Request로 받는다. 절차와 테스트 정책은 [CONTRIBUTING.md](CONTRIBUTING.md)를 본다.
+- 보안 취약점은 공개 이슈 대신 [SECURITY.md](SECURITY.md)의 비공개 신고로 알린다.
+
+## 라이선스
+
+이 저장소의 코드는 [MIT License](LICENSE)로 배포한다. 포함하거나 각색한 제3자 코드·아이콘·효과음·배경음악·폰트는 각자의 라이선스와 조건을 따르며, [THIRD_PARTY_NOTICES.md](THIRD_PARTY_NOTICES.md)에 정리했다.
+
+## English
+
+JC ROYAL is a real-time multiplayer No-Limit Texas Hold'em site (2–9 players) built on Cloudflare Workers,
+Durable Objects and D1, with a React web client and an admin console. **All chips are play money with no cash value**;
+there are no deposits, withdrawals or transfers.
+
+- **Get it / run it:** clone this repository and follow [Quick start](#빠른-시작) above or
+  [docs/DEVELOPMENT.md](docs/DEVELOPMENT.md). The live site is https://jc-royal.site.
+- **API reference:** [docs/API.md](docs/API.md) (REST) and [docs/WEBSOCKET_PROTOCOL.md](docs/WEBSOCKET_PROTOCOL.md).
+  Most design documents are written in Korean.
+- **Feedback:** report bugs and request features in [GitHub Issues](https://github.com/fdrn9999/jc-royal/issues)
+  (English or Korean).
+- **Contributing:** see [CONTRIBUTING.md](CONTRIBUTING.md) for the pull request process, requirements and test policy.
+- **Security:** report vulnerabilities privately as described in [SECURITY.md](SECURITY.md).
+- **License:** [MIT](LICENSE) for the code in this repository; third-party components keep their own licenses
+  ([THIRD_PARTY_NOTICES.md](THIRD_PARTY_NOTICES.md)).
