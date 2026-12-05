@@ -1,16 +1,21 @@
 /**
  * One rabbit hunt, from the press to what the player is shown (useTableSocket keeps it, the table draws it).
  *
- * The room deals the next hand on its own clock, so the answer can come after the hand it is about has left the table.
- * It is then still shown, as the hand before's, beside the game (RabbitPanel) and never on the board of the hand played
- * now. Every step is said: asked and waiting, answered, failed on the way (asked again with one press), or too late.
+ * It lives with the hand it was asked about and no longer. What it shows on that hand's board leaves by itself once it
+ * has been seen (`huntSeen`), without waiting for the next deal; and nothing of it outlives that hand (`huntAt`), a move,
+ * standing up or leaving (`huntWhere`), or the connection that carried it (useTableSocket). The room deals the next hand
+ * on its own clock and never waits for it: an answer that comes after its hand has gone finds no hunt and is dropped.
+ * Every step on the hand is said: asked and waiting, answered, failed on the way (asked again with one press), too late.
  */
 import type { Card, ErrorCode } from '@jc/types';
 
-export type RabbitPhase = 'requesting' | 'success' | 'error' | 'expired';
+/** `seen`: its result (or its "too late") was up its time and has gone; the hand's button does not come back. */
+export type RabbitPhase = 'requesting' | 'success' | 'error' | 'expired' | 'seen';
 
 export interface RabbitHunt {
   tableId: string;
+  /** The seat I asked from (null: not known). */
+  seat: number | null;
   handId: string;
   handNumber: number;
   /** The community cards that hand ended with. */
@@ -22,19 +27,25 @@ export interface RabbitHunt {
   cards: readonly Card[] | null;
   /** When it came to this phase. */
   at: number;
-  /** Its hand has left the table: shown as the hand before's from here on. */
-  late: boolean;
 }
 
 /** No answer for this long is a failure the player can ask again after (the room keeps the answer longer than this). */
 export const RABBIT_WAIT_MS = 8_000;
-/** A result that was on the board for less than this when the next hand came is shown on as the hand before's. */
-export const RABBIT_SEEN_MS = 2_500;
-/** How long the hand before's result, a failure and a "too late" stay up before they close by themselves. */
-export const RABBIT_SHOW_MS: Record<Exclude<RabbitPhase, 'requesting'>, number> = { success: 12_000, error: 15_000, expired: 5_000 };
+/** The rabbit cards turn one after another, this far apart (TableScene), each turn taking RABBIT_FLIP_MS (jc-flip-in). */
+export const RABBIT_CARD_STEP_MS = 220;
+export const RABBIT_FLIP_MS = 500;
+/** Once the last of them has turned, the result stays this long to be read, then leaves the board by itself. */
+export const RABBIT_READ_MS = 5_000;
+/** A "too late" is said this long, then leaves by itself. */
+export const RABBIT_EXPIRED_MS = 5_000;
 
-export function startHunt(tableId: string, hand: { id: string; number: number; board: readonly Card[] }, reqId: string, now: number): RabbitHunt {
-  return { tableId, handId: hand.id, handNumber: hand.number, board: [...hand.board], reqId, phase: 'requesting', cards: null, at: now, late: false };
+/** How long `count` rabbit cards are on the board: turning one after another, then read. */
+export function rabbitShowMs(count: number): number {
+  return Math.max(0, count - 1) * RABBIT_CARD_STEP_MS + RABBIT_FLIP_MS + RABBIT_READ_MS;
+}
+
+export function startHunt(tableId: string, hand: { id: string; number: number; board: readonly Card[] }, reqId: string, now: number, seat: number | null = null): RabbitHunt {
+  return { tableId, seat, handId: hand.id, handNumber: hand.number, board: [...hand.board], reqId, phase: 'requesting', cards: null, at: now };
 }
 
 /**
@@ -67,19 +78,13 @@ export function retryHunt(h: RabbitHunt | null, reqId: string, now: number): Rab
 }
 
 /**
- * The table's own button was pressed, with `hand` settled on it (null: none). It is about that hand and no other: a
- * failed hunt of it is asked again, one not asked yet is begun (and takes the place of the hand before's, if that is
- * still up: its panel has a button of its own, `againHunt`). Null: nothing to send (asked already, or no such hand).
+ * The table's button was pressed, with `hand` settled on it (null: none). It is about that hand and no other: a failed
+ * hunt of it is asked again, one not asked yet is begun. Null: nothing to send (asked already, or no such hand).
  */
-export function pressHunt(h: RabbitHunt | null, tableId: string, hand: { id: string; number: number; board: readonly Card[] } | null, reqId: string, now: number): RabbitHunt | null {
+export function pressHunt(h: RabbitHunt | null, tableId: string, hand: { id: string; number: number; board: readonly Card[] } | null, reqId: string, now: number, seat: number | null = null): RabbitHunt | null {
   if (!hand) return null;
-  if (h?.handId === hand.id) return h.phase === 'error' && !h.late ? retryHunt(h, reqId, now) : null;
-  return startHunt(tableId, hand, reqId, now);
-}
-
-/** The panel of the hand before was asked to try again: that hand's failed hunt, as a new request. Null: nothing to send. */
-export function againHunt(h: RabbitHunt | null, reqId: string, now: number): RabbitHunt | null {
-  return h?.late && h.phase === 'error' ? retryHunt(h, reqId, now) : null;
+  if (h?.handId === hand.id) return h.phase === 'error' ? retryHunt(h, reqId, now) : null;
+  return startHunt(tableId, hand, reqId, now, seat);
 }
 
 /** The request has waited too long for its answer. */
@@ -88,11 +93,36 @@ export function huntOverdue(h: RabbitHunt | null, now: number): boolean {
 }
 
 /**
- * The table shows hand `handId` now (null: none). A hunt whose hand has left goes beside the game, unless its cards
- * had been on the board long enough to be seen: then it simply ends with its hand.
+ * The table shows hand `handId` now (null: none). A hunt of another hand ends with it, whatever it showed or was still
+ * waiting for: the next deal starts from nothing.
  */
-export function huntAt(h: RabbitHunt | null, handId: string | null, now: number): RabbitHunt | null {
-  if (!h || h.late || h.handId === handId) return h;
-  if (h.phase === 'success' && now - h.at >= RABBIT_SEEN_MS) return null;
-  return { ...h, late: true, at: h.phase === 'requesting' ? h.at : now };
+export function huntAt(h: RabbitHunt | null, handId: string | null): RabbitHunt | null {
+  return h && h.handId === handId ? h : null;
+}
+
+/**
+ * When what the hunt shows on its hand's table leaves by itself: its cards once turned and read, a "too late" once said.
+ * Null: nothing to take away on a clock (asked and waiting, a failure the button asks again: those end with the hand).
+ */
+export function huntShownUntil(h: RabbitHunt | null): number | null {
+  if (h?.phase === 'success') return h.at + rabbitShowMs(h.cards?.length ?? 0);
+  if (h?.phase === 'expired') return h.at + RABBIT_EXPIRED_MS;
+  return null;
+}
+
+/** Its time is up (huntShownUntil): it has been seen, and nothing of it is drawn any more. */
+export function huntSeen(h: RabbitHunt | null, now: number): RabbitHunt | null {
+  const until = huntShownUntil(h);
+  return h && until !== null && now >= until ? { ...h, phase: 'seen', cards: null, at: now } : h;
+}
+
+/**
+ * Where I am now (`seat` null: not seated). A hunt asked from another table or another seat ends at once, whatever it
+ * showed: moving seats, standing up or leaving takes it away, as a new hand does (huntAt). Known seats only: a hunt
+ * whose seat was not known is left to its hand.
+ */
+export function huntWhere(h: RabbitHunt | null, tableId: string, seat: number | null): RabbitHunt | null {
+  if (!h) return h;
+  if (h.tableId !== tableId) return null;
+  return h.seat !== null && h.seat !== seat ? null : h;
 }

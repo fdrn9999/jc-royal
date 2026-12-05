@@ -10,6 +10,7 @@ import { Arrivals } from './Arrivals';
 import { iconButton, NotificationBell } from './NotificationBell';
 import { PresenceMenu } from './Presence';
 import { ServiceBanner } from './ServiceBanner';
+import { TrustBadges } from './TrustBadges';
 
 /** Links to /privacy and /terms (public pages), shown in page footers. */
 export function LegalLinks({ className = '' }: { className?: string }) {
@@ -180,6 +181,7 @@ export function AppShell({ children }: { children: ReactNode }) {
       <ServiceBanner />
       <main className="mx-auto max-w-7xl px-4 pb-6 pt-6">{children}</main>
       <footer className="mx-auto max-w-7xl px-4 pb-24 sm:pb-8">
+        <TrustBadges className="mb-1" />
         <LegalLinks />
       </footer>
       <SettingsModal open={settings} onClose={() => setSettings(false)} onLogout={me ? signOut : undefined} />
@@ -231,7 +233,8 @@ export function AuthLayout({ children, title }: { children: ReactNode; title: st
           {children}
         </div>
         <p className="mt-6 text-center text-[11px] text-ink-400">{t('app.virtual')}</p>
-        <LegalLinks className="mt-2" />
+        <TrustBadges className="mt-3" />
+        <LegalLinks className="mt-1" />
       </div>
     </div>
   );

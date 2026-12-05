@@ -55,9 +55,15 @@ export interface TableSample {
   url: string;
   /** This recording's own level, times the effects volume and the caller's scale. */
   gain: number;
-  /** The shortest time (ms) between two plays. */
+  /**
+   * The shortest time (ms) between two plays. Below the time between two actions of one plan (staging.ts BET), so two
+   * seats' moves one after another (two all-ins) are each heard; the same batch twice is kept out before (sfx.ts).
+   */
   gap: number;
-  /** How many may sound together. */
+  /**
+   * How many may sound together. The all-in's (0.74 s) two and its chips' (0.97 s) three are what all-ins one after
+   * another need to be heard whole at staging.ts ALLIN_ROOM apart: five of the mixer's six.
+   */
   voices: number;
   /** 0: background (cards, chips), dropped first; 1: what a player did, the clock; 2: the alert, the showdown, a win. */
   rank: 0 | 1 | 2;
@@ -74,13 +80,13 @@ export const TABLE_SFX: Readonly<Record<TableSoundId, TableSample>> = {
   action_call: { file: 'action_call.mp3', url: new URL('./sfx/table/action_call.mp3', import.meta.url).href, gain: 1, gap: 80, voices: 2, rank: 1 },
   action_bet: { file: 'action_bet.mp3', url: new URL('./sfx/table/action_bet.mp3', import.meta.url).href, gain: 1, gap: 120, voices: 2, rank: 1 },
   action_raise: { file: 'action_raise.mp3', url: new URL('./sfx/table/action_raise.mp3', import.meta.url).href, gain: 1, gap: 120, voices: 2, rank: 1 },
-  action_allin: { file: 'action_allin.mp3', url: new URL('./sfx/table/action_allin.mp3', import.meta.url).href, gain: 1, gap: 300, voices: 2, rank: 1 },
+  action_allin: { file: 'action_allin.mp3', url: new URL('./sfx/table/action_allin.mp3', import.meta.url).href, gain: 1, gap: 120, voices: 2, rank: 1 },
   game_start: { file: 'effect_game_start.mp3', url: new URL('./sfx/table/effect_game_start.mp3', import.meta.url).href, gain: 1, gap: 1000, voices: 1, rank: 1 },
   card_shuffle: { file: 'effect_card_shuffle.mp3', url: new URL('./sfx/table/effect_card_shuffle.mp3', import.meta.url).href, gain: 1, gap: 500, voices: 1, rank: 0 },
   card_distribute: { file: 'effect_card_distribute.mp3', url: new URL('./sfx/table/effect_card_distribute.mp3', import.meta.url).href, gain: 1, gap: 45, voices: 3, rank: 0 },
   switch: { file: 'effect_switch.mp3', url: new URL('./sfx/table/effect_switch.mp3', import.meta.url).href, gain: 1, gap: 80, voices: 2, rank: 0 },
   chip: { file: 'effect_chip.mp3', url: new URL('./sfx/table/effect_chip.mp3', import.meta.url).href, gain: 1, gap: 50, voices: 3, rank: 0 },
-  chip_allin: { file: 'effect_chip_allin.mp3', url: new URL('./sfx/table/effect_chip_allin.mp3', import.meta.url).href, gain: 1, gap: 300, voices: 2, rank: 1 },
+  chip_allin: { file: 'effect_chip_allin.mp3', url: new URL('./sfx/table/effect_chip_allin.mp3', import.meta.url).href, gain: 1, gap: 120, voices: 3, rank: 1 },
   chip_drop: { file: 'effect_chip_drop.mp3', url: new URL('./sfx/table/effect_chip_drop.mp3', import.meta.url).href, gain: 1, gap: 300, voices: 2, rank: 0 },
   showdown: { file: 'effect_showdown.mp3', url: new URL('./sfx/table/effect_showdown.mp3', import.meta.url).href, gain: 1, gap: 400, voices: 1, rank: 2 },
   win: { file: 'effect_win.mp3', url: new URL('./sfx/table/effect_win.mp3', import.meta.url).href, gain: 1, gap: 500, voices: 1, rank: 2 },

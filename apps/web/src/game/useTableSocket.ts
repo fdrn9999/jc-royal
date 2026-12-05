@@ -3,7 +3,7 @@ import { useCallback, useEffect, useRef, useState } from 'react';
 import { keepSeats } from './keepSeats';
 import { Heartbeat, Outbox, type Outgoing } from './link';
 import { preActionSpot } from './preAction';
-import { againHunt, answerHunt, failHunt, huntAt, huntOverdue, pressHunt, refuseHunt, type RabbitHunt } from './rabbitHunt';
+import { answerHunt, failHunt, huntAt, huntOverdue, huntSeen, huntShownUntil, huntWhere, pressHunt, refuseHunt, type RabbitHunt } from './rabbitHunt';
 import { addBubble, CHAT_BUBBLE_MS, dropBubble, type ChatBubble } from './chatBubbles';
 import { REACTION_SHOW_MS, type SeatReaction } from './Reactions';
 
@@ -81,18 +81,14 @@ export interface TableSocketApi {
    */
   rabbit: readonly Card[] | null;
   /**
-   * My rabbit hunt, from the press to its end (game/rabbitHunt.ts), or null. `late`: its hand has left the table, and
-   * it is shown beside the game as the hand before's.
+   * My rabbit hunt, from the press to its end (game/rabbitHunt.ts), or null: never past its hand, my seat, or the
+   * connection it was asked on.
    */
   rabbitHunt: RabbitHunt | null;
   /**
    * Asks the room for them (offered while `you.canRabbit`), or asks again after a failure. Pressed twice, sent once.
    */
   hunt: () => void;
-  /** Asks again for the hand before's, after it failed (its panel's button). */
-  huntAgain: () => void;
-  /** Puts my rabbit hunt away (its panel was closed, or its time is up). */
-  endHunt: () => void;
   /** Skip the backoff wait and reconnect now (no-op while connected). */
   reconnect: () => void;
   /**
@@ -160,6 +156,11 @@ export function useTableSocket(tableId: string): TableSocketApi {
   /** Commands waiting for their answer (see link.ts). */
   const [box] = useState(() => new Outbox<ClientMessage, Waiting>());
   const [beat] = useState(() => new Heartbeat());
+  /**
+   * The rabbit hunts asked on the current connection whose answer has not come. Kept past the outbox's deadline (its
+   * sweep gives a request up, the room may still answer it), so whatever the room says about one is never a toast.
+   */
+  const [rabbitAsks] = useState(() => new Set<string>());
   const stateRef = useRef<TableView | null>(null);
   /** Hand and seq of the action in flight: one action per betting turn until the server answers. */
   const sentFor = useRef<string | null>(null);
@@ -212,6 +213,16 @@ export function useTableSocket(tableId: string): TableSocketApi {
       }
     };
 
+    /**
+     * A new connection starts with no rabbit hunt: what one showed goes, and its request is not sent again (whatever
+     * the room still answers for it went to the connection that asked).
+     */
+    const forgetHunt = () => {
+      for (const o of box.values()) if (o.h.rabbit) box.take(o.id);
+      rabbitAsks.clear();
+      setHunt(null);
+    };
+
     /** `retry`: the previous connection was lost; the room counts these for the admin dashboard (`?r=1`). */
     const connect = (retry = false) => {
       const proto = location.protocol === 'https:' ? 'wss' : 'ws';
@@ -228,6 +239,7 @@ export function useTableSocket(tableId: string): TableSocketApi {
         setStatus('open');
         const now = Date.now();
         beat.reset(now);
+        forgetHunt();
         // Commands the last connection lost the answers to, with the ids they had: the room applies each once.
         for (const o of box.resend(now)) ws.send(JSON.stringify(o.msg));
       };
@@ -258,8 +270,10 @@ export function useTableSocket(tableId: string): TableSocketApi {
             const view = keepSeats(prev, m.state);
             stateRef.current = view;
             setState(view);
-            // A rabbit hunt belongs to the hand it was asked for: with the next deal it leaves the board.
-            setHunt(huntAt(huntRef.current, m.state.hand?.id ?? null, Date.now()));
+            // A rabbit hunt belongs to the hand it was asked for and the seat it was asked from: with the next deal, a
+            // move, standing up or leaving, nothing of it stays. (Its request still on its way stays in `rabbitAsks`:
+            // what comes back for it is taken there and finds no hunt, instead of being a toast.)
+            setHunt(huntWhere(huntAt(huntRef.current, m.state.hand?.id ?? null), tableId, m.state.you.seatIndex));
             // An action whose turn has passed was applied or overtaken: either way nothing is waiting for it. (One sent
             // again keeps its place until its answer: a refusal of that copy is no news, see RESENT_OK.)
             const turn = m.state.hand ? `${m.state.hand.id}:${m.state.hand.seq}` : null;
@@ -309,15 +323,18 @@ export function useTableSocket(tableId: string): TableSocketApi {
             return;
           case 'rabbit': {
             box.take(m.reqId);
-            // Taken for the hand it was asked about only (rabbitHunt.ts). After its hand left the table it is shown as
-            // the hand before's, beside the game.
-            // (A request of the same hunt still on its way, asked again after this one seemed lost, stays among the
-            // commands waiting: what comes back for it is taken there and changes nothing, instead of being a toast.)
+            rabbitAsks.delete(m.reqId);
+            // Taken for the hand it was asked about only, while that hand is on the table (rabbitHunt.ts).
+            // (A request of the same hunt still on its way, asked again after this one seemed lost, stays in
+            // `rabbitAsks`: what comes back for it is taken there and changes nothing, instead of being a toast.)
             setHunt(answerHunt(huntRef.current, m, Date.now()));
             return;
           }
           case 'error': {
             const o = m.reqId ? box.take(m.reqId) : undefined;
+            // A rabbit hunt asked on this connection, still waited for or already given up (the outbox's deadline, the
+            // next deal): its refusal is said on the hunt, if it is still the one asking, and nowhere else.
+            const rabbit = !!m.reqId && rabbitAsks.delete(m.reqId);
             // The refusal of another command is not the answer to the action on its way.
             if (!m.reqId || (o?.h.turn && o.h.turn === sentFor.current)) {
               sentFor.current = null;
@@ -332,7 +349,7 @@ export function useTableSocket(tableId: string): TableSocketApi {
               return;
             }
             if (o?.h.reject) o.h.reject(new RequestError(m.code, m.message));
-            else if (o?.h.rabbit) setHunt(refuseHunt(huntRef.current, o.id, m.code, Date.now()));
+            else if (rabbit) setHunt(refuseHunt(huntRef.current, m.reqId!, m.code, Date.now()));
             else if (!(o && o.sends > 1 && RESENT_OK.has(m.code)) && m.code !== 'join_code_required') {
               // (For a missing join code the page asks for it instead: `locked` or `you.needsCode`.)
               setLastError({ code: m.code, message: m.message, at: Date.now() });
@@ -440,7 +457,8 @@ export function useTableSocket(tableId: string): TableSocketApi {
       for (const o of expired) expire(o);
       // A rabbit hunt is not waited for that long: it says so while asking again can still be answered.
       const hunt = huntRef.current;
-      // (It stays among the commands waiting: what still comes back for it is taken there, not said as a toast.)
+      // (Its request stays in `rabbitAsks`, past the sweep too: what still comes back for it is taken there, not said
+      // as a toast.)
       if (hunt && huntOverdue(hunt, now)) setHunt(failHunt(hunt, hunt.reqId, now));
       const ws = wsRef.current;
       if (ws?.readyState !== WebSocket.OPEN) return;
@@ -487,7 +505,7 @@ export function useTableSocket(tableId: string): TableSocketApi {
       bubbleSeen.current.clear();
       setBubbles([]);
     };
-  }, [tableId, box, beat, setHunt]);
+  }, [tableId, box, beat, rabbitAsks, setHunt]);
 
   const raw = (msg: unknown) => {
     const ws = wsRef.current;
@@ -556,23 +574,27 @@ export function useTableSocket(tableId: string): TableSocketApi {
       if (!next) return; // asked already, or nothing to ask about
       const msg: ClientMessage = { t: 'rabbit', reqId: next.reqId, handId: next.handId };
       // Not connected (or the view is from before a drop): said at once, to be asked again.
-      if (syncedRef.current && raw(msg)) box.add(next.reqId, msg, { rabbit: true }, now);
-      else next = failHunt(next, next.reqId, now);
+      if (syncedRef.current && raw(msg)) {
+        box.add(next.reqId, msg, { rabbit: true }, now);
+        rabbitAsks.add(next.reqId);
+      } else next = failHunt(next, next.reqId, now);
       setHunt(next);
     },
-    [box, setHunt],
+    [box, rabbitAsks, setHunt],
   );
   const hunt = useCallback(() => {
     const now = Date.now();
     const h = stateRef.current?.hand;
-    ask(pressHunt(huntRef.current, tableId, h?.stage === 'settled' ? h : null, rid(), now), now);
+    ask(pressHunt(huntRef.current, tableId, h?.stage === 'settled' ? h : null, rid(), now, stateRef.current?.you.seatIndex ?? null), now);
   }, [ask, tableId]);
-  const huntAgain = useCallback(() => {
-    const now = Date.now();
-    ask(againHunt(huntRef.current, rid(), now), now);
-  }, [ask]);
-  // (A request still on its way stays among the commands waiting: its answer finds no hunt and is dropped there.)
-  const endHunt = useCallback(() => setHunt(null), [setHunt]);
+  // What the hunt shows on its hand's board (its cards, a "too late") leaves by itself once seen, the hand still on the
+  // table: on the page's clock only, never the room's (the next deal comes when it comes).
+  useEffect(() => {
+    const until = huntShownUntil(rabbitHunt);
+    if (until === null) return;
+    const h = setTimeout(() => setHunt(huntSeen(huntRef.current, Date.now())), Math.max(0, until - Date.now()));
+    return () => clearTimeout(h);
+  }, [rabbitHunt, setHunt]);
 
   // The table keeps track of the cues it has played (CueLayer); they leave the queue with the next batch. Taken out at
   // once, they drew the whole page a second time before the frame that brought them was painted (TEST_REPORT).
@@ -592,7 +614,7 @@ export function useTableSocket(tableId: string): TableSocketApi {
   });
 
   // Only with the hand it belongs to: never over another hand's board.
-  const hunted = rabbitHunt && !rabbitHunt.late && rabbitHunt.phase === 'success' && state?.hand?.id === rabbitHunt.handId && state.hand.stage === 'settled' ? rabbitHunt.cards : null;
+  const hunted = rabbitHunt && rabbitHunt.phase === 'success' && state?.hand?.id === rabbitHunt.handId && state.hand.stage === 'settled' ? rabbitHunt.cards : null;
 
-  return { status, state, chat, bubbles, cues, consumeCues, reactions, lastError, lastNotice, request, send, act, preAct, acting, rabbit: hunted, rabbitHunt, hunt, huntAgain, endHunt, reconnect, reopen, synced, recovery };
+  return { status, state, chat, bubbles, cues, consumeCues, reactions, lastError, lastNotice, request, send, act, preAct, acting, rabbit: hunted, rabbitHunt, hunt, reconnect, reopen, synced, recovery };
 }

@@ -22,8 +22,10 @@ const kb = Math.round(initial.reduce((n, f) => n + statSync(join(dist, 'assets',
 // reason, the showdown settings) ride in the entry's dictionary (+4 KB). 662 since the table's recorded effects: main
 // stood at 654, and the engine that plays them (packages/audio table-sfx.ts: 18 recordings' URLs, their mixing policy,
 // the voices) lives on the sound engine every page shares, as its synthesized table sounds already do (+6 KB). The
-// recordings themselves are separate files, fetched only once a table opens.
-const LIMIT_KB = 662;
+// recordings themselves are separate files, fetched only once a table opens. 666 since the footer's trust badges: main
+// stood at 662 (661.5), and the badges (components/TrustBadges.tsx: three icons, their links and Korean labels) are in
+// every page's footer (+3 KB); what they link to, /trust, loads on demand.
+const LIMIT_KB = 666;
 if (kb > LIMIT_KB) problems.push(`entry bundle ${kb} KB exceeds ${LIMIT_KB} KB`);
 console.log(`entry ${initial.join(' + ')}: ${kb} KB; engine in: ${engineChunks.join(', ') || '—'}`);
 if (problems.length) {

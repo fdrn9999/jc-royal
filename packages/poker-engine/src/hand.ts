@@ -223,6 +223,16 @@ function mapActionType(a: PlayerAction): ActionType | null {
   }
 }
 
+/**
+ * What the table is told a move was (its `action` cue). The library takes an all-in as the bet, raise or call it amounts
+ * to (an `all-in` asked for comes back as one of those), so the move that put a seat's last chips in is said here from
+ * what it did: chips in, none left. The hand's own record (`lastAction`, the public actions) keeps the library's word.
+ */
+function cueActionType(e: TurnEvent): ActionType | null {
+  const type = mapActionType(e.action);
+  return type && type !== 'fold' && type !== 'check' && e.contribution > 0 && e.stackAfter === 0 ? 'allin' : type;
+}
+
 export class HandEngine {
   private constructor(
     private manager: SessionManager,
@@ -613,7 +623,7 @@ export class HandEngine {
     const after = this.snapshot;
     const cues: TableCue[] = [];
     const seat = this.seatOf(event.actor);
-    const type = mapActionType(event.action);
+    const type = cueActionType(event);
     if (seat !== null && type) cues.push({ kind: 'action', seatIndex: seat, type, amount: event.contribution });
     const back = before.hand.stage !== 'settled' ? this.handedBack() : null;
     if (back) cues.push({ kind: 'returned', seatIndex: back.seatIndex, amount: back.amount });

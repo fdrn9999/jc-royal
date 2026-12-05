@@ -1,6 +1,24 @@
 import type { Card } from '@jc/types';
 import { describe, expect, it } from 'vitest';
-import { againHunt, answerHunt, failHunt, huntAt, huntOverdue, pressHunt, RABBIT_SEEN_MS, RABBIT_WAIT_MS, refuseHunt, retryHunt, startHunt } from '../src/game/rabbitHunt';
+import {
+  answerHunt,
+  failHunt,
+  huntAt,
+  huntOverdue,
+  huntSeen,
+  huntShownUntil,
+  huntWhere,
+  pressHunt,
+  RABBIT_CARD_STEP_MS,
+  RABBIT_FLIP_MS,
+  RABBIT_READ_MS,
+  RABBIT_EXPIRED_MS,
+  RABBIT_WAIT_MS,
+  rabbitShowMs,
+  refuseHunt,
+  retryHunt,
+  startHunt,
+} from '../src/game/rabbitHunt';
 
 const c = (s: string) => (s ? (s.split(' ') as Card[]) : []);
 const FLOP = c('As 9h 5s');
@@ -11,7 +29,7 @@ const asked = () => startHunt('t1', hand(), 'r1', 1_000);
 describe('a rabbit hunt, from the press to what is shown', () => {
   it('is asked for one hand, and answered once with the cards that complete its board', () => {
     const h = asked();
-    expect(h).toMatchObject({ tableId: 't1', handId: 'h1', handNumber: 7, board: FLOP, reqId: 'r1', phase: 'requesting', cards: null, late: false });
+    expect(h).toMatchObject({ tableId: 't1', handId: 'h1', handNumber: 7, board: FLOP, reqId: 'r1', phase: 'requesting', cards: null });
     const done = answerHunt(h, { handId: 'h1', cards: REST }, 1_400)!;
     expect(done).toMatchObject({ phase: 'success', cards: REST, at: 1_400 });
     // A second copy of the answer, a refusal or a failure of the request changes nothing any more.
@@ -73,28 +91,25 @@ describe('a rabbit hunt, from the press to what is shown', () => {
     expect(answerHunt(gone, { handId: 'h1', cards: REST }, 9_300)).toBe(gone);
   });
 
-  it('when the table moves on, what is still wanted goes beside the game; cards already seen end with their hand', () => {
+  it('ends with its hand, whatever it showed or still waited for: the next deal starts from nothing, and a late answer finds no hunt', () => {
     const h = asked();
     // The same hand still on the table: nothing changes.
-    expect(huntAt(h, 'h1', 2_000)).toBe(h);
-    // Asked, the next hand dealt: it waits on as the hand before's, its wait still counted from the press.
-    const waiting = huntAt(h, 'h2', 2_000)!;
-    expect(waiting).toMatchObject({ late: true, phase: 'requesting', at: 1_000 });
-    expect(huntOverdue(waiting, 1_000 + RABBIT_WAIT_MS)).toBe(true);
-    const shown = answerHunt(waiting, { handId: 'h1', cards: REST }, 2_300)!;
-    expect(shown).toMatchObject({ late: true, phase: 'success', cards: REST });
-    // Hands come and go after that: it is the same hunt until it is put away.
-    expect(huntAt(shown, 'h3', 9_000)).toBe(shown);
-    expect(huntAt(shown, null, 9_000)).toBe(shown);
-
-    // Answered on the board a moment before the deal: shown on. Seen for a while: over.
-    const onBoard = answerHunt(asked(), { handId: 'h1', cards: REST }, 2_000)!;
-    expect(huntAt(onBoard, 'h2', 2_000 + RABBIT_SEEN_MS - 1)).toMatchObject({ late: true, phase: 'success', at: 2_000 + RABBIT_SEEN_MS - 1 });
-    expect(huntAt(onBoard, 'h2', 2_000 + RABBIT_SEEN_MS)).toBeNull();
-    expect(huntAt(onBoard, null, 2_000 + RABBIT_SEEN_MS)).toBeNull();
-    // A failure is still offered to ask again after the deal (the room keeps the answer a while).
-    expect(huntAt(failHunt(asked(), 'r1', 3_000), 'h2', 4_000)).toMatchObject({ late: true, phase: 'error', at: 4_000 });
-    expect(huntAt(null, 'h2', 4_000)).toBeNull();
+    expect(huntAt(h, 'h1')).toBe(h);
+    const shown = answerHunt(asked(), { handId: 'h1', cards: REST }, 1_100)!;
+    const failed = failHunt(asked(), 'r1', 3_000)!;
+    const late = refuseHunt(asked(), 'r1', 'conflict', 3_000)!;
+    const seen = huntSeen(shown, 1e9)!;
+    // Asked and waiting, answered a moment before the deal, failed, too late, seen: the next hand (or none) ends each.
+    for (const x of [h, shown, failed, late, seen]) {
+      expect(huntAt(x, 'h2'), x.phase).toBeNull();
+      expect(huntAt(x, null), x.phase).toBeNull();
+    }
+    expect(huntAt(null, 'h2')).toBeNull();
+    // What the room still answers for it then is not taken: no hunt, nothing to show, nothing overdue.
+    expect(answerHunt(huntAt(h, 'h2'), { handId: 'h1', cards: REST }, 4_000)).toBeNull();
+    expect(refuseHunt(huntAt(h, 'h2'), 'r1', 'conflict', 4_000)).toBeNull();
+    expect(failHunt(huntAt(h, 'h2'), 'r1', 4_000)).toBeNull();
+    expect(huntOverdue(huntAt(h, 'h2'), 1_000 + RABBIT_WAIT_MS)).toBe(false);
   });
 });
 
@@ -106,22 +121,17 @@ describe('which hand a press is about', () => {
   it('the table’s button asks for the hand on the table: once, and again only after it failed', () => {
     expect(pressHunt(null, 't1', null, 'r1', 0)).toBeNull();
     const first = pressHunt(null, 't1', h1, 'r1', 0)!;
-    expect(first).toMatchObject({ handId: 'h1', reqId: 'r1', phase: 'requesting', late: false });
+    expect(first).toMatchObject({ handId: 'h1', reqId: 'r1', phase: 'requesting' });
     expect(pressHunt(first, 't1', h1, 'r2', 5)).toBeNull();
     expect(pressHunt(answerHunt(first, { handId: 'h1', cards: ['As', 'Kd', '7c', '2h', '9s'] }, 5), 't1', h1, 'r2', 6)).toBeNull();
     expect(pressHunt(refuseHunt(first, 'r1', 'conflict', 5), 't1', h1, 'r2', 6)).toBeNull();
     expect(pressHunt(failed, 't1', h1, 'r2', 20)).toMatchObject({ handId: 'h1', reqId: 'r2', phase: 'requesting' });
   });
 
-  it('with the hand before’s failed hunt still up, the table’s button is about the hand settled now, not that one', () => {
-    const before = huntAt(failed, 'h2', 30)!;
-    expect(before).toMatchObject({ handId: 'h1', late: true, phase: 'error' });
-    expect(pressHunt(before, 't1', h2, 'r2', 40)).toMatchObject({ handId: 'h2', handNumber: 2, reqId: 'r2', phase: 'requesting', late: false });
-    // The panel's own button is the one that asks for the hand before again, and for nothing else.
-    expect(againHunt(before, 'r3', 40)).toMatchObject({ handId: 'h1', reqId: 'r3', phase: 'requesting', late: true });
-    expect(againHunt(failed, 'r3', 40)).toBeNull();
-    expect(againHunt(huntAt(startHunt('t1', h1, 'r1', 0), 'h2', 30), 'r3', 40)).toBeNull();
-    expect(againHunt(null, 'r3', 40)).toBeNull();
+  it('a press is about the hand settled now, never one before: the next hand’s button begins anew', () => {
+    expect(pressHunt(huntAt(failed, 'h2'), 't1', h2, 'r2', 40)).toMatchObject({ handId: 'h2', handNumber: 2, reqId: 'r2', phase: 'requesting' });
+    // (Even with the hunt of the hand before still held, its hand is not the one asked about.)
+    expect(pressHunt(failed, 't1', h2, 'r2', 40)).toMatchObject({ handId: 'h2', reqId: 'r2', phase: 'requesting' });
   });
 
   it('an answer to the request given up on, after the hunt was asked again and refused, changes nothing', () => {
@@ -129,5 +139,60 @@ describe('which hand a press is about', () => {
     const done = answerHunt(again, { handId: 'h1', cards: ['As', 'Kd', '7c', '2h', '9s'] }, 25)!;
     expect(done.phase).toBe('success');
     expect(refuseHunt(done, 'r2', 'conflict', 30)).toBe(done);
+  });
+});
+
+describe('what a hunt shows leaves by itself, the hand still on the table', () => {
+  it('its cards are up while they turn and then while they are read, never until the next deal', () => {
+    expect(rabbitShowMs(2)).toBe(RABBIT_CARD_STEP_MS + RABBIT_FLIP_MS + RABBIT_READ_MS);
+    expect(rabbitShowMs(5)).toBe(4 * RABBIT_CARD_STEP_MS + RABBIT_FLIP_MS + RABBIT_READ_MS);
+    // (Long enough to read: never cut short by its own clock, whatever the next deal does.)
+    expect(rabbitShowMs(1)).toBeGreaterThanOrEqual(RABBIT_FLIP_MS + RABBIT_READ_MS);
+    const shown = answerHunt(asked(), { handId: 'h1', cards: REST }, 2_000)!;
+    const until = 2_000 + rabbitShowMs(2);
+    expect(huntShownUntil(shown)).toBe(until);
+    expect(huntSeen(shown, until - 1)).toBe(shown);
+    const seen = huntSeen(shown, until)!;
+    expect(seen).toMatchObject({ handId: 'h1', phase: 'seen', cards: null, at: until });
+    // Seen: nothing more is drawn or timed, a stray answer does not bring it back, and the button does not come back
+    // for that hand (nothing to send); the next hand starts from nothing.
+    expect(huntShownUntil(seen)).toBeNull();
+    expect(huntSeen(seen, until + 10_000)).toBe(seen);
+    expect(answerHunt(seen, { handId: 'h1', cards: REST }, until + 1)).toBe(seen);
+    expect(pressHunt(seen, 't1', hand(), 'r2', until + 1)).toBeNull();
+    expect(huntAt(seen, 'h1')).toBe(seen);
+    expect(huntAt(seen, 'h2')).toBeNull();
+    expect(pressHunt(huntAt(seen, 'h2'), 't1', hand('h2'), 'r3', until + 2)).toMatchObject({ handId: 'h2', phase: 'requesting' });
+  });
+
+  it('a "too late" goes after its own time; asked and waiting, a failure to ask again: on no such clock (they end with the hand)', () => {
+    const late = refuseHunt(asked(), 'r1', 'conflict', 3_000)!;
+    expect(huntShownUntil(late)).toBe(3_000 + RABBIT_EXPIRED_MS);
+    expect(huntSeen(late, 3_000 + RABBIT_EXPIRED_MS - 1)).toBe(late);
+    expect(huntSeen(late, 3_000 + RABBIT_EXPIRED_MS)).toMatchObject({ phase: 'seen' });
+    expect(huntShownUntil(asked())).toBeNull();
+    expect(huntShownUntil(failHunt(asked(), 'r1', 3_000))).toBeNull();
+    expect(huntShownUntil(null)).toBeNull();
+  });
+});
+
+describe('a hunt belongs to the seat it was asked from', () => {
+  const mine = () => answerHunt(startHunt('t1', hand(), 'r1', 1_000, 3), { handId: 'h1', cards: REST }, 1_200)!;
+
+  it('moving seats, standing up or another table ends it at once; the same seat keeps it', () => {
+    expect(mine().seat).toBe(3);
+    expect(huntWhere(mine(), 't1', 3)).toMatchObject({ phase: 'success', cards: REST });
+    expect(huntWhere(mine(), 't1', 5)).toBeNull();
+    expect(huntWhere(mine(), 't1', null)).toBeNull();
+    expect(huntWhere(mine(), 't2', 3)).toBeNull();
+    expect(huntWhere(null, 't1', 3)).toBeNull();
+  });
+
+  it('the table’s button records the seat it was pressed from', () => {
+    expect(pressHunt(null, 't1', hand(), 'r1', 0, 4)).toMatchObject({ seat: 4, handId: 'h1' });
+    // (Asked without a known seat, it is left to its hand.)
+    const unknown = startHunt('t1', hand(), 'r1', 0);
+    expect(unknown.seat).toBeNull();
+    expect(huntWhere(unknown, 't1', 7)).toBe(unknown);
   });
 });

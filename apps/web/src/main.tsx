@@ -113,6 +113,7 @@ const loadMe = () => import('./pages/Me');
 const loadHands = () => import('./pages/Hands');
 const loadBoard = () => import('./pages/Board');
 const loadMaintenance = () => import('./pages/Maintenance');
+const loadTrust = () => import('./pages/Trust');
 const loadFriends = () => import('./pages/Friends');
 const loadMessages = () => import('./pages/Messages');
 const loadNotifications = () => import('./pages/Notifications');
@@ -263,6 +264,8 @@ const router = createBrowserRouter([
       // Public: sign-up links here before anyone has an account.
       { path: '/privacy', element: <Legal kind="privacy" /> },
       { path: '/terms', element: <Legal kind="terms" /> },
+      // Public too: what the footer badges stand for (components/TrustBadges.tsx).
+      { path: '/trust', element: onDemand(loadTrust, 'TrustPage') },
       // Public as well: sign-in may be paused while it runs.
       { path: '/maintenance', element: onDemand(loadMaintenance, 'MaintenancePage') },
       { path: '/table/:id', element: <RequireAuth>{onDemand(loadTable, 'TableRoute')}</RequireAuth> },

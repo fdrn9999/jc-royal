@@ -1,5 +1,5 @@
 import { expect, type Browser, type Page } from '@playwright/test';
-import { checkOrCall, signUp, sitWith, test, widerThanDevice } from './helpers';
+import { checkOrCall, signUp, sitWith, standUp, test, widerThanDevice } from './helpers';
 import { drawn, fold, openRoom, owed, reached, RESULT, scene, shove, truth, watchShowdown } from './showdown-helpers';
 
 /**
@@ -191,10 +191,28 @@ export async function socialScenario(browser: Browser, mobile: boolean) {
   expect(await overlap(a.page, '[data-testid^="chat-bubble-"]', '[data-testid=show-cards] button, [data-testid=show-cards] span')).toBe(false);
   await a.page.screenshot({ path: test.info().outputPath(`ux-${tag}-rabbit-button.png`) });
   await (mobile ? hunt.tap() : hunt.click());
-  await expect(a.page.getByTestId('rabbit-card')).toHaveCount(5);
+  const rabbitCards = a.page.getByTestId('rabbit-card');
+  await expect(rabbitCards).toHaveCount(5);
   await expect(hunt).toHaveCount(0);
   await expect(b.page.getByTestId('rabbit-card')).toHaveCount(0);
   await a.page.screenshot({ path: test.info().outputPath(`ux-${tag}-rabbit-cards.png`) });
+
+  // --- The result goes with its hand, at the room's own time for the next deal (a hand won by a fold: 5.5 s after it
+  // settled, muck.ts afterHandMs), which the hunt does not move. The other player stands up, so nobody is dealt in then
+  // and the table shows no hand. Until then the result stays (a snapshot of the page, both at once); after, nothing of
+  // it stays: no cards, no note, no panel, and no button again for the hand it already showed.
+  await standUp(b.page);
+  const atStand = await a.page.evaluate(() => ({
+    cards: document.querySelectorAll('[data-testid=rabbit-card]').length,
+    handGone: /플레이어를 기다리는 중|Waiting for players/.test(document.body.innerText),
+  }));
+  if (!atStand.handGone) expect(atStand.cards, 'the result, its hand still on the table').toBe(5);
+  await expect(a.page.getByText(/플레이어를 기다리는 중|Waiting for players/)).toBeVisible({ timeout: 15_000 });
+  await expect(rabbitCards).toHaveCount(0);
+  for (const id of ['rabbit-note', 'rabbit-panel', 'rabbit-hunt']) await expect(a.page.getByTestId(id), id).toHaveCount(0);
+  await a.page.waitForTimeout(3_000);
+  for (const id of ['rabbit-card', 'rabbit-note', 'rabbit-panel', 'rabbit-hunt']) await expect(a.page.getByTestId(id), `${id} later`).toHaveCount(0);
+  await a.page.screenshot({ path: test.info().outputPath(`ux-${tag}-rabbit-gone.png`) });
 }
 
 export async function bustScenario(browser: Browser, mobile: boolean) {
