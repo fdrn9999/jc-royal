@@ -27,7 +27,6 @@ import { Link, useLocation, useNavigate, useParams, useSearchParams } from 'reac
 import { COACH_HANDS, coachActive, coachTip } from '../academy/coach';
 import { updateProgress, useProgress } from '../academy/progress';
 import { ActionBar, usePhone } from '../game/ActionBar';
-import { RabbitPanel } from '../game/RabbitPanel';
 import { seatPolicy } from '../game/autoBuy';
 import { JoinCodeModal } from '../components/JoinCode';
 import { LinkShare } from '../components/Share';
@@ -252,9 +251,8 @@ export function TablePage() {
   const seatNames = useMemo(() => new Map((seatsNow ?? []).filter((x) => x.nickname).map((x) => [x.seatIndex, x.nickname!])), [nameKey]);
   const [toast, setToast] = useState<string | null>(null);
   const [notice, setNotice] = useState<string | null>(null);
-  // My rabbit hunt: of the hand on the table (its button and the board), or of the hand before (a panel of its own).
-  const huntHere = sock.rabbitHunt && !sock.rabbitHunt.late && sock.rabbitHunt.handId === s?.hand?.id ? sock.rabbitHunt : null;
-  const huntBefore = sock.rabbitHunt?.late ? sock.rabbitHunt : null;
+  // My rabbit hunt, of the hand on the table: its button and the board (it ends with its hand).
+  const huntHere = sock.rabbitHunt && sock.rabbitHunt.handId === s?.hand?.id ? sock.rabbitHunt : null;
   // Its button lies on the board's empty places (TableScene): offered once a hand I was dealt into ended before the
   // river, until the next is dealt. Asked: busy until the room answers; failed on the way: the same button asks again.
   const huntPhase = !s?.you.canRabbit ? null : !huntHere ? 'idle' : huntHere.phase === 'requesting' || huntHere.phase === 'error' ? huntHere.phase : null;
@@ -958,12 +956,9 @@ export function TablePage() {
           >
             {/* Passing word over the band's top, not a line of it: a toast (an error) shows over what is there; a notice
                 makes way for it, and for the raise panel, the reaction tray and the help, which need the band then. */}
-            {(toast || notice || huntBefore || outcome) && (
+            {(toast || notice || outcome) && (
               // (Laid over the band, it has none of its padding: in the short screen's column it keeps that column's.)
               <div className={cx('pointer-events-none absolute inset-x-0 top-0 z-10 flex flex-col items-center gap-1 pt-1 sm:items-end', short ? 'pl-2 pr-[max(0.5rem,env(safe-area-inset-right))]' : 'px-2 sm:px-6')}>
-                {/* The hand before's rabbit hunt, answered (or not) after the next was dealt: beside the game, never on
-                    its board. */}
-                {huntBefore && <RabbitPanel hunt={huntBefore} onRetry={sock.huntAgain} onClose={sock.endHunt} narrow={short} className={STEP_ASIDE} />}
                 {outcome && !toast && <OutcomeNote outcome={outcome} names={seatNames} amounts={amt} className={STEP_ASIDE} />}
                 {toast && (
                   <div className="max-w-md rounded-lg border border-danger/40 bg-ink-950/95 px-3 py-1 text-xs text-[#f3b0b2] shadow-lg sm:py-2 sm:text-sm" role="alert">

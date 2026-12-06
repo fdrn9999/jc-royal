@@ -12,6 +12,7 @@ import { serverNow } from '../lib/service';
 import { Flights, useCueStaging } from './CueLayer';
 import { planForText, planHeight, planTable, scalePlan, type Density, type PlanInput, type Point, type SeatGeometry, type TablePlan } from './layout';
 import type { ChatBubble } from './chatBubbles';
+import { RABBIT_CARD_STEP_MS } from './rabbitHunt';
 import type { SeatReaction } from './Reactions';
 import { WinnerBanner } from './ResultBanner';
 import { bannerRoom, revealSpots } from './reveal';
@@ -503,7 +504,7 @@ export const TableScene = memo(function TableScene({
             if (!c && r)
               return (
                 <div key={`${hand!.id}-rabbit-${r}`} className="jc-sd-dim rounded-[calc(var(--card-size)*0.12)] opacity-80 outline-2 outline-offset-1 outline-dashed outline-gold-400/80" style={{ ['--card-size' as string]: boardSize }} data-testid="rabbit-card" data-card={r}>
-                  <BoardCard card={r} size={boardSize} animate={reducedMotion ? false : 'flip'} delay={(i - dealt) * 220} />
+                  <BoardCard card={r} size={boardSize} animate={reducedMotion ? false : 'flip'} delay={(i - dealt) * RABBIT_CARD_STEP_MS} />
                 </div>
               );
             // A staged card turns when it is drawn; cards drawn at once (a street that arrived unstaged) one after another.

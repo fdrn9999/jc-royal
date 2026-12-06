@@ -179,6 +179,24 @@ describe('the legacy layers when every MP3 fails (the synthesized voices)', () =
     expect(sources.map((s) => s.starts[0]! - ctx.currentTime).map((t) => Math.round(t * 1000))).toEqual([0, 110]);
   });
 
+  it('the knocks at the table’s level (staging KNOCK, above 1): the voice’s own volumes under a fader that is never clamped to 1', async () => {
+    const { sound, ctx } = await engine(false);
+    const { ok, gains, sources } = made(ctx, () => sound.table.layer('legacy_check', 10));
+    expect(ok).toBe(true);
+    const [bus, ...parts] = gains;
+    expect(bus!.gain.calls).toEqual([['value', 10]]);
+    expect(bus!.out).toBe(ctx.gains[1]);
+    expect(parts.map((p) => p.gain.calls[0])).toEqual([
+      ['value', 0.18],
+      ['value', 0.14],
+    ]);
+    expect(sources).toHaveLength(2);
+    // Muted or with the effects off, nothing sounds, however loud the layer.
+    sound.update({ effects: 0 });
+    now += 1000;
+    expect(sound.table.layer('legacy_check', 10)).toBe(false);
+  });
+
   it('a chip landing is the synthesized chip, its fader at the layer’s scale', async () => {
     const { sound, ctx } = await engine(false);
     const { ok, gains, sources } = made(ctx, () => sound.table.layer('legacy_chip', 0.8));

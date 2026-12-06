@@ -40,7 +40,8 @@ type Track = [number, number][];
  * `stop` ends (a run-out's ticker, from its river's switch until the card turns). `once` plays it once per hand at the
  * table, whichever batch or path gets there first (the hand's start, the showdown, the pot paid out, the win). `id` is
  * one of the table's recordings, or a layer under them (TableLayerId: the check's knocks, chips landing), which never
- * has an owner, a stop or a once.
+ * has an owner, a stop or a once. `lag`: that much of `at` (ms) comes after its moment and is kept whole when the plan
+ * is squeezed into its budget (a check's word after its knocks, whose own spacing never squeezes).
  */
 export interface PlanSound {
   at: number;
@@ -49,6 +50,7 @@ export interface PlanSound {
   owner?: string;
   stop?: boolean;
   once?: string;
+  lag?: number;
 }
 
 export interface Plan {
@@ -126,8 +128,15 @@ const BET_CHIPS = 0.5; // chips on the table (a call, bet or raise, chips handed
 // The layers under the recordings (the engine's own voices, at their own volumes times these). A check knocks on the felt
 // with its sound; chips clink as they land: a bet at its spot, chips handed back at their seat, a payout at its
 // winner (each a little under the rest), a street's bets in the pot once, whoever they came from.
-const KNOCK_AFTER = 0; // the knocks with the check's sound: the first falls in its silent first ~35 ms
-const KNOCK = 1;
+// A check is the table's two knocks (the engine's own `check`, as the table sounded before its recordings: two short
+// knocks 110 ms apart, over by ~150 ms) and then its word. action_check.mp3 is silent for its first ~75 ms, so the word
+// starting CHECK_VOICE_AFTER after the knocks is first heard just after they end: laid over the word (as they were),
+// the second knock fell on its loudest syllable and was lost. The engine's knocks are quiet (~-43 dBFS RMS) beside the
+// recordings (~-13 dBFS in the word): KNOCK lifts them to ~10 dB under the word, heard next to it as the table heard
+// them before the recordings came.
+const KNOCK_AFTER = 0;
+export const CHECK_VOICE_AFTER = 100;
+export const KNOCK = 10;
 const LAND_BET = 0.8;
 const LAND_SWEEP = 1;
 const LAND_BACK = 0.8;
@@ -167,15 +176,23 @@ const ACTION_CHIPS: Partial<Record<ActionType, { id: TableSoundId; after: number
   raise: { id: 'chip', after: 150, scale: BET_CHIPS },
   allin: { id: 'chip_allin', after: 200, scale: 1 },
 };
+/**
+ * An all-in after another of the same batch (a shove and the calls a pre-action makes at once) comes that long (ms, as
+ * heard: kept when the plan is squeezed) after it: each one's ALL-IN (0.74 s) and chips (0.97 s) then play whole in
+ * the voices the table's mixer gives them (table-sfx.ts: two and three), instead of the next one cutting them short.
+ */
+export const ALLIN_ROOM = 370;
 
 /**
- * An action's sounds from `at`: the action's own (first), a check's knocks on the felt with it, then its chips when it
- * put any in. None for a type the six do not include. (The chips landing at the bet's spot are its flight's: `landed`.)
+ * An action's sounds from `at`: the action's own (first), a check's knocks on the felt just before its word, then its
+ * chips when it put any in. None for a type the six do not include. (The chips landing at the bet's spot are its
+ * flight's: `landed`.)
  */
 export function actionSounds(type: string, amount: number, at: number): PlanSound[] {
   if (!Object.prototype.hasOwnProperty.call(ACTION_SOUND, type)) return [];
-  const out: PlanSound[] = [{ at, id: ACTION_SOUND[type as ActionType] }];
-  if (type === 'check') out.push({ at: at + KNOCK_AFTER, id: 'legacy_check', scale: KNOCK });
+  const check = type === 'check';
+  const out: PlanSound[] = [check ? { at: at + CHECK_VOICE_AFTER, id: 'action_check', lag: CHECK_VOICE_AFTER } : { at, id: ACTION_SOUND[type as ActionType] }];
+  if (check) out.push({ at: at + KNOCK_AFTER, id: 'legacy_check', scale: KNOCK });
   const chips = amount > 0 ? ACTION_CHIPS[type as ActionType] : undefined;
   if (chips) out.push({ at: at + chips.after, id: chips.id, scale: chips.scale });
   return out;
@@ -260,6 +277,10 @@ export function plan(prev: TableView | null, cues: StageCue[], next: TableView, 
   let reveal = 0;
   let cine: Plan['cine'] = null;
   let fid = 0;
+  // The batch's all-ins: when the last began, and where the ones after another end (that much of the plan is not squeezed).
+  let allIns = 0;
+  let lastAllIn = 0;
+  let burst = 0;
 
   const sweep = () => {
     const moving = [...running].filter(([, v]) => v > 0);
@@ -293,6 +314,11 @@ export function plan(prev: TableView | null, cues: StageCue[], next: TableView, 
 
   for (const { cue: c } of staged) {
     if (c.kind === 'action') {
+      const allIn = c.type === 'allin';
+      if (allIn) {
+        if (allIns++) t = Math.max(t, lastAllIn + ALLIN_ROOM);
+        lastAllIn = t;
+      }
       sounds.push(...actionSounds(c.type, c.amount, t));
       if (c.amount > 0) {
         const v = (running.get(c.seatIndex) ?? 0) + c.amount;
@@ -302,6 +328,7 @@ export function plan(prev: TableView | null, cues: StageCue[], next: TableView, 
         t += BET;
         setBet(c.seatIndex, t, v);
       } else t += CHECK;
+      if (allIn && allIns > 1) burst = t;
       free = t;
     } else if (c.kind === 'returned') {
       // Chips nobody called are still in front of the seat that bet them (the hand ended on that street): they go back
@@ -401,7 +428,7 @@ export function plan(prev: TableView | null, cues: StageCue[], next: TableView, 
   }
   const p: Plan = { hand: h.id, final: sig(next), end: t + 60, flights, sounds, bets, pot: potT.length > 1 ? potT : null, board, reveal, result, stacks, who, cine };
   const budget = !reveal ? BUDGET : runout ? RUNOUT_BUDGET : SHOWDOWN_BUDGET;
-  return p.end > budget ? scale(p, budget / p.end) : p;
+  return p.end > budget ? scale(p, budget, burst) : p;
 }
 
 /**
@@ -439,15 +466,23 @@ export function dealDelays(v: TableView): Record<number, [number, number]> {
   return out;
 }
 
-function scale(p: Plan, f: number): Plan {
-  const s = (x: number) => Math.round(x * f);
+/**
+ * `p` squeezed to end at `budget`. Its first `keep` ms (all-ins one after another, ALLIN_ROOM apart) stay as they are,
+ * however many: each of them is what a player did, heard whole (squeezed closer, the mixer cuts the one before short),
+ * and the rest takes what is left. The most a batch holds (nine seats: 8 × ALLIN_ROOM + BET) is well inside the
+ * shortest budget a run of all-ins gets (SHOWDOWN_BUDGET); a `keep` the budget could not hold squeezes it all alike.
+ */
+function scale(p: Plan, budget: number, keep = 0): Plan {
+  const k = keep > 0 && keep < budget ? keep : 0;
+  const f = (budget - k) / (p.end - k);
+  const s = (x: number) => Math.round(x <= k ? x : k + (x - k) * f);
   const track = (tr: Track): Track => tr.map(([at, v]) => [s(at), v]);
   return {
     ...p,
     end: s(p.end),
     // A flight lands exactly when what it carries counts (a bet, the pot, a stack), never a millisecond apart.
     flights: p.flights.map((x) => ({ ...x, at: s(x.at), dur: s(x.at + x.dur) - s(x.at) })),
-    sounds: p.sounds.map((x) => ({ ...x, at: s(x.at) })),
+    sounds: p.sounds.map((x) => ({ ...x, at: x.lag ? s(x.at - x.lag) + x.lag : s(x.at) })),
     bets: Object.fromEntries(Object.entries(p.bets).map(([k, tr]) => [k, track(tr)])),
     pot: p.pot && track(p.pot),
     board: p.board && { from: p.board.from, at: p.board.at.map(s) },
@@ -508,16 +543,22 @@ export function boundaries(p: Plan): number[] {
 /**
  * Sounds for cues that are not staged (reduced motion, the fast setting's result, a batch that did not add up): the
  * two moments that matter most, at once, as the state shows at once (with it a hand's result). A moment is its sound
- * with its layers (a check: its sound and its knocks), which come and go with it. `v`: the state they brought.
+ * with its layers (a check: its sound and its knocks), which come and go with it; a call's, bet's or raise's chips stay
+ * out. The all-ins are one moment, each of them heard with its own chips (never without them), ALLIN_ROOM apart as in a
+ * plan. `v`: the state they brought.
+ * An all-in that ends the hand at once (its run-out, its showdown) is heard with the win, ahead of the showdown's stinger.
  */
-const PRIORITY: TableSoundId[] = ['win_awesome', 'win', 'showdown', 'action_allin', 'action_raise', 'action_bet', 'action_call', 'game_start', 'card_distribute', 'action_check', 'action_fold', 'chip'];
+const PRIORITY: TableSoundId[] = ['win_awesome', 'win', 'action_allin', 'showdown', 'action_raise', 'action_bet', 'action_call', 'game_start', 'card_distribute', 'action_check', 'action_fold', 'chip'];
 export function quickSounds(cues: StageCue[], v: TableView): PlanSound[] {
   // Per moment, by its own sound (the first): that sound and its layers, the first time it comes.
   const ids = new Map<TableSoundId | TableLayerId, PlanSound[]>();
-  const add = (...xs: PlanSound[]) => void (xs.length && !ids.has(xs[0]!.id) && ids.set(xs[0]!.id, xs.map((x) => ({ ...x, at: 0 }))));
+  // (Each at once, its own sounds where they fall in it: a check's word after its knocks.)
+  const add = (...xs: PlanSound[]) => void (xs.length && !ids.has(xs[0]!.id) && ids.set(xs[0]!.id, xs));
+  let allIns = 0;
   for (const { cue: c } of cues) {
     if (c.kind === 'handStart') add({ at: 0, id: 'game_start', once: 'start' });
     else if (c.kind === 'deal' || c.kind === 'street') add({ at: 0, id: 'card_distribute' });
+    else if (c.kind === 'action' && c.type === 'allin') ids.set('action_allin', [...(ids.get('action_allin') ?? []), ...actionSounds(c.type, c.amount, allIns++ * ALLIN_ROOM)]);
     else if (c.kind === 'action') add(...actionSounds(c.type, 0, 0));
     else if (c.kind === 'returned') add({ at: 0, id: 'chip', scale: BET_CHIPS });
     else if (c.kind === 'showdown') add({ at: 0, id: 'showdown', once: 'showdown' });

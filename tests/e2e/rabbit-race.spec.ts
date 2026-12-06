@@ -3,10 +3,10 @@ import { expectHudBars, pressFold, signUp, sitWith, test, widerThanDevice } from
 
 /**
  * Rabbit hunting against the room's own clock, in a real browser with the page's table connection held up on the way
- * (a proxy between the page and the real room): the request that reaches the room after the next deal, the one that is
- * lost, the room that refuses it, answers that come twice or for another hand, and a connection that drops with the
- * request on it. What the player pressed for is always answered or said, and nothing of a hand before is ever drawn on
- * the board of the hand played now.
+ * (a proxy between the page and the real room): the request that reaches the room after the next deal, the one that
+ * went wrong, the room that refuses it late, answers that come twice or for another hand, and a connection that drops
+ * with the request on it. A hunt lives with its hand: what the player pressed for is answered or said on that hand, and
+ * the next deal, or a new connection, starts from nothing (no card, panel, word or toast of the hand before).
  */
 /** The pick button on the seat of the member named `nickname` (it carries their name). */
 const seatOf = (page: Page, nickname: string) => page.locator(`[data-testid^="seat-pick-"][aria-label="${nickname}"]`);
@@ -33,6 +33,8 @@ interface Wire {
   toPage: (m: unknown) => void;
   /** Ends the connection, as a network that went away would. */
   cut: () => void;
+  /** How many connections the page has opened. */
+  opens: number;
 }
 interface Rules {
   /** A `rabbit` request from the page: true keeps it from the room. */
@@ -59,11 +61,26 @@ async function wire(page: Page, rules: Rules): Promise<Wire> {
       void c?.server.close();
       void c?.ws.close();
     },
+    opens: 0,
   };
+  // Every toast the table shows, kept as it comes: one lasts 3.5 s, shorter than an assertion waits for it to go.
+  await page.addInitScript(() => {
+    const seen = new WeakSet<Element>();
+    const shown: string[] = [];
+    (window as unknown as { __toasts: string[] }).__toasts = shown;
+    new MutationObserver(() => {
+      for (const e of Array.from(document.querySelectorAll('[data-testid="table-stack"] [role="alert"]'))) {
+        if (seen.has(e)) continue;
+        seen.add(e);
+        shown.push((e as HTMLElement).innerText || e.textContent || '?');
+      }
+    }).observe(document, { childList: true, subtree: true });
+  });
   await page.routeWebSocket(/\/ws\/tables\//, (ws) => {
     const server = ws.connectToServer();
     const mine = { ws, server };
     cur = mine;
+    w.opens++;
     server.onMessage((message) => {
       if (cur !== mine) return;
       ws.send(message);
@@ -109,28 +126,15 @@ async function foldedHand(a: Page, b: Page, table: string) {
   await expect(a.getByTestId('rabbit-hunt')).toBeVisible();
 }
 
-const boxes = (page: Page) =>
-  page.evaluate(() =>
-    ['table', 'board', 'table-stack'].map((id) => {
-      const r = document.querySelector(`[data-testid="${id}"]`)!.getBoundingClientRect();
-      return [r.x, r.y, r.width, r.height].map((n) => Math.round(n * 10) / 10);
-    }),
-  );
+/** Nothing of a rabbit hunt is drawn or said: no card, no word, no button still asking, no toast over the game. */
+async function nothingOfIt(page: Page, label: string) {
+  for (const id of ['rabbit-card', 'rabbit-label', 'rabbit-note', 'rabbit-failed', 'rabbit-expired', 'rabbit-panel']) await expect(page.getByTestId(id), `${label}: ${id}`).toHaveCount(0);
+  await expect(page.locator('[data-testid="rabbit-hunt"]:is([data-phase="requesting"], [data-phase="error"])'), `${label}: still asking`).toHaveCount(0);
+  // Not "none left by now" (the toast goes by itself): none shown at all since the table opened.
+  expect(await page.evaluate(() => (window as unknown as { __toasts?: string[] }).__toasts), `${label}: a toast`).toEqual([]);
+}
 
-/** The dock's own buttons the panel lies over: none, it stands in what the dock leaves free above them. */
-const covered = (page: Page) =>
-  page.evaluate(() => {
-    const p = document.querySelector('[data-testid="rabbit-panel"]')!.getBoundingClientRect();
-    return Array.from(document.querySelectorAll<HTMLElement>('[data-testid="table-stack"] button'))
-      .filter((b) => !b.closest('[data-testid="rabbit-panel"]'))
-      .filter((b) => {
-        const r = b.getBoundingClientRect();
-        return r.width > 0 && r.left < p.right && r.right > p.left && r.top < p.bottom && r.bottom > p.top;
-      })
-      .map((b) => (b.textContent || b.getAttribute('aria-label') || b.dataset.testid) ?? '?');
-  });
-
-test('a rabbit hunt asked in time, its request reaching the room only after the next deal: answered as the hand before’s in a panel of its own, never on the board; pressed twice, sent once; on a 320 px phone', async ({ browser }) => {
+test('a rabbit hunt asked in time, its request reaching the room only after the next deal: the next hand starts from nothing, and the answer that comes is drawn nowhere; pressed twice, sent once; on a 320 px phone', async ({ browser }) => {
   test.setTimeout(240_000);
   const a = await signUp(browser, { mobile: true });
   const b = await signUp(browser);
@@ -162,68 +166,52 @@ test('a rabbit hunt asked in time, its request reaching the room only after the 
   await expect.poll(() => net.asks.length).toBe(1);
   await expect(a.page.getByTestId('rabbit-card')).toHaveCount(0);
 
-  // The next hand is dealt, and only then does the request reach the room.
+  // The next hand is dealt, and only then does the request reach the room, which still answers it: nothing of it shows.
   await expect.poll(() => net.deals, { timeout: 20_000 }).toBe(1);
-  const panel = a.page.getByTestId('rabbit-panel');
-  await expect(panel).toHaveAttribute('data-phase', 'success');
-  await expect(panel.getByTestId('rabbit-panel-hand')).toHaveText(/^이전 핸드 #\d+$/);
-  await expect(panel.locator('svg.lucide-rabbit')).toHaveCount(1);
-  await expect(panel).toHaveAccessibleName('래빗헌팅');
-  await expect(panel).toContainText('실제 게임 결과에는 영향을 주지 않습니다.');
-  // The same five cards the hand's deck held, and none of them on the board of the hand played now.
-  expect(await cardsIn(a.page, '[data-testid="rabbit-panel-card"]')).toEqual(real);
-  await expect(a.page.getByTestId('rabbit-card')).toHaveCount(0);
-  await expect(a.page.getByTestId('rabbit-label')).toHaveCount(0);
+  await expect.poll(() => net.answers.length, { timeout: 10_000 }).toBe(1);
+  expect(net.answers[0]).toMatchObject({ reqId: net.asks[0]!.reqId, handId: net.asks[0]!.handId, cards: real });
+  expect(net.answers[0]!.handId).not.toBe(net.hand);
+  await a.page.waitForTimeout(1_000);
+  await nothingOfIt(a.page, 'after the deal');
   await expect(a.page.getByTestId('board').locator('.jc-card[data-card]')).toHaveCount(0);
   expect(net.asks).toHaveLength(1);
-  expect(net.answers).toHaveLength(1);
-  expect(net.answers[0]).toMatchObject({ reqId: net.asks[0]!.reqId, handId: net.asks[0]!.handId });
-  expect(net.answers[0]!.handId).not.toBe(net.hand);
-  // Inside the screen, and the table, the board and the dock are where they are without it.
-  await expect(panel).toBeInViewport({ ratio: 1 });
   expect(await widerThanDevice(a.page)).toBe(false);
-  expect(await covered(a.page)).toEqual([]);
   await a.page.screenshot({ path: 'test-results/rabbit-late-320.png', animations: 'disabled' });
-  const withPanel = await boxes(a.page);
-  await panel.getByTestId('rabbit-panel-close').tap();
-  await expect(panel).toHaveCount(0);
-  expect(await boxes(a.page)).toEqual(withPanel);
 });
 
-test('a rabbit hunt whose request is lost on the way: said as a failure, asked again with one press as a new request for the same hand, and answered although the next hand is being played', async ({ browser }) => {
+test('a rabbit hunt whose request went wrong on the way: said on its hand as a failure, asked again with the same button as a new request for that hand, its cards shown on the board; the next deal takes all of it away', async ({ browser }) => {
   test.setTimeout(240_000);
   const a = await signUp(browser);
   const b = await signUp(browser);
-  let lose = true;
-  const net = await wire(a.page, { ask: () => lose });
+  const net = await wire(a.page, {
+    ask: (w, x) => {
+      if (w.asks.length > 1) return false;
+      w.toPage({ t: 'error', reqId: x.reqId, code: 'internal', message: 'lost on the way' });
+      return true;
+    },
+  });
   await foldedHand(a.page, b.page, 'e2e-rabbit-lost');
-  await a.page.getByTestId('rabbit-hunt').click();
-  await expect(a.page.getByTestId('rabbit-hunt')).toBeDisabled();
-  // The next deal comes with no answer: it is still being asked, beside the game.
-  const panel = a.page.getByTestId('rabbit-panel');
-  await expect(panel).toHaveAttribute('data-phase', 'requesting', { timeout: 20_000 });
-  await expect(panel).toContainText('카드 확인 중');
-  expect(net.deals).toBe(1);
-  // No answer: a failure with a way to ask again (not "too late", and not a toast over the game).
-  await expect(panel).toHaveAttribute('data-phase', 'error', { timeout: 15_000 });
-  await expect(panel).toContainText('응답을 받지 못했습니다.');
+  const ask = a.page.getByTestId('rabbit-hunt');
+  await ask.click();
+  // A failure with a way to ask again (not "too late", and not a toast over the game).
+  await expect(ask).toHaveAttribute('data-phase', 'error');
+  await expect(ask).toContainText('다시 시도');
+  await expect(a.page.getByTestId('rabbit-failed')).toContainText('응답을 받지 못했습니다.');
   await expect(a.page.getByTestId('table-stack').getByRole('alert')).toHaveCount(0);
-  expect(await covered(a.page)).toEqual([]);
   await a.page.screenshot({ path: 'test-results/rabbit-failed-desktop.png', animations: 'disabled' });
-  lose = false;
-  await panel.getByTestId('rabbit-panel-retry').click();
-  await expect(panel).toHaveAttribute('data-phase', 'success');
-  await expect(panel.getByTestId('rabbit-panel-card')).toHaveCount(5);
-  await expect(a.page.getByTestId('rabbit-card')).toHaveCount(0);
+  await ask.click();
+  await expect(a.page.getByTestId('rabbit-card')).toHaveCount(5);
+  await expect(a.page.getByTestId('rabbit-failed')).toHaveCount(0);
   expect(net.asks).toHaveLength(2);
   expect(net.asks[1]!.handId).toBe(net.asks[0]!.handId);
   expect(net.asks[1]!.reqId).not.toBe(net.asks[0]!.reqId);
   expect(net.answers).toEqual([expect.objectContaining({ reqId: net.asks[1]!.reqId, handId: net.asks[0]!.handId })]);
-  expect(await covered(a.page)).toEqual([]);
-  await a.page.screenshot({ path: 'test-results/rabbit-late-desktop.png', animations: 'disabled' });
+  await a.page.screenshot({ path: 'test-results/rabbit-retried-desktop.png', animations: 'disabled' });
+  await expect.poll(() => net.deals, { timeout: 20_000 }).toBe(1);
+  await nothingOfIt(a.page, 'the next hand');
 });
 
-test('a room that no longer answers for the hand before (an older game worker, or its time is up) refuses the late request: said as too late, with nothing to ask again, and it closes by itself', async ({ browser }) => {
+test('a request the room refuses only after the next deal (an older game worker, or its time is up), or never answers at all: nothing is said or drawn for the hand before, then or after its wait', async ({ browser }) => {
   test.setTimeout(240_000);
   const a = await signUp(browser);
   const b = await signUp(browser);
@@ -235,18 +223,16 @@ test('a room that no longer answers for the hand before (an older game worker, o
   });
   await foldedHand(a.page, b.page, 'e2e-rabbit-old');
   await a.page.getByTestId('rabbit-hunt').click();
-  const panel = a.page.getByTestId('rabbit-panel');
-  await expect(panel).toHaveAttribute('data-phase', 'expired', { timeout: 20_000 });
-  await expect(panel).toContainText('확인할 수 있는 시간이 지났습니다.');
-  await expect(panel.getByTestId('rabbit-panel-retry')).toHaveCount(0);
-  await expect(panel.getByTestId('rabbit-panel-card')).toHaveCount(0);
-  await expect(a.page.getByTestId('table-stack').getByRole('alert')).toHaveCount(0);
-  await expect(a.page.getByTestId('rabbit-card')).toHaveCount(0);
-  await expect(panel).toHaveCount(0, { timeout: 10_000 });
+  const asked = Date.now();
+  await expect.poll(() => net.deals, { timeout: 20_000 }).toBe(1);
+  await nothingOfIt(a.page, 'refused after the deal');
+  // Past the time a request is waited for (8 s): no failure is said for it either.
+  await a.page.waitForTimeout(Math.max(0, asked + 9_500 - Date.now()));
+  await nothingOfIt(a.page, 'after its wait');
   expect(net.asks).toHaveLength(1);
 });
 
-test('answers that come twice, for another hand, or unasked change nothing: the board shows the cards of its own hand’s answer, and an answer about a hand before never lands on the hand played now', async ({ browser }) => {
+test('answers that come twice, for another hand, or unasked change nothing: the board shows the cards of its own hand’s answer, and an answer about a hand before is drawn nowhere in the hand played now', async ({ browser }) => {
   test.setTimeout(240_000);
   const a = await signUp(browser);
   const b = await signUp(browser);
@@ -281,12 +267,10 @@ test('answers that come twice, for another hand, or unasked change nothing: the 
   await expect.poll(() => net.deals, { timeout: 20_000 }).toBe(1);
   await expect(a.page.getByTestId('rabbit-card')).toHaveCount(0);
   await expect(a.page.getByTestId('board').locator('.jc-card[data-card]')).toHaveCount(0);
-  for (const c of await cardsIn(a.page, '[data-testid="rabbit-panel-card"]')) expect(real).toContain(c);
-  // (The real answer is from a shuffled deck and may hold one of the fakes' cards itself: those say nothing.)
-  for (const c of fake.filter((x) => !real.includes(x))) await expect(a.page.locator(`[data-testid="board"] [data-card="${c}"], [data-testid="rabbit-panel"] [data-card="${c}"]`)).toHaveCount(0);
+  await nothingOfIt(a.page, 'the next hand');
 });
 
-test('the connection drops with the rabbit request on it: the page reconnects and sends the same request again by itself, and the cards are shown', async ({ browser }) => {
+test('the connection drops with the rabbit request on it: the page reconnects with nothing of the hunt left, and does not send the request again', async ({ browser }) => {
   test.setTimeout(240_000);
   const a = await signUp(browser);
   const b = await signUp(browser);
@@ -299,49 +283,21 @@ test('the connection drops with the rabbit request on it: the page reconnects an
   });
   await foldedHand(a.page, b.page, 'e2e-rabbit-drop');
   await a.page.getByTestId('rabbit-hunt').click();
-  // On the board if the page was back before the deal, in the panel of the hand before if not: the five cards either way.
-  await expect(a.page.locator('[data-testid="rabbit-card"], [data-testid="rabbit-panel-card"]')).toHaveCount(5, { timeout: 20_000 });
-  expect(net.asks).toHaveLength(2);
-  expect(net.asks[1]).toMatchObject({ reqId: net.asks[0]!.reqId, handId: net.asks[0]!.handId });
-  expect(net.answers).toHaveLength(1);
+  await expect.poll(() => net.opens, { timeout: 20_000 }).toBe(2);
+  // On the new connection the hunt is gone: the button, if its hand is still up, is offered as new (or the next hand is
+  // dealt), not still asking.
+  await expect(a.page.locator('[data-testid="rabbit-hunt"]:is([data-phase="requesting"], [data-phase="error"])')).toHaveCount(0, { timeout: 15_000 });
+  await nothingOfIt(a.page, 'reconnected');
+  await a.page.waitForTimeout(3_000);
+  expect(net.asks).toHaveLength(1);
+  expect(net.answers).toHaveLength(0);
 });
 
-test('on two phones, a tablet, a laptop and a desktop: the panel of the hand before stands clear of the dock’s buttons and the board, and the HUD’s bars fit their card; figures asked for one seat never show in another’s card', async ({ browser }) => {
+test('on two phones, a tablet, a laptop and a desktop: the HUD’s bars fit their card; figures asked for one seat never show in another’s card', async ({ browser }) => {
   test.setTimeout(240_000);
   const a = await signUp(browser);
   const b = await signUp(browser);
-  let held: Ask | null = null;
-  await wire(a.page, {
-    ask: (_, x) => ((held = x), true),
-    deal: (w) => {
-      if (held) w.toRoom(held.raw);
-      held = null;
-    },
-  });
   await foldedHand(a.page, b.page, 'e2e-rabbit-sizes');
-  await a.page.getByTestId('rabbit-hunt').click();
-  const panel = a.page.getByTestId('rabbit-panel');
-  await expect(panel).toHaveAttribute('data-phase', 'success', { timeout: 20_000 });
-  for (const [width, height] of SCREENS) {
-    await a.page.setViewportSize({ width, height });
-    await expect(panel, `${width}`).toBeInViewport({ ratio: 1 });
-    expect(await widerThanDevice(a.page), `${width}`).toBe(false);
-    expect(await covered(a.page), `${width}`).toEqual([]);
-    // All of it inside its own box: the five cards and the button that closes it, none cut off at its edge.
-    const out = await panel.evaluate((el) => {
-      const box = el.getBoundingClientRect();
-      const parts = Array.from(el.querySelectorAll<HTMLElement>('[data-testid="rabbit-panel-card"], [data-testid="rabbit-panel-close"], [data-testid="rabbit-panel-hand"]'));
-      return parts.filter((x) => ((r) => r.left < box.left - 0.5 || r.right > box.right + 0.5 || r.top < box.top - 0.5 || r.bottom > box.bottom + 0.5)(x.getBoundingClientRect())).map((x) => x.dataset.testid);
-    });
-    expect(out, `${width}`).toEqual([]);
-    await expect(panel.getByTestId('rabbit-panel-card'), `${width}`).toHaveCount(5);
-    await expect(panel.getByTestId('rabbit-panel-close'), `${width}`).toBeInViewport({ ratio: 1 });
-    // Clear of the board as well: nothing of the hand before over the cards of this one.
-    const [p, board] = [(await panel.boundingBox())!, (await a.page.getByTestId('board').boundingBox())!];
-    expect(p.y >= board.y + board.height || p.y + p.height <= board.y || p.x >= board.x + board.width || p.x + p.width <= board.x, `${width}`).toBe(true);
-    await a.page.screenshot({ path: `test-results/rabbit-panel-${width}x${height}.png`, animations: 'disabled' });
-  }
-  await panel.getByTestId('rabbit-panel-close').click();
 
   // My own HUD, opened, on the same five screens.
   await seatOf(a.page, a.nickname).click();
@@ -379,4 +335,26 @@ test('on two phones, a tablet, a laptop and a desktop: the panel of the hand bef
   await expect(card.getByTestId('seat-hud-hidden')).toBeVisible();
   await expect(a.page.getByTestId('seat-hud')).toHaveCount(0);
   await expect(a.page.locator('[data-fill]')).toHaveCount(0);
+});
+
+test('a refusal that comes only after the page gave the request up (its 20 s deadline swept it, the connection still alive and the next hand dealt): no toast, nothing of the hunt', async ({ browser }) => {
+  test.setTimeout(240_000);
+  const a = await signUp(browser);
+  const b = await signUp(browser);
+  let held: Ask | null = null;
+  const net = await wire(a.page, { ask: (_, x) => ((held = x), true) });
+  await foldedHand(a.page, b.page, 'e2e-rabbit-swept');
+  await a.page.getByTestId('rabbit-hunt').click();
+  const asked = Date.now();
+  await expect.poll(() => net.asks.length).toBe(1);
+  // Past the outbox's deadline (20 s from the press, swept on its 2 s tick), on the same connection: its pings were
+  // answered by the room all along.
+  await a.page.waitForTimeout(Math.max(0, asked + 24_000 - Date.now()));
+  expect(net.opens).toBe(1);
+  expect(net.deals).toBeGreaterThanOrEqual(1);
+  net.toPage({ t: 'error', reqId: held!.reqId, code: 'internal', message: 'answered late' });
+  // (A toast stays 3.5 s: one would still be up.)
+  await a.page.waitForTimeout(1_000);
+  await nothingOfIt(a.page, 'refused after the sweep');
+  expect(net.asks).toHaveLength(1);
 });

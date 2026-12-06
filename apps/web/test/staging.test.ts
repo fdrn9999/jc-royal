@@ -1,8 +1,8 @@
 import type { ActionType, Card, HandStage, TableCue, TableView } from '@jc/types';
 import { describe, expect, it } from 'vitest';
 import { FreeSession } from '../src/academy/practice/free';
-import { isTableLayer } from '@jc/audio';
-import { actionSounds, BUDGET, RUNOUT_BUDGET, SHOWDOWN_BUDGET, boundaries, collected, dealDelays, holdSeats, MAX_CUES, plan, quickSounds, sig, stagedAt, type Plan, type PlanSound, type StageCue } from '../src/game/staging';
+import { GAP_MS, isTableLayer, LENGTH_MS, Mixer, TABLE_POLICY, type TableSoundId } from '@jc/audio';
+import { actionSounds, ALLIN_ROOM, BUDGET, CHECK_VOICE_AFTER, KNOCK, RUNOUT_BUDGET, SHOWDOWN_BUDGET, boundaries, collected, dealDelays, holdSeats, MAX_CUES, plan, quickSounds, sig, stagedAt, type Plan, type PlanSound, type StageCue } from '../src/game/staging';
 
 interface SeatIn {
   bet?: number;
@@ -13,11 +13,11 @@ interface SeatIn {
   user?: string;
 }
 
-/** Six seats (unlisted ones empty); `seats` by seat index. */
-function view(o: { id?: string; seq?: number; stage?: HandStage; board?: Card[]; potTotal?: number; button?: number; seats: Record<number, SeatIn>; winners?: { seatIndex: number; amount: number; potIds: string[] }[] }): TableView {
+/** Six seats unless `size` says (unlisted ones empty); `seats` by seat index. */
+function view(o: { id?: string; seq?: number; stage?: HandStage; board?: Card[]; potTotal?: number; button?: number; size?: number; seats: Record<number, SeatIn>; winners?: { seatIndex: number; amount: number; potIds: string[] }[] }): TableView {
   return {
     version: o.seq ?? 1,
-    seats: Array.from({ length: 6 }, (_, i) => {
+    seats: Array.from({ length: o.size ?? 6 }, (_, i) => {
       const x = o.seats[i];
       return x
         ? { seatIndex: i, state: 'active', userId: x.user ?? `u-${i}`, stack: x.stack ?? 1000, streetBet: x.bet ?? 0, hasCards: x.cards ?? true, holeCards: x.hole ?? null, connected: true }
@@ -499,7 +499,7 @@ const clinks = (p: Plan) => p.sounds.filter((x) => x.id === 'legacy_chip');
 const lands = (p: Plan, kind: string) => p.flights.filter((f) => f.kind === kind).map((f) => f.at + f.dur);
 
 describe('staging: the legacy layers (the check knock, chips landing)', () => {
-  it('a check knocks once, with its own sound and at its moment; two checks knock twice, never more', () => {
+  it('a check knocks once, at its moment, its word just after; two checks knock twice, never more', () => {
     const prev = view({ seq: 5, board: FLOP, potTotal: 100, seats: { 1: {}, 2: {} } });
     const next = view({ seq: 7, board: FLOP, potTotal: 100, seats: { 1: {}, 2: {} } });
     const p = plan(prev, batch(act(1, 'check'), act(2, 'check')), next, 0)!;
@@ -507,7 +507,9 @@ describe('staging: the legacy layers (the check knock, chips landing)', () => {
     const checks = p.sounds.filter((x) => x.id === 'action_check');
     const knocks = p.sounds.filter((x) => x.id === 'legacy_check');
     expect(checks).toHaveLength(2);
-    expect(knocks).toEqual(checks.map((c) => ({ at: c.at, id: 'legacy_check', scale: 1 })));
+    expect(knocks).toEqual(checks.map((c) => ({ at: c.at - CHECK_VOICE_AFTER, id: 'legacy_check', scale: KNOCK })));
+    // Each check's knocks are their own: the second check's come after the first's are over (the mixer's gap for them).
+    expect(knocks[1]!.at - knocks[0]!.at).toBeGreaterThanOrEqual(GAP_MS.check);
     // A check puts no chips in: nothing lands, nothing clinks.
     expect(p.flights).toEqual([]);
     expect(clinks(p)).toEqual([]);
@@ -515,8 +517,8 @@ describe('staging: the legacy layers (the check knock, chips landing)', () => {
 
   it('only a check knocks: a fold, call, bet, raise or all-in has its own sound and chips, no knock', () => {
     expect(actionSounds('check', 0, 120)).toEqual([
-      { at: 120, id: 'action_check' },
-      { at: 120, id: 'legacy_check', scale: 1 },
+      { at: 120 + CHECK_VOICE_AFTER, id: 'action_check', lag: CHECK_VOICE_AFTER },
+      { at: 120, id: 'legacy_check', scale: KNOCK },
     ]);
     for (const type of ['fold', 'call', 'bet', 'raise', 'allin'] as const) {
       const xs = actionSounds(type, type === 'fold' ? 0 : 50, 0);
@@ -525,6 +527,25 @@ describe('staging: the legacy layers (the check knock, chips landing)', () => {
       expect(xs.map((x) => x.id), type).not.toContain('legacy_chip');
     }
     expect(actionSounds('post', 10, 0)).toEqual([]);
+  });
+
+  it("the knocks are over before the check's word is heard, and stay so in a plan squeezed into its budget", () => {
+    // action_check.mp3 is silent for its first ~75 ms (ffmpeg, 10 ms RMS: -54 dBFS at 70 ms, -35 at 80, -13 by 120);
+    // the engine's two knocks last LENGTH_MS.check from their start.
+    const WORD_ONSET = 70;
+    expect(CHECK_VOICE_AFTER + WORD_ONSET).toBeGreaterThanOrEqual(LENGTH_MS.check);
+    // And short of the next action (a check's step in a plan is 160 ms), so a run of checks keeps its order.
+    expect(CHECK_VOICE_AFTER).toBeLessThan(160);
+    // A batch too long for its budget: everything moves closer, never a word onto its knocks.
+    const seats = { 1: {}, 2: {}, 3: {}, 4: {}, 5: {}, 6: {} };
+    const checks = Array.from({ length: 30 }, (_, i) => act((i % 6) + 1, 'check'));
+    const p = plan(view({ seq: 5, board: FLOP, potTotal: 100, seats }), batch(...checks), view({ seq: 5 + checks.length, board: FLOP, potTotal: 100, seats }), 0)!;
+    expect(p).not.toBeNull();
+    expect(p.end).toBeLessThanOrEqual(BUDGET);
+    const words = p.sounds.filter((x) => x.id === 'action_check').map((x) => x.at);
+    const knocks = p.sounds.filter((x) => x.id === 'legacy_check').map((x) => x.at);
+    expect(words).toHaveLength(30);
+    expect(words).toEqual(knocks.map((at) => at + CHECK_VOICE_AFTER));
   });
 
   it('a bet, raise, all-in or call clinks once as its chips land at its spot, a little under', () => {
@@ -635,12 +656,12 @@ describe('staging: the legacy layers (the check knock, chips landing)', () => {
     for (const x of clinks(p)) expect(x.at).toBeLessThanOrEqual(p.end);
   });
 
-  it('without a plan, a check is one moment: its sound and its knock together, as one of the two kept', () => {
+  it('without a plan, a check is one moment: its knocks and its word just after, as one of the two kept', () => {
     const v = view({ seats: { 0: {} } });
     const quick = (c: StageCue[]) => quickSounds(c, v);
     expect(quick(batch(act(1, 'check')))).toEqual([
-      { at: 0, id: 'action_check' },
-      { at: 0, id: 'legacy_check', scale: 1 },
+      { at: CHECK_VOICE_AFTER, id: 'action_check', lag: CHECK_VOICE_AFTER },
+      { at: 0, id: 'legacy_check', scale: KNOCK },
     ]);
     expect(quick(batch(act(1, 'raise', 40), act(2, 'check'))).map((x) => x.id)).toEqual(['action_raise', 'action_check', 'legacy_check']);
     expect(quick(batch(act(1, 'check'), act(2, 'fold'))).map((x) => x.id)).toEqual(['action_check', 'legacy_check', 'action_fold']);
@@ -700,7 +721,8 @@ describe('staging: real hands', () => {
       // payout (the first four), each where its chips land.
       const checks = p!.sounds.filter((x) => x.id === 'action_check');
       expect(checks).toHaveLength(cues.filter((c) => c.cue.kind === 'action' && c.cue.type === 'check').length);
-      expect(p!.sounds.filter((x) => x.id === 'legacy_check').map((x) => x.at)).toEqual(checks.map((x) => x.at));
+      // (However the plan was squeezed into its budget, each word just after its knocks: they never squeeze.)
+      expect(p!.sounds.filter((x) => x.id === 'legacy_check').map((x) => x.at)).toEqual(checks.map((x) => x.at - CHECK_VOICE_AFTER));
       const landing = (kind: string) => p!.flights.filter((f) => f.kind === kind);
       const sweeps = new Set(landing('sweep').map((f) => f.at)).size;
       expect(clinks(p!)).toHaveLength(landing('bet').length + sweeps + landing('return').length + Math.min(4, landing('payout').length));
@@ -745,5 +767,98 @@ describe('staging: real hands', () => {
     }
     expect(seen).toBeGreaterThan(200);
     expect([...kinds]).toEqual(expect.arrayContaining(['action:fold', 'action:call', 'action:raise', 'street', 'showdown', 'payout', 'multi-payout', 'allin', 'runout', 'returned', 'knock']));
+  });
+});
+
+describe('staging: all-ins', () => {
+  // Three-handed, everybody all-in preflop, the last call starting the run-out: one batch, as the room sends it.
+  const prev = view({ seq: 3, stage: 'preflop', potTotal: 15, seats: { 1: { bet: 5, stack: 995 }, 2: { bet: 10, stack: 990 }, 3: {} } });
+  const winners = [{ seatIndex: 3, amount: 3000, potIds: ['pot-main-0'] }];
+  const next = view({ seq: 12, stage: 'settled', board: [...FLOP, '2s', '9d'], potTotal: 3000, seats: { 1: { stack: 0 }, 2: { stack: 0 }, 3: { stack: 3000 } }, winners });
+  const tail: TableCue[] = [
+    { kind: 'street', stage: 'flop', cards: FLOP },
+    { kind: 'street', stage: 'turn', cards: ['2s'] },
+    { kind: 'street', stage: 'river', cards: ['9d'] },
+    { kind: 'showdown' },
+    { kind: 'payout', seatIndex: 3, amount: 3000 },
+    { kind: 'handEnd' },
+  ];
+  const allIns = () => batch(act(3, 'allin', 1000), act(1, 'allin', 995), act(2, 'allin', 990), ...tail);
+
+  it('each all-in of a batch is voiced, with its chips, before the run-out and the showdown', () => {
+    const p = plan(prev, allIns(), next, 0)!;
+    expect(p).not.toBeNull();
+    const voices = p.sounds.filter((x) => x.id === 'action_allin');
+    expect(voices).toHaveLength(3);
+    expect(p.sounds.filter((x) => x.id === 'chip_allin')).toHaveLength(3);
+    // No call or raise voice besides: one move, one voice.
+    expect(p.sounds.filter((x) => x.id === 'action_call' || x.id === 'action_raise')).toEqual([]);
+    const showdown = p.sounds.find((x) => x.id === 'showdown')!;
+    for (const v of voices) expect(v.at).toBeLessThan(showdown.at);
+  });
+
+  /** Each recording's own length (ms; ffprobe of packages/audio/src/sfx/table): TableSfx counts a voice that long. */
+  const LENGTH: Record<TableSoundId, number> = {
+    action_allin: 740, action_bet: 780, action_call: 780, action_check: 580, action_fold: 1040, action_raise: 840, alert: 1776, card_distribute: 319,
+    card_shuffle: 2642, chip: 392, chip_allin: 967, chip_drop: 758, game_start: 5852, showdown: 784, switch: 111, ticker: 12597, win: 3291, win_awesome: 5016,
+  };
+  /** `xs` through the table's mixer as TableSfx plays them (each its whole recording): which it stops early or drops. */
+  function mix(xs: PlanSound[]) {
+    const m = new Mixer<TableSoundId>(TABLE_POLICY);
+    const cut: string[] = [];
+    const dropped: string[] = [];
+    // (A `stop` ends a voice its owner started, the run-out's ticker: not one more voice.)
+    for (const x of recorded(xs).filter((x) => !x.stop).sort((a, b) => a.at - b.at)) {
+      const id = x.id as TableSoundId;
+      if (!m.admit(id, x.at, LENGTH[id], () => cut.push(`${id}@${x.at}`))) dropped.push(`${id}@${x.at}`);
+    }
+    return { cut, dropped };
+  }
+  const BOARD: Card[] = [...FLOP, '2s', '9d'];
+  /** The board cards out when the betting is on that street. */
+  const SHOWN = { preflop: 0, flop: 3, turn: 4, river: 5 } as const;
+  /**
+   * `n` seats of a nine-seat table all in on `street`, one batch as the room sends it with pre-actions (a shove, the
+   * calls at once): the rest of the board (a run-out) if any, its showdown.
+   */
+  function allInBatch(n: number, mode: 'cinematic' | 'standard', street: keyof typeof SHOWN = 'preflop') {
+    const seats = [...Array(n).keys()];
+    const winner = n - 1;
+    const pre = street === 'preflop';
+    const shown = SHOWN[street];
+    const before = view({ seq: 3, stage: street, board: BOARD.slice(0, shown), size: 9, potTotal: pre ? 15 : 10 * n, seats: Object.fromEntries(seats.map((s) => [s, !pre ? { stack: 990 } : s === 0 ? { bet: 5, stack: 995 } : s === 1 ? { bet: 10, stack: 990 } : {}])) });
+    const after = view({ seq: 12, stage: 'settled', board: BOARD, size: 9, potTotal: 1000 * n, seats: Object.fromEntries(seats.map((s) => [s, { stack: s === winner ? 1000 * n : 0 }])), winners: [{ seatIndex: winner, amount: 1000 * n, potIds: ['pot-main-0'] }] });
+    const shoves = (pre ? [...seats.slice(2), 0, 1] : seats).map((s) => act(s, 'allin', !pre ? 990 : s === 0 ? 995 : s === 1 ? 990 : 1000));
+    const streets = tail.slice(0, 3).filter((c) => c.kind === 'street' && SHOWN[c.stage as keyof typeof SHOWN] > shown);
+    const rest: TableCue[] = [...streets, { kind: 'showdown' }, { kind: 'payout', seatIndex: winner, amount: 1000 * n }, { kind: 'handEnd' }];
+    return plan(before, batch(...shoves, ...rest), after, 0, mode)!;
+  }
+
+  // Up to every seat of a nine-seat table, on every street: the river's (no run-out) has the shortest budget.
+  it.each((['preflop', 'flop', 'turn', 'river'] as const).flatMap((street) => [2, 3, 4, 5, 6, 7, 8, 9].map((n) => [n, street] as const)))('%i all-ins in one batch on the %s: each ALL-IN and its chips play whole through the table mixer, with their chips flying, in both scenes and within the scene’s budget', (n, street) => {
+    for (const mode of ['cinematic', 'standard'] as const) {
+      const p = allInBatch(n, mode, street);
+      expect(p, mode).not.toBeNull();
+      expect(p.end).toBeLessThanOrEqual(street === 'river' ? SHOWDOWN_BUDGET : RUNOUT_BUDGET);
+      const voices = p.sounds.filter((x) => x.id === 'action_allin');
+      const chips = p.sounds.filter((x) => x.id === 'chip_allin');
+      expect(voices).toHaveLength(n);
+      expect(chips).toHaveLength(n);
+      voices.slice(1).forEach((v, i) => expect(v.at - voices[i]!.at, `${mode}: all-in ${i + 2} after the one before`).toBeGreaterThanOrEqual(ALLIN_ROOM));
+      // Each one's chips leave its seat with its voice (the scene and the sound kept together, squeezed or not).
+      expect(p.flights.filter((f) => f.kind === 'bet').map((f) => f.at)).toEqual(voices.map((v) => v.at));
+      const { cut, dropped } = mix(p.sounds);
+      expect(cut, `${mode}: stopped early`).toEqual([]);
+      expect(dropped, `${mode}: not played`).toEqual([]);
+    }
+  });
+
+  it('without a plan, every all-in is heard with its chips and the win, ahead of the showdown, none cut short', () => {
+    const q = quickSounds(allIns(), next);
+    expect(q.map((x) => x.id)).toEqual(['win', 'action_allin', 'chip_allin', 'action_allin', 'chip_allin', 'action_allin', 'chip_allin']);
+    expect(q.filter((x) => x.id === 'action_allin').map((x) => x.at)).toEqual([0, ALLIN_ROOM, 2 * ALLIN_ROOM]);
+    expect(mix(q)).toEqual({ cut: [], dropped: [] });
+    // Before the result: the all-in first, with its chips, then the call (whose chips are the table's background).
+    expect(quickSounds(batch(act(1, 'call', 10), act(3, 'allin', 1000)), view({ seats: { 0: {} } })).map((x) => x.id)).toEqual(['action_allin', 'chip_allin', 'action_call']);
   });
 });
