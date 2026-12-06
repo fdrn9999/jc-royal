@@ -223,7 +223,7 @@ export function FriendsPage() {
   return (
     <div className="mx-auto flex w-full max-w-3xl flex-col gap-5">
       <div className="flex items-center justify-between gap-3">
-        <h1 className="text-2xl font-extrabold tracking-[0.04em] jc-gold-text">{t('friends.title')}</h1>
+        <h1 className="text-xl font-bold text-ivory sm:text-2xl">{t('friends.title')}</h1>
         <Link to="/friends/settings" className="inline-flex h-10 items-center rounded-lg px-3 text-sm font-semibold text-gold-300 hover:bg-white/5" data-testid="friends-settings">
           {t('friends.settings')}
         </Link>
@@ -406,7 +406,7 @@ export function FriendSettingsPage() {
     <div className="mx-auto flex w-full max-w-3xl flex-col gap-5">
       <header className="flex items-center gap-2">
         <Link to="/friends" className="grid size-10 place-items-center rounded-full text-gold-300 hover:bg-white/5" aria-label={t('friends.title')}><ArrowLeftIcon className="size-5" /></Link>
-        <h1 className="text-xl font-extrabold tracking-[0.04em] jc-gold-text">{t('social.settingsTitle')}</h1>
+        <h1 className="text-xl font-bold text-ivory">{t('social.settingsTitle')}</h1>
       </header>
       {note && <p className={cx('text-sm', note.ok ? 'text-gold-300' : 'text-danger')} role={note.ok ? 'status' : 'alert'}>{note.text}</p>}
       <Panel title={t('social.receive')}>

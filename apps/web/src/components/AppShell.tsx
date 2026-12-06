@@ -51,8 +51,8 @@ export function BalancePill({ amount }: { amount: number }) {
   // header 4 px wider than the screen, measured). Below 375 px the chip in front gives way then, not the number.
   const long = text.length >= 14;
   return (
-    <span className="inline-flex items-center gap-2 rounded-full border border-gold-500/30 bg-gold-500/10 px-3 py-1 font-mono text-sm font-semibold text-gold-300 tabular-nums max-[374px]:gap-1 max-[374px]:px-2 max-[374px]:text-[13px]" data-testid="balance">
-      <span className={long ? 'jc-chip max-[374px]:hidden' : 'jc-chip'} style={{ ['--chip-size' as string]: '0.9rem', ['--chip-base' as string]: '#9c7414', ['--chip-face' as string]: '#c9a227' }} />
+    <span className="inline-flex items-center gap-2 rounded-full border border-line-strong bg-ink-850 px-3 py-1 font-mono text-sm font-semibold text-gold-300 tabular-nums max-[374px]:gap-1 max-[374px]:px-2 max-[374px]:text-[13px]" data-testid="balance">
+      <span className={long ? 'jc-chip max-[374px]:hidden' : 'jc-chip'} style={{ ['--chip-size' as string]: '0.9rem', ['--chip-base' as string]: 'var(--color-gold-700)', ['--chip-face' as string]: 'var(--color-gold-500)' }} />
       {text}
     </span>
   );
@@ -109,11 +109,12 @@ export function AppShell({ children }: { children: ReactNode }) {
   const tab = ({ isActive }: { isActive: boolean }) =>
     `relative flex-1 whitespace-nowrap px-[3px] py-3 text-center text-[length:clamp(11px,3.62vw,13px)] leading-5 font-semibold ${isActive ? "text-gold-300 after:absolute after:inset-x-[18%] after:top-0 after:h-0.5 after:rounded-full after:bg-gold-400 after:content-['']" : 'text-ink-300'}`;
   const link = ({ isActive }: { isActive: boolean }) =>
-    `shrink-0 whitespace-nowrap px-2 py-2.5 text-sm font-semibold tracking-wide transition lg:px-3 ${isActive ? 'text-gold-300' : 'text-ink-300 hover:text-ivory'}`;
+    `relative shrink-0 whitespace-nowrap px-2 py-2.5 text-sm font-semibold transition-colors lg:px-3 ${isActive ? "text-ivory after:absolute after:inset-x-2 after:bottom-0 after:h-0.5 after:rounded-full after:bg-gold-400 after:content-[''] lg:after:inset-x-3" : 'text-ink-300 hover:text-ivory'}`;
   return (
     <div className="min-h-dvh" style={{ background: 'var(--t-bg)' }}>
-      <header className="sticky top-0 z-40 border-b border-gold-500/10 bg-ink-950/80 backdrop-blur-md">
-        <div className="relative mx-auto flex h-16 max-w-7xl items-center gap-3 px-4 max-[374px]:gap-1.5 max-[374px]:px-2">
+      {/* Solid, no blur: a slim bar that reads as the client's frame, not a pane of glass. */}
+      <header className="sticky top-0 z-40 border-b border-line bg-ink-950/95">
+        <div className="relative mx-auto flex h-14 max-w-7xl items-center gap-3 px-4 max-[374px]:gap-1.5 max-[374px]:px-2">
           <Link to="/" className="-mx-1 shrink-0 px-1" aria-label="JC ROYAL">
             <Logo size={38} withWordmark className="[&>span]:hidden lg:[&>span]:inline" />
           </Link>
@@ -187,7 +188,7 @@ export function AppShell({ children }: { children: ReactNode }) {
       <SettingsModal open={settings} onClose={() => setSettings(false)} onLogout={me ? signOut : undefined} />
       {me && <Arrivals />}
       {/* Mobile bottom navigation */}
-      <nav className="fixed inset-x-0 bottom-0 z-40 flex overflow-x-auto border-t border-gold-500/15 bg-ink-950/95 pb-[env(safe-area-inset-bottom)] backdrop-blur sm:hidden">
+      <nav className="fixed inset-x-0 bottom-0 z-40 flex overflow-x-auto border-t border-line bg-ink-950 pb-[env(safe-area-inset-bottom)] sm:hidden">
         <NavLink to="/" end className={tab}>
           {t('nav.lobby')}
         </NavLink>

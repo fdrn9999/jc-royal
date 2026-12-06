@@ -4,7 +4,7 @@
  * animate the same; it only renders the TableView it is given.
  */
 import { handLabelKey, type Card, type SeatView, type ShowdownMode, type TableView } from '@jc/types';
-import { ChipStack, cx, Logo, PlayingCard, RabbitIcon, Spinner } from '@jc/ui';
+import { ChipStack, cx, FELT_TEXTURE, Logo, PlayingCard, RabbitIcon, Spinner } from '@jc/ui';
 import { memo, useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState, type ComponentProps, type CSSProperties, type ReactNode } from 'react';
 import { amounts as chipAmounts, type Amounts, type AmountUnit } from '../lib/amount';
 import { useI18n, type MsgKey } from '../lib/i18n';
@@ -23,6 +23,9 @@ import type { CueEvent } from './useTableSocket';
 import { victoryOf } from './victory';
 import { VictoryBurst, victoryPace } from './VictoryBurst';
 import { wonFrom } from './won';
+
+/** The cloth's grain tile, handed to `.jc-felt-cloth` (the CSS keeps the light and the vignette over it). */
+const FELT_CLOTH = { '--felt-tex': `url(${FELT_TEXTURE})` } as CSSProperties;
 
 export function useBoxSize<T extends HTMLElement>() {
   const ref = useRef<T>(null);
@@ -446,9 +449,10 @@ export const TableScene = memo(function TableScene({
   return (
     <div className="relative" style={{ width: box.w, height: box.h }} data-testid="table" data-portrait={portrait ? '1' : '0'} data-density={density} data-showdown={cine ?? undefined}>
       {/* rail + felt, around the seats' middles */}
-      <div className="jc-sd-dim absolute rounded-[50%] p-[1.2%] shadow-[0_30px_80px_rgba(0,0,0,0.7)]" style={{ left: plan.felt.x, top: plan.felt.y, width: plan.felt.w, height: plan.felt.h, background: 'var(--t-rail)' }}>
-        <div className="relative size-full rounded-[50%] p-[0.6%]" style={{ background: 'var(--t-rail-inner)' }}>
+      <div className="jc-sd-dim jc-rail absolute rounded-[50%] p-[1.2%]" style={{ left: plan.felt.x, top: plan.felt.y, width: plan.felt.w, height: plan.felt.h, background: 'var(--t-rail)' }}>
+        <div className="jc-rail-trim relative size-full rounded-[50%] p-[0.6%]" style={{ background: 'var(--t-rail-inner)' }}>
           <div className="relative size-full overflow-hidden rounded-[50%] shadow-[inset_0_6px_30px_rgba(0,0,0,0.7)]" style={{ background: 'var(--t-felt)' }} data-testid="felt">
+            <div aria-hidden className="jc-felt-cloth pointer-events-none absolute inset-0" style={FELT_CLOTH} />
             <div className="absolute inset-[9%] rounded-[50%] border" style={{ borderColor: 'var(--t-felt-line)' }} />
             <div className="absolute inset-x-0 flex justify-center" style={{ top: portrait ? '16%' : '12%', opacity: 'var(--t-watermark-opacity)' }}>
               <Logo size={Math.min(plan.felt.w, plan.felt.h) * 0.18} />

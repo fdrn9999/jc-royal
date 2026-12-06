@@ -253,11 +253,11 @@ function DevicePush({ service, available, rev }: { service: boolean; available: 
         ) : !devices.length ? (
           <p className="text-xs text-ink-400">{t('notify.devicesNone')}</p>
         ) : (
-          <ul className="flex flex-col gap-2" data-testid="notify-devices">
+          <ul className="flex flex-col divide-y divide-line" data-testid="notify-devices">
             {devices.map((d) => {
               const name = d.label ?? t('notify.deviceUnknown');
               return (
-                <li key={d.id} className="flex items-center justify-between gap-2 rounded-lg bg-black/25 px-3 py-2 text-xs">
+                <li key={d.id} className="flex items-center justify-between gap-2 py-2 text-xs">
                   <span className="min-w-0 text-ink-300">
                     {d.current && (
                       <Badge tone="gold" className="mr-2">

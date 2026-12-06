@@ -411,7 +411,9 @@ function SeatPlace(p: SeatProps) {
         {/* plate */}
         <div
           className={cx(
-            'jc-sd-plate relative flex items-center rounded-full border shadow-xl backdrop-blur-sm',
+            // A solid plate (the felt behind it is already dark: no blur to pay for), its top edge lit like the rail.
+            'jc-sd-plate relative flex items-center border shadow-[inset_0_1px_0_rgba(255,255,255,0.06),0_6px_16px_-4px_rgba(0,0,0,0.75)]',
+            p.density === 'dense' ? 'rounded-lg' : 'rounded-xl',
             z.plate,
             p.isActor ? 'border-gold-400/80' : 'border-[var(--t-seat-border)]',
             // My turn: a gold ring that breathes (still under reduced motion), outside the plate so the seat keeps its size.
@@ -425,9 +427,10 @@ function SeatPlace(p: SeatProps) {
             {p.isActor && p.deadline && <TimerRing deadline={p.deadline} totalMs={p.turnMs} />}
             <span
               className={cx(
-                'relative grid size-full place-items-center overflow-hidden rounded-full border bg-gradient-to-br from-ink-600 to-ink-800 font-bold text-gold-300',
+                'relative grid size-full place-items-center overflow-hidden rounded-full border bg-ink-700 font-bold',
+                p.isMe ? 'text-gold-300' : 'text-ink-200',
                 z.initials,
-                s.role === 'super_admin' ? 'border-[#e2bd6a]/80' : s.role === 'admin' ? 'border-[#5aa9ff]/80' : s.bot ? 'border-[#6fd8c6]/60' : 'border-white/10',
+                s.role === 'super_admin' ? 'border-[#e2bd6a]/80' : s.role === 'admin' ? 'border-[#5aa9ff]/80' : 'border-white/12',
               )}
             >
               {s.avatarUrl ? <img src={s.avatarUrl} alt="" className="size-full object-cover" referrerPolicy="no-referrer" /> : initials(s.nickname)}
@@ -437,9 +440,9 @@ function SeatPlace(p: SeatProps) {
           <span className="flex min-w-0 flex-col leading-tight">
             {/* The width cap sits on a wrapper: MemberName's own max-w-full comes later in the stylesheet and would win. */}
             <span className={cx('flex min-w-0', z.name)}>
-              <MemberName name={s.nickname ?? ''} role={s.role} vip={s.bot ? undefined : s.vip} bot={s.bot} botAfter={p.startCut} className={cx('font-semibold', z.nameText, p.isMe ? 'text-gold-300' : 'text-ivory')} />
+              <MemberName name={s.nickname ?? ''} role={s.role} vip={s.bot ? undefined : s.vip} bot={s.bot} botAfter={p.startCut} className={cx('font-semibold', z.nameText, p.isMe ? 'text-gold-300' : 'text-ink-100')} />
             </span>
-            <span className={cx('font-mono font-semibold text-[#9fd8b6] tabular-nums', z.stack)} data-testid={`stack-${s.seatIndex}`}>
+            <span className={cx('font-mono font-semibold text-ivory tabular-nums', z.stack)} data-testid={`stack-${s.seatIndex}`}>
               {p.amounts.fmt(s.stack, compact)}
             </span>
           </span>
@@ -461,11 +464,11 @@ function SeatPlace(p: SeatProps) {
             </span>
           )}
           {p.onPick && (
-            <button type="button" className="absolute inset-0 rounded-full focus-visible:outline-2 focus-visible:outline-gold-400" onClick={p.onPick} aria-label={s.nickname} title={pickTitle} data-testid={`seat-pick-${s.seatIndex}`} />
+            <button type="button" className="absolute inset-0 rounded-[inherit] focus-visible:outline-2 focus-visible:outline-gold-400" onClick={p.onPick} aria-label={s.nickname} title={pickTitle} data-testid={`seat-pick-${s.seatIndex}`} />
           )}
         </div>
         {/* status line: no wider than the seat (layout.ts); what does not fit is cut short, whole in its title */}
-        <div className={cx('jc-sd-status flex items-center gap-1 overflow-hidden whitespace-nowrap font-bold tracking-wide [&>span]:min-w-0 [&>span]:truncate', z.status)} data-testid={`seat-status-${s.seatIndex}`}>
+        <div className={cx('jc-sd-status flex items-center gap-1 overflow-hidden whitespace-nowrap font-bold [&>span]:min-w-0 [&>span]:truncate', z.status)} data-testid={`seat-status-${s.seatIndex}`}>
           {p.turnNote ? (
             p.turnNote
           ) : winner ? (
@@ -489,7 +492,7 @@ function SeatPlace(p: SeatProps) {
               // A tap on the bot's level and style opens its card (BotCard), as one on its avatar does.
               <button
                 type="button"
-                className="min-w-0 truncate text-[#8fd9cb]/80 underline decoration-[#8fd9cb]/40 decoration-dotted underline-offset-2 focus-visible:outline-2 focus-visible:outline-gold-400"
+                className="min-w-0 truncate font-semibold text-ink-200 underline decoration-ink-400 decoration-dotted underline-offset-2 focus-visible:outline-2 focus-visible:outline-gold-400"
                 title={botTitle}
                 onClick={p.onPick}
                 data-testid={`bot-level-${s.seatIndex}`}
@@ -497,7 +500,7 @@ function SeatPlace(p: SeatProps) {
                 {botLine}
               </button>
             ) : (
-              <span className="text-[#8fd9cb]/80" title={botTitle} data-testid={`bot-level-${s.seatIndex}`}>
+              <span className="font-semibold text-ink-200" title={botTitle} data-testid={`bot-level-${s.seatIndex}`}>
                 {botLine}
               </span>
             )

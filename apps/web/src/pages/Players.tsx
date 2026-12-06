@@ -189,7 +189,7 @@ export function PlayerCardPage() {
     <div className="mx-auto flex w-full max-w-3xl flex-col gap-5" data-testid="player-card">
       <header className="flex items-center gap-2">
         <Back to={-1} label={tr('card')} />
-        <h1 className="text-xl font-extrabold tracking-[0.04em] jc-gold-text">{tr('card')}</h1>
+        <h1 className="text-xl font-bold text-ivory">{tr('card')}</h1>
       </header>
       {!card ? (
         failed === 'gone' ? (
@@ -316,7 +316,7 @@ export function LeaderboardPage() {
     <div className="mx-auto flex w-full max-w-3xl flex-col gap-5" data-testid="leaderboard">
       <header className="flex items-center gap-2">
         <Back to="/tournaments" label={tr('board')} />
-        <h1 className="text-xl font-extrabold tracking-[0.04em] jc-gold-text">{tr('board')}</h1>
+        <h1 className="text-xl font-bold text-ivory">{tr('board')}</h1>
       </header>
       <div className="flex items-center justify-center gap-2">
         <button type="button" className="grid size-10 place-items-center rounded-full text-gold-300 hover:bg-white/5" onClick={() => setSeason(previousSeason(season))} aria-label={tr('prev')} data-testid="board-prev">

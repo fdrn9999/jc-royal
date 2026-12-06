@@ -245,7 +245,7 @@ export function ReferralCard({ onPaid }: { onPaid?: () => unknown }) {
                 <p className="text-ink-300">{tr('off')}</p>
               )}
             </div>
-            <div className="grid grid-cols-2 gap-2 sm:grid-cols-4" data-testid="referral-counts">
+            <div className="grid grid-cols-2 gap-y-2 border-y border-line py-2 sm:grid-cols-4" data-testid="referral-counts">
               <Count label={tr('invited')} value={data.counts.invited} testId="referral-invited" />
               <Count label={tr('received')} value={data.counts.paid} testId="referral-paid" />
               <Count label={tr('waiting')} value={data.counts.pending} testId="referral-pending" />
@@ -301,8 +301,8 @@ export function ReferralCard({ onPaid }: { onPaid?: () => unknown }) {
 
 function Count({ label, value, sub, testId }: { label: string; value: string | number; sub?: string; testId: string }) {
   return (
-    <div className="rounded-lg bg-ink-850/80 px-3 py-2 text-center">
-      <div className="text-[11px] text-ink-400">{label}</div>
+    <div className="px-3 py-1 text-center">
+      <div className="text-[11px] text-ink-300">{label}</div>
       <div className="font-mono text-base font-semibold tabular-nums" data-testid={testId}>
         {value}
       </div>

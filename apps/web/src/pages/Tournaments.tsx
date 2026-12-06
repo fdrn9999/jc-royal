@@ -225,19 +225,19 @@ function SummaryCard({ s, highlight }: { s: TournamentSummaryDto; highlight?: bo
           <div className="text-[11px] text-ink-400">{s.status === 'running' ? tr('leftLabel') : tr('entries')}</div>
         </div>
       </header>
-      <dl className="grid grid-cols-3 gap-2 text-xs">
-        <div className="rounded-lg bg-black/25 px-2.5 py-1.5">
-          <dt className="text-[10px] text-ink-400">{tr('startStack')}</dt>
+      <dl className="grid grid-cols-3 gap-x-3 border-t border-line pt-2.5 text-xs">
+        <div className="min-w-0">
+          <dt className="text-[11px] text-ink-300">{tr('startStack')}</dt>
           <dd className="font-mono font-semibold tabular-nums">{formatChips(s.startStack)}</dd>
         </div>
-        <div className="rounded-lg bg-black/25 px-2.5 py-1.5">
-          <dt className="text-[10px] text-ink-400">{tr('firstBlinds')}</dt>
+        <div className="min-w-0">
+          <dt className="text-[11px] text-ink-300">{tr('firstBlinds')}</dt>
           <dd className="font-mono font-semibold tabular-nums">
             {formatChips(s.firstLevel.sb)}/{formatChips(s.firstLevel.bb)}
           </dd>
         </div>
-        <div className="rounded-lg bg-black/25 px-2.5 py-1.5">
-          <dt className="text-[10px] text-ink-400">{tr('levelLength')}</dt>
+        <div className="min-w-0">
+          <dt className="text-[11px] text-ink-300">{tr('levelLength')}</dt>
           <dd className="font-mono font-semibold tabular-nums">{tr('minutes', { n: s.levelMinutes })}</dd>
         </div>
       </dl>
@@ -312,7 +312,7 @@ export function TournamentsPage() {
     <div className="flex flex-col gap-5">
       <div className="flex items-start justify-between gap-3">
         <div>
-          <h1 className="text-2xl font-extrabold tracking-[0.04em] jc-gold-text">{tr('title')}</h1>
+          <h1 className="text-xl font-bold text-ivory sm:text-2xl">{tr('title')}</h1>
           <p className="mt-1 text-sm text-ink-300">{tr('subtitle')}</p>
         </div>
         <Link to="/leaderboard" className="jc-tap inline-flex min-h-10 shrink-0 items-center gap-1.5 rounded-lg border border-gold-500/40 px-3 py-2 text-xs font-semibold text-gold-300 hover:bg-gold-500/10" data-testid="tn-leaderboard">
@@ -832,7 +832,7 @@ export function TournamentPage() {
         ← {tr('back')}
       </Link>
       <header className="flex flex-col gap-2">
-        <h1 className="text-2xl font-extrabold tracking-[0.04em] jc-gold-text">{d.name}</h1>
+        <h1 className="text-xl font-bold text-ivory sm:text-2xl">{d.name}</h1>
         <div className="flex flex-wrap items-center gap-1.5">
           <StatusBadge status={d.status} />
           <MyBadge me={d.me} />
@@ -938,15 +938,15 @@ export function TournamentPage() {
           </Link>
         )}
         {d.status === 'running' && (
-          <div className="grid grid-cols-2 gap-2 text-sm sm:grid-cols-4" data-testid="tn-clock">
-            <div className="rounded-lg bg-black/25 px-3 py-2">
-              <div className="text-[11px] text-ink-400">{tr('level', { n: d.level + 1, total: d.levels.length })}</div>
+          <div className="grid grid-cols-2 gap-x-4 gap-y-2 border-y border-line py-2.5 text-sm sm:grid-cols-4" data-testid="tn-clock">
+            <div className="min-w-0">
+              <div className="text-[11px] text-ink-300">{tr('level', { n: d.level + 1, total: d.levels.length })}</div>
               <div className="font-mono font-semibold tabular-nums">
                 {formatChips(level.sb)}/{formatChips(level.bb)}
               </div>
             </div>
-            <div className="rounded-lg bg-black/25 px-3 py-2">
-              <div className="text-[11px] text-ink-400">{tr('clock')}</div>
+            <div className="min-w-0">
+              <div className="text-[11px] text-ink-300">{tr('clock')}</div>
               <div className="font-mono font-semibold tabular-nums" data-testid="tn-next">
                 {d.paused
                   ? tr('pausedShort')
@@ -959,13 +959,13 @@ export function TournamentPage() {
                         : '—'}
               </div>
             </div>
-            <div className="rounded-lg bg-black/25 px-3 py-2">
-              <div className="text-[11px] text-ink-400">{tr('entries')}</div>
+            <div className="min-w-0">
+              <div className="text-[11px] text-ink-300">{tr('entries')}</div>
               <div className="font-mono font-semibold tabular-nums">{tr('left', { n: d.playersLeft ?? d.registered, total: d.registered })}</div>
             </div>
             {next && (
-              <div className="rounded-lg bg-black/25 px-3 py-2">
-                <div className="text-[11px] text-ink-400">{tr('levelN', { n: d.level + 2 })}</div>
+              <div className="min-w-0">
+                <div className="text-[11px] text-ink-300">{tr('levelN', { n: d.level + 2 })}</div>
                 <div className="font-mono font-semibold tabular-nums">
                   {formatChips(next.sb)}/{formatChips(next.bb)}
                 </div>

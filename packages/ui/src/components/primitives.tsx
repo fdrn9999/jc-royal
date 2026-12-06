@@ -1,10 +1,13 @@
 import { Fragment, useEffect, useId, useLayoutEffect, useRef, useState, type ButtonHTMLAttributes, type ComponentProps, type ReactNode } from 'react';
 import logo128 from '../../assets/logo-128.webp';
 import logo192 from '../../assets/logo-192.webp';
+import feltTexture from '../../assets/felt-texture.webp';
 import { XIcon } from '../icons';
 import { cx } from '../util';
 
 export const LOGO_SRC = { small: logo128, medium: logo192 };
+/** The table cloth's grain: a self-made tile of low-alpha specks (tools/make-felt-texture.mjs) over any theme's felt. */
+export const FELT_TEXTURE = feltTexture;
 
 export function Logo({ size = 40, withWordmark = false, className }: { size?: number; withWordmark?: boolean; className?: string }) {
   return (
@@ -23,10 +26,12 @@ type Variant = 'gold' | 'ghost' | 'outline' | 'danger' | 'subtle';
 type Size = 'icon' | 'sm' | 'md' | 'lg';
 
 const variants: Record<Variant, string> = {
-  gold: 'bg-gradient-to-b from-gold-400 to-gold-600 text-ink-950 shadow-[0_6px_18px_-8px_rgba(212,175,55,0.8)] hover:from-gold-300 hover:to-gold-500',
-  outline: 'border border-gold-500/50 text-gold-300 hover:bg-gold-500/10',
+  // The one primary action on a screen: a solid champagne fill with a lit top edge, no glow.
+  gold: 'bg-gold-500 text-ink-950 shadow-[inset_0_1px_0_rgba(255,255,255,0.28),0_1px_2px_rgba(0,0,0,0.5)] hover:bg-gold-400',
+  // Secondary: a neutral edge, so the gold beside it still means "this one".
+  outline: 'border border-line-strong text-ivory hover:border-white/25 hover:bg-white/5',
   ghost: 'text-ink-100 hover:bg-white/5',
-  subtle: 'bg-ink-700 text-ink-100 hover:bg-ink-600 border border-white/5',
+  subtle: 'bg-ink-700 text-ink-100 hover:bg-ink-600 border border-line',
   danger: 'bg-danger/90 text-white hover:bg-danger',
 };
 // Padding is set here, not by className: cx() only joins classes, so a px-* passed in loses to the size's own.
@@ -43,7 +48,7 @@ export function buttonClass(variant: Variant = 'gold', size: Size = 'md', classN
   // Colours, shadow, opacity and transform ease; size and padding never do, so a bar that changes at a breakpoint
   // (the icon size's padding) is laid out at once, not squeezing what sits beside it for a moment.
   return cx(
-    'inline-flex items-center justify-center gap-2 whitespace-nowrap rounded-lg font-semibold tracking-wide transition duration-150',
+    'inline-flex items-center justify-center gap-2 whitespace-nowrap rounded-lg font-semibold transition duration-150',
     'disabled:opacity-45 disabled:cursor-not-allowed active:translate-y-px',
     variants[variant],
     sizes[size],
@@ -84,7 +89,7 @@ export function Field({ label, hint, error, children }: { label: string; hint?: 
   const id = useId();
   return (
     <div className="flex flex-col gap-1.5">
-      <label htmlFor={id} className="text-xs font-semibold uppercase tracking-[0.12em] text-ink-300">
+      <label htmlFor={id} className="text-xs font-medium text-ink-200">
         {label}
       </label>
       {children(id)}
@@ -99,7 +104,7 @@ export function Input({ className, ...rest }: ComponentProps<'input'>) {
     <input
       {...rest}
       className={cx(
-        'h-11 w-full rounded-lg border border-white/10 bg-ink-850 px-3 text-ivory placeholder:text-ink-400',
+        'h-11 w-full rounded-lg border border-line-strong bg-ink-850 px-3 text-ivory placeholder:text-ink-400',
         'focus:border-gold-500/70 focus:outline-none focus:ring-2 focus:ring-gold-500/20 transition disabled:cursor-not-allowed disabled:opacity-60',
         className,
       )}
@@ -157,12 +162,12 @@ export function PasswordInput({ showLabel, hideLabel, id, ...rest }: Omit<Compon
 export function Badge({ tone = 'neutral', children, className }: { tone?: 'neutral' | 'gold' | 'green' | 'red' | 'blue'; children: ReactNode; className?: string }) {
   const tones = {
     neutral: 'bg-white/5 text-ink-200 border-white/10',
-    gold: 'bg-gold-500/12 text-gold-300 border-gold-500/35',
+    gold: 'bg-gold-500/12 text-gold-300 border-gold-500/40',
     green: 'bg-success/15 text-[#7fd3a3] border-success/40',
     red: 'bg-danger/15 text-[#f0a0a2] border-danger/40',
     blue: 'bg-info/15 text-[#a9c8ee] border-info/40',
   };
-  return <span className={cx('inline-flex items-center gap-1 rounded-full border px-2 py-0.5 text-[11px] font-semibold tracking-wide', tones[tone], className)}>{children}</span>;
+  return <span className={cx('inline-flex items-center gap-1 rounded-full border px-2 py-0.5 text-[11px] font-semibold', tones[tone], className)}>{children}</span>;
 }
 
 export function Panel({ className, children, title, actions, id }: { className?: string; children: ReactNode; title?: ReactNode; actions?: ReactNode; id?: string }) {
@@ -170,7 +175,7 @@ export function Panel({ className, children, title, actions, id }: { className?:
     <section id={id} className={cx('jc-panel p-5', className)}>
       {(title || actions) && (
         <header className="mb-4 flex items-center justify-between gap-3">
-          {title && <h2 className="text-sm font-bold tracking-[0.06em] text-gold-300">{title}</h2>}
+          {title && <h2 className="text-[15px] font-semibold text-ivory">{title}</h2>}
           {actions}
         </header>
       )}
@@ -246,7 +251,7 @@ export function Tabs<K extends string>({
               className={cx(
                 'rounded-full border px-3.5 py-1.5 text-xs font-semibold transition-colors',
                 'group-focus-visible:outline-2 group-focus-visible:outline-offset-2 group-focus-visible:outline-gold-400',
-                on ? 'border-gold-500 bg-gold-500/15 text-gold-300' : 'border-white/10 text-ink-300 group-hover:text-ivory',
+                on ? 'border-gold-500/60 bg-ink-700 text-gold-300' : 'border-line text-ink-300 group-hover:border-white/20 group-hover:text-ivory',
               )}
             >
               {it.label}
@@ -284,15 +289,15 @@ export function Modal({ open, onClose, title, children, footer, wide, closeLabel
     <div className="fixed inset-0 z-[100] flex items-end sm:items-center justify-center p-0 sm:p-4" role="dialog" aria-modal="true">
       <div className="absolute inset-0 bg-black/70 backdrop-blur-sm animate-fade-in" onClick={onClose} />
       <div ref={ref} className={cx('jc-panel relative w-full animate-rise rounded-b-none sm:rounded-b-[var(--radius-card)] max-h-[92dvh] overflow-auto', wide ? 'sm:max-w-2xl' : 'sm:max-w-md')}>
-        <div className="flex items-center justify-between border-b border-white/5 px-5 py-4">
-          <h3 className="text-base font-bold tracking-[0.04em] text-gold-300">{title}</h3>
+        <div className="flex items-center justify-between border-b border-line px-5 py-4">
+          <h3 className="text-base font-semibold text-ivory">{title}</h3>
           {/* A 40 px target for a finger, laid out as the 26 px button it was. */}
           <button onClick={onClose} className="-m-[7px] grid size-10 shrink-0 place-items-center rounded text-ink-300 hover:text-ivory" aria-label={closeLabel}>
             <XIcon />
           </button>
         </div>
         <div className="px-5 py-4">{children}</div>
-        {footer && <div className="flex justify-end gap-2 border-t border-white/5 px-5 py-3">{footer}</div>}
+        {footer && <div className="flex justify-end gap-2 border-t border-line px-5 py-3">{footer}</div>}
       </div>
     </div>
   );
@@ -321,8 +326,8 @@ export function Figure({ children }: { children: string }) {
 
 export function Stat({ label, value, sub }: { label: ReactNode; value: ReactNode; sub?: ReactNode }) {
   return (
-    <div className="rounded-xl border border-white/5 bg-ink-850/80 px-4 py-3">
-      <div className="text-[11px] font-semibold tracking-[0.04em] text-ink-400">{label}</div>
+    <div className="rounded-lg border border-line bg-ink-850 px-4 py-3">
+      <div className="text-xs font-medium text-ink-300">{label}</div>
       <div className="mt-1 font-mono text-xl font-semibold text-ivory tabular-nums">{typeof value === 'string' ? <Figure>{value}</Figure> : value}</div>
       {sub && <div className="mt-0.5 text-xs text-ink-400">{sub}</div>}
     </div>
@@ -330,5 +335,5 @@ export function Stat({ label, value, sub }: { label: ReactNode; value: ReactNode
 }
 
 export function Empty({ children }: { children: ReactNode }) {
-  return <div className="rounded-xl border border-dashed border-white/10 px-4 py-10 text-center text-sm text-ink-400">{children}</div>;
+  return <div className="rounded-xl border border-dashed border-line-strong px-4 py-10 text-center text-sm text-ink-300">{children}</div>;
 }

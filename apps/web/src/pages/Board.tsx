@@ -95,7 +95,7 @@ export function BoardPage() {
   return (
     <div className="flex flex-col gap-5">
       <div className="flex flex-col gap-3 sm:flex-row sm:items-end sm:justify-between">
-        <h1 className="text-2xl font-extrabold tracking-[0.04em] jc-gold-text">{t('board.title')}</h1>
+        <h1 className="text-xl font-bold text-ivory sm:text-2xl">{t('board.title')}</h1>
         <div className="flex gap-2">
           <form className="flex gap-2" onSubmit={(e) => { e.preventDefault(); setParams(search ? { q: search } : {}); }}>
             <Input value={search} onChange={(e) => setSearch(e.target.value)} placeholder={t('board.search')} className="sm:w-56" aria-label={t('board.search')} />

@@ -25,11 +25,13 @@
   --color-ink-100: #e4e1d8;
   --color-ivory: #f4efe3;
 
-  --color-gold-300: #f3dd9b;
-  --color-gold-400: #e6c56b;
-  --color-gold-500: #d4af37;
-  --color-gold-600: #b48e22;
-  --color-gold-700: #8a6b17;
+  /* Champagne, not yellow (JC-ROYAL 2.0): a signal for the logo, the primary action, the selected state, my seat and
+   * wins, not a colour for every border. 300 is text on the dark surfaces, 400 accents and focus, 500 a CTA's fill. */
+  --color-gold-300: #eedcae;
+  --color-gold-400: #dcc283;
+  --color-gold-500: #c8aa6e;
+  --color-gold-600: #a88b52;
+  --color-gold-700: #7a6439;
 
   --color-success: #3fa36b;
   /* Text on the dark panels (4.5:1 or more on ink-700 to ink-950). */
@@ -48,11 +50,18 @@
   --color-presence-away: #cf8517;
   --color-presence-offline: #8d919a;
 
-  --radius-card: 0.875rem;
+  /* Hairlines between surfaces: panel edges, dividers, rows (line), and the edge of a field or a secondary button
+   * (line-strong). Neutral, so the gold can mean something. */
+  --color-line: rgb(255 255 255 / 0.08);
+  --color-line-strong: rgb(255 255 255 / 0.15);
+
+  --radius-card: 0.75rem;
   --radius-pill: 999px;
 
-  --shadow-panel: 0 18px 50px -18px rgba(0, 0, 0, 0.75), 0 2px 0 rgba(255, 255, 255, 0.02) inset;
-  --shadow-gold: 0 0 0 1px rgba(212, 175, 55, 0.35), 0 10px 30px -12px rgba(212, 175, 55, 0.35);
+  /* One level for what sits on the page (panels), one for what floats over it (menus, dialogs, the action dock). */
+  --shadow-panel: 0 1px 0 rgba(255, 255, 255, 0.03) inset, 0 16px 40px -28px rgba(0, 0, 0, 0.9);
+  --shadow-float: 0 1px 0 rgba(255, 255, 255, 0.04) inset, 0 24px 60px -20px rgba(0, 0, 0, 0.85);
+  --shadow-gold: 0 0 0 1px rgba(200, 170, 110, 0.4), 0 10px 30px -14px rgba(0, 0, 0, 0.8);
 
   --animate-fade-in: fade-in 0.25s ease-out both;
   --animate-rise: rise 0.3s cubic-bezier(0.2, 0.8, 0.2, 1) both;
@@ -71,63 +80,100 @@
 
 :root,
 [data-theme='royal'] {
-  /* Royal Black & Gold (default) */
-  --t-accent: #d4af37;
-  --t-accent-soft: rgba(212, 175, 55, 0.14);
-  --t-felt: radial-gradient(ellipse at 50% 42%, #145a43 0%, #0c3d2e 48%, #072419 100%);
-  --t-felt-line: rgba(243, 221, 155, 0.14);
-  --t-rail: linear-gradient(160deg, #1a1712 0%, #3a2f17 22%, #c9a227 48%, #6f5615 70%, #15120c 100%);
-  --t-rail-inner: #0b0c0e;
-  --t-bg: radial-gradient(ellipse at 50% -20%, #1d1a12 0%, #0b0b0d 45%, #050506 100%);
-  --t-seat: rgba(10, 11, 13, 0.9);
-  --t-seat-border: rgba(212, 175, 55, 0.3);
-  --t-winner: #f3dd9b;
+  /* Royal Black & Gold (default): black padded leather, a brass bead, green baize. */
+  --t-accent: #c8aa6e;
+  --t-accent-soft: rgba(200, 170, 110, 0.14);
+  --t-felt: radial-gradient(ellipse at 50% 42%, #156046 0%, #0c3f2f 50%, #06221a 100%);
+  --t-felt-line: rgba(238, 220, 174, 0.13);
+  /* The rail's cross-section, drawn across the ring (closest-side: 94% is its inner edge, 100% the outer): dark at the
+   * felt, the padding's crown catching the light, dark again where it rolls under. */
+  --t-rail: radial-gradient(closest-side, #0a0908 93%, #1e1b17 96%, #3a342c 97.8%, #221e19 99%, #0b0a09 100%);
+  --t-rail-inner: #060607;
+  --t-trim: #a88b52;
+  --t-floor-light: rgba(238, 220, 174, 0.05);
+  --t-bg: radial-gradient(ellipse at 50% -20%, #19181a 0%, #0b0b0d 45%, #050506 100%);
+  --t-seat: rgba(16, 17, 20, 0.94);
+  --t-seat-border: rgba(255, 255, 255, 0.1);
+  --t-winner: #eedcae;
   --t-watermark-opacity: 0.08;
 }
 
 [data-theme='emerald'] {
-  /* Emerald Classic */
+  /* Emerald Classic: a walnut rail, bright tournament green. */
   --t-accent: #c9a45c;
   --t-accent-soft: rgba(201, 164, 92, 0.15);
   --t-felt: radial-gradient(ellipse at 50% 42%, #1f7a4f 0%, #145c3a 50%, #0b3a24 100%);
   --t-felt-line: rgba(255, 255, 255, 0.12);
-  --t-rail: linear-gradient(160deg, #2a1a0e 0%, #5a3a1c 30%, #8b5e34 50%, #4a2f16 72%, #1f140a 100%);
-  --t-rail-inner: #120c07;
+  --t-rail: radial-gradient(closest-side, #140c06 93%, #3e2714 96%, #75502f 97.8%, #4a2f18 99%, #170e07 100%);
+  --t-rail-inner: #0b0704;
+  --t-trim: #b89a5a;
+  --t-floor-light: rgba(220, 240, 225, 0.045);
   --t-bg: radial-gradient(ellipse at 50% -20%, #12261c 0%, #08100c 50%, #040706 100%);
-  --t-seat: rgba(8, 14, 11, 0.9);
-  --t-seat-border: rgba(201, 164, 92, 0.32);
+  --t-seat: rgba(10, 16, 13, 0.94);
+  --t-seat-border: rgba(255, 255, 255, 0.1);
   --t-winner: #f1d58f;
   --t-watermark-opacity: 0.07;
 }
 
 [data-theme='crimson'] {
-  /* Royal Crimson */
+  /* Royal Crimson: oxblood leather, a gold bead, claret cloth. */
   --t-accent: #d8b46a;
   --t-accent-soft: rgba(216, 180, 106, 0.14);
   --t-felt: radial-gradient(ellipse at 50% 42%, #6e1a24 0%, #4d1118 50%, #2a080d 100%);
   --t-felt-line: rgba(255, 220, 190, 0.12);
-  --t-rail: linear-gradient(160deg, #160b0c 0%, #3a1d17 26%, #caa04a 50%, #5c3a16 72%, #120909 100%);
-  --t-rail-inner: #0d0607;
+  --t-rail: radial-gradient(closest-side, #0e0606 93%, #2a1312 96%, #4b2523 97.8%, #2c1514 99%, #0e0606 100%);
+  --t-rail-inner: #080404;
+  --t-trim: #b8955a;
+  --t-floor-light: rgba(255, 220, 200, 0.045);
   --t-bg: radial-gradient(ellipse at 50% -20%, #22100f 0%, #0d0707 50%, #050303 100%);
-  --t-seat: rgba(14, 8, 9, 0.9);
-  --t-seat-border: rgba(216, 180, 106, 0.3);
+  --t-seat: rgba(18, 11, 12, 0.94);
+  --t-seat-border: rgba(255, 255, 255, 0.1);
   --t-winner: #f4d9a0;
   --t-watermark-opacity: 0.07;
 }
 
 [data-theme='sapphire'] {
-  /* Sapphire Noir */
+  /* Sapphire Noir: midnight leather, a silver bead, deep blue cloth. */
   --t-accent: #b9c6d8;
   --t-accent-soft: rgba(185, 198, 216, 0.14);
   --t-felt: radial-gradient(ellipse at 50% 42%, #173a66 0%, #0f2747 52%, #08162a 100%);
   --t-felt-line: rgba(200, 220, 255, 0.12);
-  --t-rail: linear-gradient(160deg, #0b0e14 0%, #222a38 28%, #9aa7ba 50%, #2a3446 72%, #090b10 100%);
-  --t-rail-inner: #070a10;
+  --t-rail: radial-gradient(closest-side, #07090e 93%, #182030 96%, #2e3a50 97.8%, #1a2232 99%, #07090d 100%);
+  --t-rail-inner: #05070b;
+  --t-trim: #9aa7ba;
+  --t-floor-light: rgba(200, 220, 255, 0.045);
   --t-bg: radial-gradient(ellipse at 50% -20%, #111a2a 0%, #080b12 50%, #040509 100%);
-  --t-seat: rgba(8, 11, 17, 0.9);
-  --t-seat-border: rgba(185, 198, 216, 0.3);
+  --t-seat: rgba(11, 14, 20, 0.94);
+  --t-seat-border: rgba(255, 255, 255, 0.1);
   --t-winner: #dbe6f5;
   --t-watermark-opacity: 0.07;
+}
+
+/* ------------------------------------------------------------------ table materials
+ * Game graphics may carry light and texture; the web UI around them may not. Each layer takes no taps and no room:
+ * the layout (apps/web/src/game/layout.ts) measures the rail as 1.2% + 0.6% of the table, so these only paint. */
+
+/* The padded rail: its top edge catches the room's light, its underside rolls into shadow, and the table throws a
+ * shadow on the floor with a faint pool of light round it, so it stands apart from the room. */
+.jc-rail {
+  box-shadow:
+    inset 0 1px 0 rgba(255, 255, 255, 0.14),
+    inset 0 -2px 3px rgba(0, 0, 0, 0.6),
+    0 0 0 1px rgba(0, 0, 0, 0.85),
+    0 26px 60px -12px rgba(0, 0, 0, 0.85),
+    0 0 140px 30px var(--t-floor-light, transparent);
+}
+/* The bead between rail and cloth: a thin line of the theme's metal. */
+.jc-rail-trim {
+  box-shadow: inset 0 0 0 1.5px var(--t-trim, transparent), inset 0 0 0 2.5px rgba(0, 0, 0, 0.55);
+}
+/* The cloth: the grain tile (set as --felt-tex by TableScene), a soft light from above the middle, darker toward the rail. */
+.jc-felt-cloth {
+  background-image:
+    radial-gradient(ellipse 62% 55% at 50% 42%, rgba(255, 255, 255, 0.07), transparent 72%),
+    radial-gradient(closest-side, transparent 62%, rgba(0, 0, 0, 0.38) 100%),
+    var(--felt-tex, none);
+  background-size: auto, auto, 128px 128px;
 }
 
 /* ------------------------------------------------------------------ base */
@@ -166,21 +212,20 @@
 }
 
 @layer components {
+  /* A flat surface with a hairline edge: the page's panels. Inside one, rows and dividers, not more boxes. */
   .jc-panel {
-    background: linear-gradient(180deg, rgba(28, 31, 37, 0.92), rgba(15, 16, 19, 0.96));
-    border: 1px solid rgba(212, 175, 55, 0.16);
+    background: var(--color-ink-800);
+    border: 1px solid var(--color-line);
     border-radius: var(--radius-card);
     box-shadow: var(--shadow-panel);
   }
+  /* The wordmark's and a win's gold: one solid colour (no gradient clipped to text). */
   .jc-gold-text {
-    background: linear-gradient(180deg, #f6e3a6 0%, #d4af37 55%, #a07c1c 100%);
-    -webkit-background-clip: text;
-    background-clip: text;
-    color: transparent;
+    color: var(--color-gold-400);
   }
   .jc-divider {
     height: 1px;
-    background: linear-gradient(90deg, transparent, rgba(212, 175, 55, 0.35), transparent);
+    background: var(--color-line);
   }
 }
 
@@ -219,32 +264,34 @@
   cursor: pointer;
 }
 .jc-range::-webkit-slider-runnable-track {
-  height: 0.5rem;
+  height: 0.375rem;
   border-radius: 999px;
-  background: linear-gradient(90deg, rgba(212, 175, 55, 0.55), rgba(212, 175, 55, 0.18));
+  background: rgba(255, 255, 255, 0.12);
+  box-shadow: inset 0 1px 2px rgba(0, 0, 0, 0.6);
 }
 .jc-range::-moz-range-track {
-  height: 0.5rem;
+  height: 0.375rem;
   border-radius: 999px;
-  background: linear-gradient(90deg, rgba(212, 175, 55, 0.55), rgba(212, 175, 55, 0.18));
+  background: rgba(255, 255, 255, 0.12);
+  box-shadow: inset 0 1px 2px rgba(0, 0, 0, 0.6);
 }
 .jc-range::-webkit-slider-thumb {
   -webkit-appearance: none;
   width: 1.75rem;
   height: 1.75rem;
-  margin-top: -0.625rem;
+  margin-top: -0.6875rem;
   border-radius: 50%;
-  background: linear-gradient(180deg, #f3dd9b, #b48e22);
+  background: var(--color-gold-500);
   border: 2px solid #0a0b0d;
-  box-shadow: 0 2px 8px rgba(0, 0, 0, 0.6);
+  box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.35), 0 2px 6px rgba(0, 0, 0, 0.6);
 }
 .jc-range::-moz-range-thumb {
   width: 1.75rem;
   height: 1.75rem;
   border-radius: 50%;
-  background: linear-gradient(180deg, #f3dd9b, #b48e22);
+  background: var(--color-gold-500);
   border: 2px solid #0a0b0d;
-  box-shadow: 0 2px 8px rgba(0, 0, 0, 0.6);
+  box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.35), 0 2px 6px rgba(0, 0, 0, 0.6);
 }
 
 /* ------------------------------------------------------------------ cards */
@@ -287,14 +334,15 @@
   background: linear-gradient(165deg, #fffdf7 0%, #f3ecdc 100%);
   border: 1px solid rgba(0, 0, 0, 0.25);
   overflow: hidden;
-  box-shadow: 0 4px 10px rgba(0, 0, 0, 0.45);
+  /* Card stock on cloth: a tight contact shadow at the edge, a soft one under it. */
+  box-shadow: 0 1px 1px rgba(0, 0, 0, 0.35), 0 6px 14px -4px rgba(0, 0, 0, 0.6);
   transition: box-shadow 0.25s ease;
 }
 .jc-card-face::after {
   content: '';
   position: absolute;
   inset: 0;
-  background: linear-gradient(160deg, rgba(255, 255, 255, 0.4) 0%, transparent 38%);
+  background: linear-gradient(160deg, rgba(255, 255, 255, 0.3) 0%, transparent 34%);
   pointer-events: none;
 }
 .jc-card .rank {
@@ -310,12 +358,12 @@
   inset: 0;
   border-radius: inherit;
   background:
-    radial-gradient(circle at 50% 50%, rgba(212, 175, 55, 0.12) 0 30%, transparent 31%),
-    repeating-linear-gradient(45deg, rgba(212, 175, 55, 0.12) 0 2px, transparent 2px 7px),
-    repeating-linear-gradient(-45deg, rgba(212, 175, 55, 0.12) 0 2px, transparent 2px 7px),
+    radial-gradient(circle at 50% 50%, rgba(200, 170, 110, 0.12) 0 30%, transparent 31%),
+    repeating-linear-gradient(45deg, rgba(200, 170, 110, 0.12) 0 2px, transparent 2px 7px),
+    repeating-linear-gradient(-45deg, rgba(200, 170, 110, 0.12) 0 2px, transparent 2px 7px),
     linear-gradient(160deg, #15161a, #070708);
-  border: 1px solid rgba(212, 175, 55, 0.55);
-  box-shadow: inset 0 0 0 3px #0a0a0b, inset 0 0 0 4px rgba(212, 175, 55, 0.45), 0 4px 10px rgba(0, 0, 0, 0.45);
+  border: 1px solid rgba(200, 170, 110, 0.55);
+  box-shadow: inset 0 0 0 3px #0a0a0b, inset 0 0 0 4px rgba(200, 170, 110, 0.45), 0 1px 1px rgba(0, 0, 0, 0.4), 0 6px 14px -4px rgba(0, 0, 0, 0.6);
   display: grid;
   place-items: center;
 }
@@ -328,8 +376,9 @@
   --card-lift: -4px;
   transition: transform 0.25s ease, filter 0.3s ease;
 }
+/* A winning card: lifted, a crisp gold edge and a deeper shadow under it (no wide glow: it blurs at small sizes). */
 .jc-card.highlight .jc-card-face {
-  box-shadow: 0 0 0 2px var(--color-gold-400), 0 0 18px rgba(230, 197, 107, 0.55);
+  box-shadow: 0 0 0 2px var(--color-gold-400), 0 10px 18px -6px rgba(0, 0, 0, 0.75);
 }
 .jc-card.dim {
   filter: brightness(0.55) saturate(0.6);
@@ -375,13 +424,21 @@
 
 /* ------------------------------------------------------------------ chips */
 
+/* A clay chip seen from above and a little in front: six edge spots, an inlay, light from above, and its edge showing
+ * under it (the base colour darkened), so chips piled 3px apart read as a stack and not as flat discs. */
 .jc-chip {
   --chip-size: 1.5rem;
   width: var(--chip-size);
   height: var(--chip-size);
   border-radius: 50%;
-  background: repeating-conic-gradient(#f4efe3 0deg 14deg, var(--chip-base, #2b2b33) 14deg 60deg);
-  box-shadow: 0 2px 4px rgba(0, 0, 0, 0.55), inset 0 0 0 1px rgba(0, 0, 0, 0.35);
+  background:
+    radial-gradient(circle at 50% 28%, rgba(255, 255, 255, 0.2), transparent 62%),
+    repeating-conic-gradient(#f4efe3 0deg 14deg, var(--chip-base, #2b2b33) 14deg 60deg);
+  box-shadow:
+    inset 0 0 0 1px rgba(0, 0, 0, 0.35),
+    0 1px 0 color-mix(in srgb, var(--chip-base, #2b2b33) 55%, #000),
+    0 2px 0 color-mix(in srgb, var(--chip-base, #2b2b33) 35%, #000),
+    0 3px 4px rgba(0, 0, 0, 0.5);
   position: relative;
   flex: none;
 }
@@ -391,8 +448,8 @@
   inset: 18%;
   border-radius: 50%;
   background: var(--chip-face, #43434e);
-  border: 1px dashed rgba(255, 255, 255, 0.55);
-  box-shadow: inset 0 0 0 1px rgba(0, 0, 0, 0.2);
+  border: 1px solid rgba(255, 255, 255, 0.4);
+  box-shadow: inset 0 1px 1px rgba(255, 255, 255, 0.15), inset 0 -1px 2px rgba(0, 0, 0, 0.3), 0 0 0 1px rgba(0, 0, 0, 0.25);
 }
 .jc-chip-pile {
   position: relative;
@@ -440,22 +497,22 @@
   animation: jc-breathe var(--jc-breathe, 1.6s) ease-in-out infinite;
 }
 .jc-pulse-gold::after {
-  box-shadow: 0 0 0 3px rgba(230, 197, 107, 0.4);
+  box-shadow: 0 0 0 3px rgba(220, 194, 131, 0.4);
 }
 .jc-winner {
   --jc-breathe: 1.4s;
-  box-shadow: 0 0 0 2px var(--t-winner), 0 0 22px rgba(243, 221, 155, 0.45);
+  box-shadow: 0 0 0 2px var(--t-winner), 0 0 14px rgba(238, 220, 174, 0.3);
 }
 .jc-winner::after {
-  box-shadow: 0 0 36px rgba(243, 221, 155, 0.6);
+  box-shadow: 0 0 26px rgba(238, 220, 174, 0.5);
 }
 /* My seat on my turn (web Seat): a gold ring outside the plate that breathes slowly; a still ring under reduced motion. */
 .jc-turn {
   --jc-breathe: 1.8s;
-  box-shadow: 0 0 0 2px var(--color-gold-400), 0 0 10px rgba(230, 197, 107, 0.35);
+  box-shadow: 0 0 0 2px var(--color-gold-400), 0 0 8px rgba(220, 194, 131, 0.3);
 }
 .jc-turn::after {
-  box-shadow: 0 0 18px rgba(230, 197, 107, 0.6);
+  box-shadow: 0 0 16px rgba(220, 194, 131, 0.5);
 }
 /* A big pot's winner (web victory.ts, Seat): a brighter gold ring and glow; won in front of us, three quick pulses of
    the glow before it breathes as a winner's does. Still opacity only; the plate keeps its size. */
@@ -912,8 +969,8 @@
   --act-call-from: #29824f;
   --act-call-to: #1f6b41;
   --act-call-fg: #ffffff;
-  --act-raise-from: #e6c56b;
-  --act-raise-to: #b48e22;
+  --act-raise-from: #dcc283;
+  --act-raise-to: #b89a5a;
   --act-raise-fg: #0a0b0d;
   --act-allin-from: #b5560f;
   --act-allin-to: #87400b;
@@ -1043,8 +1100,8 @@
   --act-check-to: #1c1f25;
   --act-call-from: #175a35;
   --act-call-to: #0f4227;
-  --act-raise-from: #f3dd9b;
-  --act-raise-to: #e6c56b;
+  --act-raise-from: #eedcae;
+  --act-raise-to: #dcc283;
   --act-allin-from: #854600;
   --act-allin-to: #5c3100;
   --suit-red: #8f1820;
