@@ -252,22 +252,23 @@ export function RefillCard({ onClaimed }: { onClaimed?: (c: RefillClaimDto) => v
               {tr('terms', { below: formatChips(p!.below), amount: formatChips(p!.amount), wait: waitText(tr, p!.cooldownMs) })}
             </p>
             {/* On a phone a row each, the name on the left and the amount on the right (a third of the card is too narrow
-                for a nine-digit wallet); three tiles from sm up. An amount too long even so wraps between digit groups. */}
-            <div className="grid gap-1.5 sm:grid-cols-3 sm:gap-2 sm:text-center">
-              <div className="flex items-baseline justify-between gap-3 rounded-lg bg-ink-850/80 px-3 py-2 sm:block sm:px-2">
-                <div className="shrink-0 text-[11px] text-ink-400">{tr('wallet')}</div>
+                for a nine-digit wallet); three columns from sm up. An amount too long even so wraps between digit groups.
+                Ruled rows, not filled tiles inside the card. */}
+            <div className="grid divide-y divide-line border-y border-line sm:grid-cols-3 sm:divide-x sm:divide-y-0 sm:text-center">
+              <div className="flex items-baseline justify-between gap-3 px-1 py-2 sm:block sm:px-2">
+                <div className="shrink-0 text-[11px] text-ink-300">{tr('wallet')}</div>
                 <div className="min-w-0 text-right font-mono text-sm font-semibold tabular-nums sm:text-center" data-testid="refill-wallet">
                   <Figure>{formatChips(s.wallet)}</Figure>
                 </div>
               </div>
-              <div className="flex items-baseline justify-between gap-3 rounded-lg bg-ink-850/80 px-3 py-2 sm:block sm:px-2">
-                <div className="shrink-0 text-[11px] text-ink-400">{tr('tables')}</div>
+              <div className="flex items-baseline justify-between gap-3 px-1 py-2 sm:block sm:px-2">
+                <div className="shrink-0 text-[11px] text-ink-300">{tr('tables')}</div>
                 <div className="min-w-0 text-right font-mono text-sm font-semibold tabular-nums sm:text-center" data-testid="refill-tables">
                   {s.tables === null ? <span className="font-sans text-xs font-normal text-ink-400">{tr('unchecked')}</span> : <Figure>{formatChips(s.tables)}</Figure>}
                 </div>
               </div>
-              <div className="flex flex-wrap items-baseline justify-between gap-x-3 rounded-lg bg-ink-850/80 px-3 py-2 sm:block sm:px-2">
-                <div className="shrink-0 text-[11px] text-ink-400">{tr('total')}</div>
+              <div className="flex flex-wrap items-baseline justify-between gap-x-3 px-1 py-2 sm:block sm:px-2">
+                <div className="shrink-0 text-[11px] text-ink-300">{tr('total')}</div>
                 <div className="min-w-0 text-right font-mono text-sm font-semibold tabular-nums sm:text-center" data-testid="refill-total">
                   {s.tables === null ? '—' : <Figure>{formatChips(s.wallet + s.tables)}</Figure>}
                 </div>

@@ -93,7 +93,7 @@ export function NotificationsPage() {
   return (
     <div className="flex flex-col gap-4">
       <div className="flex items-center justify-between gap-3">
-        <h1 className="text-2xl font-extrabold tracking-[0.04em] jc-gold-text">{t('inbox.title')}</h1>
+        <h1 className="text-xl font-bold text-ivory sm:text-2xl">{t('inbox.title')}</h1>
         <Button size="sm" variant="subtle" className="min-h-10" onClick={() => void readAll()} disabled={!items?.some((i) => !i.readAt)} data-testid="inbox-read-all">
           {tr('readAll')}
         </Button>

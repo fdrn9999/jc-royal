@@ -297,8 +297,8 @@ export function ActionBar({
   // 48px high, the row's buttons together: taller only for an amount too long for Bet/Raise even at its smallest face
   // (see `amountFit`), which then wraps inside it rather than past it.
   const btnBase = compact
-    ? 'jc-tap jc-act flex min-h-12 min-w-0 flex-col items-center justify-center rounded-xl text-center text-xs font-bold leading-tight tracking-wide text-white shadow-lg transition active:translate-y-px disabled:opacity-50'
-    : 'jc-tap jc-act flex min-h-12 min-w-0 items-center justify-center gap-1.5 rounded-xl text-sm font-bold tracking-wide text-white shadow-lg transition active:translate-y-px disabled:opacity-50';
+    ? 'jc-tap jc-act flex min-h-12 min-w-0 flex-col items-center justify-center rounded-xl text-center text-xs font-bold leading-tight text-white shadow-[inset_0_1px_0_rgba(255,255,255,0.2),0_2px_6px_-1px_rgba(0,0,0,0.6)] transition active:translate-y-px disabled:opacity-50'
+    : 'jc-tap jc-act flex min-h-12 min-w-0 items-center justify-center gap-1.5 rounded-xl text-sm font-bold text-white shadow-[inset_0_1px_0_rgba(255,255,255,0.2),0_2px_6px_-1px_rgba(0,0,0,0.6)] transition active:translate-y-px disabled:opacity-50';
   const btn = cx(btnBase, 'flex-1', compact ? 'px-1' : 'px-2');
   // Bet/Raise: its name and the amount, beside each other while they fit (else the amount under the name), so a long
   // amount wraps instead of widening the row; three lines (a long press-again line over the amount) fit its 48px. Its
@@ -325,8 +325,8 @@ export function ActionBar({
   const commitName = isAllInAmount ? t('action.allin') : bet ? t('action.bet') : t('action.raiseBtn');
   const commitLines = column && a.unit === 'bb' ? [a.fmt(amount), `(${formatChips(amount)})`] : [a.exact(amount)];
   const fit = (line: string) => ({ fontSize: lineFace(line, compact ? 11 : 14) });
-  // No letter spacing: a face sized to 96% of the width (`amountFit`) leaves no room for the button's wide tracking,
-  // which would push the line past it and wrap it at a comma.
+  // No letter spacing: a face sized to 96% of the width (`amountFit`) leaves no room for any, which would push the
+  // line past it and wrap it at a comma.
   const commitAmountCls = cx('text-center font-mono leading-[1.1] tracking-normal tabular-nums', compact && 'text-[11px] font-semibold');
   const stepBtn = 'jc-tap grid size-10 shrink-0 place-items-center rounded-lg border border-white/10 bg-ink-850 text-lg font-bold text-ivory active:bg-ink-700 disabled:opacity-40';
   const amountLabel = bet ? t('action.betTo') : t('action.raiseTo');
@@ -346,7 +346,7 @@ export function ActionBar({
   /** The amount typed, its name inside the field's top edge; an amount the server would refuse is edged in red. */
   const amountField = (cls: string) => (
     <label className={cx('relative min-w-0', cls)}>
-      <span className="pointer-events-none absolute left-2 top-1 text-[10px] font-semibold uppercase leading-3 tracking-wider text-ink-300">{amountLabel}</span>
+      <span className="pointer-events-none absolute left-2 top-1 text-[11px] font-medium leading-3 text-ink-300">{amountLabel}</span>
       <input
         inputMode={a.unit === 'bb' ? 'decimal' : 'numeric'}
         className={cx('h-10 w-full min-w-0 rounded-lg border bg-ink-850 px-2 pt-3.5 text-right font-mono text-base font-semibold text-gold-300', commit ? 'border-white/10' : 'border-danger/70')}
@@ -463,7 +463,7 @@ export function ActionBar({
   // Bet/Raise, the chips of the amount refused beside its name, as the caption has them in the bar's row).
   const summary = (
     <p className={cx('flex min-w-0 flex-1 px-1', column ? 'flex-col justify-center' : 'items-baseline gap-2')}>
-      <span className="shrink-0 text-[10px] font-semibold uppercase leading-3 tracking-wider text-ink-300">
+      <span className="shrink-0 text-[11px] font-medium leading-3 text-ink-300">
         {amountLabel}
         {column && !commit && amount > 0 && inChips && <> {inChips}</>}
       </span>
@@ -505,9 +505,10 @@ export function ActionBar({
           type="button"
           onClick={() => pick(p.value)}
           className={cx(
-            'jc-tap rounded-lg border font-semibold text-gold-300 hover:bg-gold-500/20',
+            // Neutral until picked: gold is the amount set, not every way to set one.
+            'jc-tap rounded-lg border font-semibold transition-colors',
             column ? 'h-10 px-0.5 text-[11px] leading-tight' : 'h-10 text-xs',
-            amount === p.value ? 'border-gold-400 bg-gold-500/25' : 'border-gold-500/30 bg-gold-500/10',
+            amount === p.value ? 'border-gold-400 bg-gold-500/20 text-gold-300' : 'border-white/12 bg-white/[0.04] text-ink-100 hover:border-white/25 hover:bg-white/[0.08]',
           )}
         >
           {p.label}
@@ -518,8 +519,9 @@ export function ActionBar({
   );
   const bar = (
     <div ref={root} className={cx('pointer-events-auto flex w-full flex-col', !column && 'sm:w-[26rem]')} data-testid="action-bar" data-raise-open={open ? '' : undefined}>
-      {/* Shown only on my turn: a gold edge says the buttons are live. */}
-      <div className={cx('relative flex flex-col rounded-2xl border border-gold-400/60 bg-ink-950/85 shadow-[0_0_14px_rgba(230,197,107,0.22)] backdrop-blur-md', column ? 'gap-1 p-1.5' : 'gap-1.5 p-2')}>
+      {/* Shown only on my turn: a gold hairline along its top says the buttons are live. Solid, no glow or blur: the
+          buttons carry the colour. */}
+      <div className={cx('relative flex flex-col rounded-2xl border border-white/10 bg-ink-900/95 shadow-[inset_0_1px_0_rgba(220,194,131,0.55),0_12px_32px_-12px_rgba(0,0,0,0.9)]', column ? 'gap-1 p-1.5' : 'gap-1.5 p-2')}>
         {/* Over the card's top line, so the bar (and the table above it) does not move, and kept in the dock, which
             scrolls and would cut what stands above it. */}
         <p role="status" aria-live="polite" className="sr-only" data-testid="action-sending">

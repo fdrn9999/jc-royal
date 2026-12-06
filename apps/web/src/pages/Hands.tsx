@@ -154,7 +154,7 @@ export function HandsPage() {
   return (
     <div className="flex flex-col gap-6">
       <div className="flex items-center justify-between gap-3">
-        <h1 className="text-xl font-extrabold tracking-[0.04em] jc-gold-text">{t('hands.title')}</h1>
+        <h1 className="text-xl font-bold text-ivory">{t('hands.title')}</h1>
         <Link to="/me" className="jc-tap -my-2.5 inline-flex min-h-10 items-center text-sm text-gold-300 hover:underline">
           ← {t('nav.me')}
         </Link>

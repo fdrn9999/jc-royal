@@ -100,8 +100,8 @@ function PeriodStats({ ps }: { ps: StatsDto }) {
       <RatioStat label={t('me.wtsd')} ratio={ps.wtsd} hint={t('me.wtsdHint')} testid="stats-wtsd" />
       <RatioStat label={t('me.wsd')} ratio={ps.wsd} hint={t('me.wsdHint')} testid="stats-wsd" />
       <MoreStats st={ps} />
-      <div className="col-span-2 rounded-xl border border-white/5 bg-ink-850/80 px-4 py-3 md:col-span-3">
-        <div className="text-[11px] font-semibold uppercase tracking-[0.14em] text-ink-400">{t('me.bestHand')}</div>
+      <div className="col-span-2 rounded-lg border border-line bg-ink-850 px-4 py-3 md:col-span-3">
+        <div className="text-xs font-medium text-ink-300">{t('me.bestHand')}</div>
         {ps.bestHand ? (
           <div className="mt-2 flex flex-wrap items-center gap-3">
             <span className="font-semibold text-gold-300">{t(`hand.${handLabelKey(ps.bestHand.rankClass, ps.bestHand.cards)}` as MsgKey)}</span>
@@ -428,9 +428,10 @@ export function MePage() {
             <div className="jc-divider my-5" />
             <h3 className="mb-2 text-sm font-semibold">{t('me.sessions')}</h3>
             <Failed x={sessions} />
-            <ul className="flex flex-col gap-2">
+            {/* Ruled rows inside the panel, not a box per device. */}
+            <ul className="flex flex-col divide-y divide-line">
               {sessions.data?.map((ss) => (
-                <li key={ss.id} className="flex items-center justify-between gap-2 rounded-lg bg-black/25 px-3 py-2 text-xs">
+                <li key={ss.id} className="flex items-center justify-between gap-2 py-2 text-xs">
                   {/* The browser may be cut short to the row; when it was last seen never is. */}
                   <div className="min-w-0">
                     <div className="truncate text-ink-300">
@@ -517,7 +518,7 @@ export function HandDetailPage() {
   return (
     <div className="flex flex-col gap-6">
       <div className="flex items-center justify-between">
-        <h1 className="text-xl font-extrabold tracking-[0.04em] jc-gold-text">{t('replay.title', { n: data.handNumber })}</h1>
+        <h1 className="text-xl font-bold text-ivory">{t('replay.title', { n: data.handNumber })}</h1>
         <Link to={back.to} onClick={back.onClick} className="jc-tap shrink-0 py-2 text-sm text-gold-300 hover:underline" data-testid="hand-back">
           ← {back.from?.startsWith('/me/hands') ? t('hands.title') : t('nav.me')}
         </Link>

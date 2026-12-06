@@ -180,7 +180,7 @@ export function QuickPlayPanel({
   const bigBlind = f.bigBlind;
 
   return (
-    <section className="jc-panel flex flex-col gap-3 border-gold-500/30 p-4 sm:p-5" data-testid="quick-play" aria-labelledby="quick-title">
+    <section className="jc-panel flex flex-col gap-3 p-4 sm:p-5" data-testid="quick-play" aria-labelledby="quick-title">
       <div className="flex flex-col gap-3 lg:flex-row lg:items-end">
         <div className="min-w-0 lg:w-80 lg:shrink-0">
           <h2 id="quick-title" className="font-bold text-ivory">
@@ -191,11 +191,11 @@ export function QuickPlayPanel({
         </div>
         <div className="flex min-w-0 flex-1 flex-col gap-3 sm:flex-row sm:items-end">
           <div className="flex flex-col gap-1.5">
-            <span className="text-xs font-semibold uppercase tracking-[0.12em] text-ink-300">{t('quick.seats')}</span>
+            <span className="text-xs font-medium text-ink-300">{t('quick.seats')}</span>
             <Choice label={t('quick.seats')} value={f.maxSeats} options={SEATS} onChange={(maxSeats) => set({ maxSeats })} render={(n) => (n ? t('room.seatsN', { n }) : t('quick.any'))} testid="quick-seats" />
           </div>
           <label className="flex min-w-0 flex-col gap-1.5 sm:w-40">
-            <span className="text-xs font-semibold uppercase tracking-[0.12em] text-ink-300">{t('lobby.blinds')}</span>
+            <span className="text-xs font-medium text-ink-300">{t('lobby.blinds')}</span>
             <select
               value={bigBlind}
               onChange={(e) => set({ bigBlind: Number(e.target.value) })}

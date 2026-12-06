@@ -138,6 +138,9 @@ function useLobbyTables() {
   return { tables, error, refresh };
 }
 
+/** A one-line link above the lobby (the tutorial, a tournament, a seat of mine): a row, not a banner card. */
+const PROMO = 'jc-tap flex min-w-0 items-center gap-3 rounded-lg border bg-ink-800 px-3 py-2 transition-colors';
+
 /**
  * Tournaments from the lobby (the navigation also has them, on a phone as the second tab). Asked once per visit, not
  * polled: the viewer's own tournament, if any, names itself; otherwise the card just describes them.
@@ -159,12 +162,12 @@ function TournamentCard() {
   return (
     <Link
       to={live ? `/table/${mine.tableId}` : mine ? `/tournaments/${mine.id}` : '/tournaments'}
-      className="jc-panel jc-tap flex items-center gap-3 p-4 transition hover:border-gold-400/60"
+      className={cx(PROMO, 'border-line hover:border-white/20')}
       data-testid="lobby-tournaments"
     >
-      <span className="grid size-11 shrink-0 place-items-center rounded-xl bg-gold-500/15 text-gold-300"><TrophyIcon className="size-6" /></span>
+      <TrophyIcon className="size-5 shrink-0 text-gold-300" />
       <span className="min-w-0 flex-1">
-        <span className="block font-bold text-ivory">{t('tn.lobbyTitle')}</span>
+        <span className="block text-sm font-semibold text-ivory">{t('tn.lobbyTitle')}</span>
         <span className="block truncate text-xs text-ink-300">
           {mine ? t('tn.lobbyMine', { name: mine.name, status: t(`tn.status.${mine.status}` as MsgKey) }) : t('tn.lobbyBody')}
         </span>
@@ -185,7 +188,7 @@ function MyGames({ tables }: { tables: LobbyTableDto[] }) {
   return (
     <section id="lobby-my-games" className="flex scroll-mt-20 flex-col gap-2" aria-labelledby="lobby-my-games-title" data-testid="lobby-my-games">
       <div className="flex flex-wrap items-baseline justify-between gap-x-3 gap-y-0.5">
-        <h2 id="lobby-my-games-title" className="text-sm font-bold tracking-wide text-gold-300">{t('lobby.myGames')}</h2>
+        <h2 id="lobby-my-games-title" className="text-sm font-semibold text-ivory">{t('lobby.myGames')}</h2>
         {tables.some((tb) => !waits(tb)) && <p className="text-xs text-ink-300">{t('lobby.myGamesHint')}</p>}
         {tables.some(waits) && <p className="text-xs text-ink-300">{t('lobby.myWaitHint')}</p>}
       </div>
@@ -197,16 +200,14 @@ function MyGames({ tables }: { tables: LobbyTableDto[] }) {
             key={tb.id}
             to={`/table/${tb.id}`}
             state={p?.status === 'waiting' ? RESUME_WAIT : RESUME}
-            className="jc-panel jc-tap flex min-w-0 items-center gap-3 border-gold-500/40 p-4 transition hover:border-gold-400/70"
+            className={cx(PROMO, 'border-gold-500/40 hover:border-gold-400/70')}
             data-testid="lobby-my-game"
             data-table={tb.id}
             data-kind={p?.status === 'waiting' ? 'wait' : 'seat'}
           >
-            <span className="grid size-11 shrink-0 place-items-center rounded-xl bg-gold-500/15 text-gold-300">
-              {p?.status === 'waiting' ? <HourglassIcon className="size-6" /> : <UserIcon className="size-6" />}
-            </span>
+            {p?.status === 'waiting' ? <HourglassIcon className="size-5 shrink-0 text-gold-300" /> : <UserIcon className="size-5 shrink-0 text-gold-300" />}
             <span className="min-w-0 flex-1">
-              <span className="block truncate font-bold text-ivory">{tb.name}</span>
+              <span className="block truncate text-sm font-semibold text-ivory">{tb.name}</span>
               <span className="block truncate text-xs text-ink-300">
                 {p?.status === 'waiting' ? t('lobby.myWaitLine', { blinds, n: p.position }) : t('lobby.myGameLine', { blinds, seated: tb.seated, max: tb.maxSeats })}
               </span>
@@ -351,21 +352,25 @@ function Lobby() {
   return (
     <div className="flex flex-col gap-6">
       <MyGames tables={myGames} />
-      {!tutorialComplete(academy) && (
-        <Link to="/academy" className="jc-panel jc-tap flex items-center gap-3 border-gold-500/30 p-4 transition hover:border-gold-400/60" data-testid="lobby-academy">
-          <span className="grid size-11 shrink-0 place-items-center rounded-xl bg-gold-500/15 text-xl text-gold-300">♠</span>
-          <span className="min-w-0 flex-1">
-            <span className="block font-bold text-ivory">{t('lobby.academyTitle')}</span>
-            <span className="block text-xs text-ink-300">{t('lobby.academyBody')}</span>
-          </span>
-          <span className="hidden shrink-0 text-sm font-semibold text-gold-300 sm:inline">{t('lobby.academyCta')} →</span>
-        </Link>
-      )}
-      <TournamentCard />
+      {/* The tutorial and the tournament: two short rows, side by side where there is room, so the tables start on the
+          first screen of a phone. */}
+      <div className={cx('grid gap-2', !tutorialComplete(academy) && 'sm:grid-cols-2')}>
+        {!tutorialComplete(academy) && (
+          <Link to="/academy" className={cx(PROMO, 'border-line hover:border-white/20')} data-testid="lobby-academy">
+            <span aria-hidden className="w-5 shrink-0 text-center text-lg leading-none text-gold-300">♠</span>
+            <span className="min-w-0 flex-1">
+              <span className="block text-sm font-semibold text-ivory">{t('lobby.academyTitle')}</span>
+              <span className="block text-xs text-ink-300">{t('lobby.academyBody')}</span>
+            </span>
+            <span className="hidden shrink-0 text-sm font-semibold text-gold-300 sm:inline">{t('lobby.academyCta')} →</span>
+          </Link>
+        )}
+        <TournamentCard />
+      </div>
       <div className="flex flex-col gap-4 sm:flex-row sm:items-end sm:justify-between">
         <div className="flex items-start justify-between gap-3">
           <div className="min-w-0">
-            <h1 className="text-2xl font-extrabold tracking-[0.04em] jc-gold-text">{t('lobby.title')}</h1>
+            <h1 className="text-xl font-bold text-ivory sm:text-2xl">{t('lobby.title')}</h1>
             <p className="mt-1 text-sm text-ink-300">{t('app.virtual')}</p>
           </div>
           <Button size="sm" variant="outline" className="min-h-10 shrink-0 sm:hidden" disabled={!!paused} onClick={() => setCreating(true)} data-testid="room-create-open">
@@ -471,7 +476,7 @@ function Lobby() {
         </Empty>
       )}
 
-      <div className="grid gap-4 sm:grid-cols-2 xl:grid-cols-3">
+      <div className="grid gap-3 sm:grid-cols-2 lg:grid-cols-3">
         {shown.map((tb) => {
           const st = statusOf(tb);
           const full = tb.seated >= tb.maxSeats;
@@ -484,13 +489,13 @@ function Lobby() {
           return (
             <article
               key={tb.id}
-              className={cx('jc-panel group flex min-w-0 flex-col gap-4 p-5 transition hover:border-gold-500/40', (seatedHere || entry === 'waiting') && 'border-gold-500/40')}
+              className={cx('jc-panel group flex min-w-0 flex-col gap-3 p-4 transition-colors hover:border-white/20', (seatedHere || entry === 'waiting') && 'border-gold-500/40')}
               data-testid="lobby-table"
               data-table={tb.id}
             >
               <header className="flex items-start justify-between gap-3">
                 <div className="min-w-0">
-                  <h2 className="truncate text-lg font-bold text-ivory">{tb.name}</h2>
+                  <h2 className="truncate text-base font-bold text-ivory">{tb.name}</h2>
                   <div className="mt-1 flex flex-wrap gap-1.5">
                     <Badge tone={st === 'playing' ? 'green' : st === 'waiting' ? 'gold' : 'neutral'}>
                       {st === 'playing' && <span className="size-1.5 rounded-full bg-success jc-pulse-gold" />}
@@ -519,11 +524,11 @@ function Lobby() {
                 </div>
                 <div className="flex shrink-0 items-start gap-1">
                   <div className="text-right">
-                    <div className="font-mono text-2xl font-semibold text-gold-300 tabular-nums">
+                    <div className="font-mono text-xl font-semibold text-ivory tabular-nums">
                       {tb.seated}
                       <span className="text-base text-ink-400">/{tb.maxSeats}</span>
                     </div>
-                    <div className="text-[11px] uppercase tracking-wider text-ink-400">{t('lobby.players')}</div>
+                    <div className="text-xs text-ink-300">{t('lobby.players')}</div>
                     {tb.bots > 0 && (
                       <div className="whitespace-nowrap text-[11px] text-ink-300" data-testid="lobby-humans-bots">
                         {t('lobby.humansBots', { humans: tb.seated - tb.bots, bots: tb.bots })}
@@ -542,16 +547,17 @@ function Lobby() {
                   </button>
                 </div>
               </header>
-              <dl className="grid grid-cols-2 gap-3 text-sm">
-                <div className="rounded-lg bg-black/25 px-3 py-2">
-                  <dt className="text-[11px] uppercase tracking-wider text-ink-400">{t('lobby.blinds')}</dt>
-                  <dd className="font-mono font-semibold tabular-nums">
+              {/* Two facts on one ruled line, not two boxes inside the card. */}
+              <dl className="grid grid-cols-2 gap-x-4 border-t border-line pt-3 text-sm">
+                <div>
+                  <dt className="text-xs text-ink-300">{t('lobby.blinds')}</dt>
+                  <dd className="font-mono font-semibold text-ivory tabular-nums">
                     {formatChips(tb.smallBlind)} / {formatChips(tb.bigBlind)}
                   </dd>
                 </div>
-                <div className="rounded-lg bg-black/25 px-3 py-2">
-                  <dt className="text-[11px] uppercase tracking-wider text-ink-400">{t('lobby.buyin')}</dt>
-                  <dd className="font-mono font-semibold tabular-nums">
+                <div>
+                  <dt className="text-xs text-ink-300">{t('lobby.buyin')}</dt>
+                  <dd className="font-mono font-semibold text-ivory tabular-nums">
                     {formatChips(tb.minBuyIn, true)} – {formatChips(tb.maxBuyIn, true)}
                   </dd>
                 </div>
