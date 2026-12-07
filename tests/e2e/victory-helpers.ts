@@ -125,7 +125,11 @@ async function release(p: Page) {
   });
 }
 
-/** Pictures of the page's next banner (the `n`th, from 0) at its start, middle and end, and after its moment. */
+/**
+ * Pictures of the page's next banner (the `n`th, from 0) at its start, middle and end, and after its moment. They are
+ * taken at CSS pixels: at a phone's device scale each one cost about 1 s on CI (0.5 s here), and the five of them ate the
+ * 6 s the big pot's result stands, which the win-effects check after them needs.
+ */
 async function shootBanner(p: Page, n: number, name: string) {
   await p.waitForFunction((n) => (window as unknown as { __vic: Vic }).__vic.banners.length > n, n, { timeout: 120_000, polling: 'raf' });
   for (const [label, ms] of [
@@ -134,11 +138,11 @@ async function shootBanner(p: Page, n: number, name: string) {
     ['end', 1500],
   ] as const) {
     await holdAt(p, ms);
-    await p.screenshot({ path: test.info().outputPath(`${name}-${label}.png`) });
+    await p.screenshot({ path: test.info().outputPath(`${name}-${label}.png`), scale: 'css' });
   }
   await release(p);
   await p.waitForFunction((n) => performance.now() - (window as unknown as { __vic: Vic }).__vic.banners[n as number]!.at > 2200, n);
-  await p.screenshot({ path: test.info().outputPath(`${name}-after.png`) });
+  await p.screenshot({ path: test.info().outputPath(`${name}-after.png`), scale: 'css' });
 }
 
 /**
@@ -190,7 +194,7 @@ export async function victoryScenario(browser: Browser, mobile: boolean) {
     expect((await vic(c.page)).banners.length).toBeGreaterThan(1);
   }).toPass({ timeout: 150_000 });
   await shootBanner(a.page, 1, `victory-${tag}-big`);
-  await c.page.screenshot({ path: test.info().outputPath(`victory-${tag}-big-spectator.png`) });
+  await c.page.screenshot({ path: test.info().outputPath(`victory-${tag}-big-spectator.png`), scale: 'css' });
   // The win effects turned off and on again while the result stands (a bust's result stays 6 s after its scene; one
   // winner, else a split's next deal may come first): the banner is back as it is, standing still (BIG POT WIN, its
   // amount at once), its moment never again (and its fanfare not either: checked with the rest below).
