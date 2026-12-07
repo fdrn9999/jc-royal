@@ -23,17 +23,21 @@ test('mobile: the trust badges wrap inside the phone, tappable, above the bottom
   expect(await widerThanDevice(page)).toBe(false);
   await page.screenshot({ path: 'test-results/trust-mobile-page.png', fullPage: true });
 
-  // Signed in: the footer's badges are not under the fixed bottom navigation when scrolled to.
+  // Signed in: the footer's badges are not under the fixed bottom navigation when scrolled to. The lobby's room list can
+  // come in after the scroll to the bottom and push the footer out of view (seen on CI, 194 ms after it): scrolled again
+  // until the page stands, and a badge under the bar still fails once the time is up.
   const { page: me } = await signUp(browser, { mobile: true });
   const footer = me.getByTestId('trust-badges');
   await footer.scrollIntoViewIfNeeded();
-  await me.evaluate(() => window.scrollTo(0, document.documentElement.scrollHeight));
-  await me.waitForTimeout(300);
-  for (const link of await footer.getByRole('link').all()) {
-    const box = (await link.boundingBox())!;
-    const hit = await me.evaluate(([x, y]) => document.elementFromPoint(x!, y!)?.closest('[data-testid^="trust-"]')?.getAttribute('data-testid') ?? null, [box.x + box.width / 2, box.y + box.height / 2]);
-    expect(hit, `${await link.textContent()} is not covered`).toBe(await link.getAttribute('data-testid'));
-  }
+  await expect(async () => {
+    await me.evaluate(() => window.scrollTo(0, document.documentElement.scrollHeight));
+    await me.waitForTimeout(300);
+    for (const link of await footer.getByRole('link').all()) {
+      const box = (await link.boundingBox())!;
+      const hit = await me.evaluate(([x, y]) => document.elementFromPoint(x!, y!)?.closest('[data-testid^="trust-"]')?.getAttribute('data-testid') ?? null, [box.x + box.width / 2, box.y + box.height / 2]);
+      expect(hit, `${await link.textContent()} is not covered`).toBe(await link.getAttribute('data-testid'));
+    }
+  }).toPass({ timeout: 15_000 });
   expect(await widerThanDevice(me)).toBe(false);
   await me.screenshot({ path: 'test-results/trust-mobile-lobby.png' });
 });
