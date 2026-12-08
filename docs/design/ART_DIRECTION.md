@@ -1,5 +1,8 @@
 # JC-ROYAL art direction (2.0)
 
+> **Superseded in part by JC-ROYAL 3.0.** The felt texture, the brass bead and the header-strip-only navigation below
+> are gone; see `ROYAL3_ART_DIRECTION.md` and `ROYAL3_DESIGN_SYSTEM.md`. This page is kept as the record of 2.0.
+
 **Restrained luxury, game first.** A dark room and a lit table made of real materials: felt, a leather rail, a brass
 bead, card stock and clay chips. Around the table the interface is flat, neutral and dense, and it stays out of the way.
 Gold is a signal, not a background colour.
@@ -32,8 +35,8 @@ identity:
 |---|---|---|
 | Room | Theme `--t-bg`: a dark radial with a faint pool of light on the floor under the table (`--t-floor-light`) | `styles.css` themes |
 | Rail | Was a flat bright-gold ring. Now a dark padded rail per theme (royal: black leather; emerald: walnut; crimson: oxblood; sapphire: navy). Its top edge catches light, its underside rolls into shadow, and it casts a drop shadow on the floor. | `--t-rail`, `.jc-rail` |
-| Bead | A 1.5px line of the theme's metal between rail and cloth | `.jc-rail-trim`, `--t-trim` |
-| Cloth | The theme's felt radial, a self-made grain tile, a soft light above the middle and a vignette toward the rail | `.jc-felt-cloth`, `felt-texture.webp` |
+| Bead | A 1.5px line of the theme's metal between rail and cloth. **Removed in 3.0** (`ROYAL3_ART_DIRECTION.md`). | was `.jc-rail-trim`, `--t-trim` |
+| Cloth | The theme's felt radial, a self-made grain tile, a soft light above the middle and a vignette toward the rail. **3.0 removed the grain tile, the vignette and the blend layer: the cloth is matte** (`ROYAL3_ART_DIRECTION.md`). | was `.jc-felt-cloth`, `felt-texture.webp` |
 | Cards | Classic face unchanged (ivory stock, pinned by test). It gains a contact shadow plus a soft drop, a lighter gloss, a crisp 2px gold ring with a lift for winning cards (was a wide glow), and a gold-lattice back retuned to champagne. | `.jc-card*` |
 | Chips | Flat discs became clay chips: six edge spots, an inlay ring, a two-step edge for thickness and a contact shadow, so a stack reads as a stack | `.jc-chip` |
 | Seat plates | Solid rounded rectangle (was a translucent pill with backdrop blur). The stack is in ivory (was mint). The avatar is neutral, with the role ring kept. Only my seat, the actor and the winner use gold. | `Seat.tsx` |
