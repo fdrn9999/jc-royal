@@ -17,7 +17,8 @@ was measured as described; nothing is estimated. What was not measured is listed
   device clock is behind the server's (`timerGone` in `Seat.tsx`), and the script's wait for the fold confirmation
   between runs. Neither touches a measured window: the local server and the browser share one clock, so the bar
   starts where it did, and the confirmation is handled after a window ends. The eight-run live-desktop sets are of the
-  final code.
+  code before one later fix: the action bar's top padding went back to `main`'s (2 px less, a static size, no
+  animation; see the redesign report's Verification). Nothing was measured again after it.
 - **Scenarios.**
 
 | Scenario | Screen | CPU | What happens |

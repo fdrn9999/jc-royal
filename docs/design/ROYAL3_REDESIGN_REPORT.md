@@ -170,6 +170,13 @@ changed are listed above, none loosened) and its specs run again green, and the 
 turn-clock: 11 tests; the timer and dock specs: 21 tests) all passed. The whole suite (both browser projects) was not
 run on this laptop; it runs in the pull request's CI.
 
+The pull request's first CI run failed one test, `academy.spec.ts` "real table: … beginner mode shows the current
+hand": at 1440×900 on a beginner's turn, the street's note (`stage-note`) was missing. The dock clock's first version
+had added 2 px to the action bar's top padding; a beginner's band is of one height, so the notes above the bar had
+2 px less, and `useNotesFit` stepped down once more, past the street's note (about 104 px needed, 102 px left). It
+failed the same way on this laptop and passed on `main`. The clock lies over the bar's edge (absolutely placed), so
+the padding went back to `main`'s, the bar is as tall as on `main`, and the test passes; no test was changed.
+
 Screenshots: `node tests/visual/capture-royal3.mjs <label>` against `node tests/e2e/server.mjs` (local, seeded, never
 production), written to `tests/visual/out-royal3/<label>/` (git-ignored): the guest pages, the lobby, the phone pages,
 and the 6-seat, 9-seat and heads-up tables at 360×640 to 1920×1080, `main` and this branch side by side. Each pair was

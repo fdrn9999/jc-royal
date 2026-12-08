@@ -526,8 +526,9 @@ export function ActionBar({
     <div ref={root} className={cx('pointer-events-auto flex w-full flex-col', !column && 'sm:w-[26rem]')} data-testid="action-bar" data-raise-open={open ? '' : undefined}>
       {/* Shown only on my turn, so it says the buttons are live: the raised surface, a gold edge along its top and the
           turn's clock running on that edge (the same clock as my plate's). Solid, no glow or blur: the buttons carry
-          the colour. */}
-      <div className={cx('relative flex flex-col rounded-xl border border-gold-500/30 bg-ink-800 shadow-[inset_0_2px_0_rgba(220,194,131,0.7),0_18px_40px_-16px_rgba(0,0,0,0.95)]', column ? 'gap-1 p-1.5 pt-2' : 'gap-1.5 p-2 pt-2.5')}>
+          the colour. The clock lies over the edge (absolute), so the bar is as tall as without it: a beginner's notes
+          above it are given the room they had (useNotesFit). */}
+      <div className={cx('relative flex flex-col rounded-xl border border-gold-500/30 bg-ink-800 shadow-[inset_0_2px_0_rgba(220,194,131,0.7),0_18px_40px_-16px_rgba(0,0,0,0.95)]', column ? 'gap-1 p-1.5' : 'gap-1.5 p-2')}>
         {dockClock}
         {/* Over the card's top line, so the bar (and the table above it) does not move, and kept in the dock, which
             scrolls and would cut what stands above it. */}
