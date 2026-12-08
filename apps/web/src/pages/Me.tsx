@@ -100,7 +100,7 @@ function PeriodStats({ ps }: { ps: StatsDto }) {
       <RatioStat label={t('me.wtsd')} ratio={ps.wtsd} hint={t('me.wtsdHint')} testid="stats-wtsd" />
       <RatioStat label={t('me.wsd')} ratio={ps.wsd} hint={t('me.wsdHint')} testid="stats-wsd" />
       <MoreStats st={ps} />
-      <div className="col-span-2 rounded-lg border border-line bg-ink-850 px-4 py-3 md:col-span-3">
+      <div className="col-span-2 border-t border-line pt-3 md:col-span-3">
         <div className="text-xs font-medium text-ink-300">{t('me.bestHand')}</div>
         {ps.bestHand ? (
           <div className="mt-2 flex flex-wrap items-center gap-3">
@@ -267,7 +267,7 @@ export function MePage() {
         </div>
       </div>
 
-      <div className="grid grid-cols-2 gap-3 sm:grid-cols-4" data-testid="me-kpis">
+      <div className="jc-panel grid grid-cols-2 gap-x-6 gap-y-4 px-5 py-4 sm:grid-cols-4" data-testid="me-kpis">
         <Stat
           label={t('common.balance')}
           value={

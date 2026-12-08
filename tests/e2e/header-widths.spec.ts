@@ -4,14 +4,22 @@ import { signUp, test, widerThanDevice } from './helpers';
 /**
  * The signed-in header between the phone layout (bottom tabs below 640px) and a wide window. Six links plus the
  * wordmark, balance, inbox, language switch, settings and logout did not fit there: Korean labels broke one letter a
- * line and in English the page grew wider than the window, pushing the settings and logout out of it.
+ * line and in English the page grew wider than the window, pushing the settings and logout out of it. From 1280px the
+ * six links stand in the side nav instead (the header is then the status bar), held to the same: whole labels, inside
+ * the window.
  */
 const WIDTHS = [640, 700, 768, 844, 915, 1024, 1280, 1440];
+/** Where the side nav takes the links from the header strip (AppShell's WIDE). */
+const SIDE_NAV_FROM = 1280;
 
-/** Labels of the header's links and buttons that wrapped onto a second line, and controls that leave the window. */
+/**
+ * Labels of the header's links and buttons (and the side nav's, when it holds the links) that wrapped onto a second line,
+ * and controls that leave the window.
+ */
 function headerProblems(page: Page) {
   return page.evaluate(() => {
     const row = document.querySelector('header')!.firstElementChild!;
+    const side = document.querySelector('[data-testid=side-nav]');
     const shown = (el: Element) => getComputedStyle(el).display !== 'none' && el.getBoundingClientRect().width > 0;
     // A label wrapped when one of its text nodes lays out on more than one line (a badge beside it is another node).
     const wraps = (el: Element) => {
@@ -24,13 +32,13 @@ function headerProblems(page: Page) {
       }
       return false;
     };
-    const nav = row.querySelector('nav')!;
-    const controls = Array.from(row.querySelectorAll('a,button')).filter(shown);
+    const nav = row.querySelector('[data-testid=header-nav]');
+    const controls = [...Array.from(row.querySelectorAll('a,button')), ...Array.from(side?.querySelectorAll('a') ?? [])].filter(shown);
     return {
       wrapped: controls.filter(wraps).map((el) => el.textContent!.trim()),
       // A link scrolled out of the strip is clipped by it, not outside the window.
       outside: controls
-        .filter((el) => !nav.contains(el))
+        .filter((el) => !nav?.contains(el))
         .filter((el) => {
           const x = el.getBoundingClientRect();
           return x.left < 0 || x.right > window.innerWidth;
@@ -43,7 +51,8 @@ function headerProblems(page: Page) {
 async function checkWidths(page: Page, lang: string) {
   for (const width of WIDTHS) {
     await page.setViewportSize({ width, height: 700 });
-    await expect(page.getByTestId('header-nav')).toBeVisible();
+    await expect(page.getByTestId(width >= SIDE_NAV_FROM ? 'side-nav' : 'header-nav')).toBeVisible();
+    if (width >= SIDE_NAV_FROM) await expect(page.getByTestId('side-nav').getByRole('link')).toHaveCount(6);
     expect(await widerThanDevice(page), `${lang} ${width}px: page wider than the window`).toBe(false);
     expect(await headerProblems(page), `${lang} ${width}px`).toEqual({ wrapped: [], outside: [] });
     await expect(page.getByTestId('settings-open')).toBeInViewport({ ratio: 1 });
@@ -77,7 +86,7 @@ test('header between the phone layout and a wide window: no wrapped label, nothi
   // English labels are the longer ones.
   await page.setViewportSize({ width: 1440, height: 900 });
   await Promise.all([page.waitForResponse((r) => r.url().endsWith('/api/auth/me') && r.request().method() === 'PATCH'), page.getByRole('button', { name: 'EN', exact: true }).click()]);
-  await expect(page.getByTestId('header-nav')).toContainText('Tournaments');
+  await expect(page.getByTestId('side-nav')).toContainText('Tournaments');
   await checkWidths(page, 'en');
   await page.setViewportSize({ width: 844, height: 700 });
   await page.screenshot({ path: test.info().outputPath('header-844-en.png'), clip: { x: 0, y: 0, width: 844, height: 64 } });

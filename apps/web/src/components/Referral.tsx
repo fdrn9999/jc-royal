@@ -230,7 +230,7 @@ export function ReferralCard({ onPaid }: { onPaid?: () => unknown }) {
               </span>
             </div>
             <LinkShare data={{ title: tr('shareTitle'), text: tr('shareText', { code: data.code }), url: data.link }} label={tr('link')} hint={tr('linkHint')} testId="referral-link" />
-            <div className="flex flex-col gap-1 rounded-lg border border-white/10 bg-ink-850/60 px-3 py-2.5 text-sm" data-testid="referral-terms">
+            <div className="flex flex-col gap-1 border-l-2 border-line-strong py-0.5 pl-3 text-sm" data-testid="referral-terms">
               {on ? (
                 <>
                   <p className="text-ink-100">

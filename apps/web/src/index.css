@@ -6,3 +6,20 @@
 input[type='date'] {
   color-scheme: dark;
 }
+
+/*
+ * No box in a box (ROYAL 3): inside a panel a figure is a label over its number and an empty list is a line of text,
+ * not another bordered card. Here, not in @jc/ui, so the admin console keeps its look; unlayered, so it wins over the
+ * utilities the two carry.
+ */
+.jc-panel .jc-stat {
+  border: 0;
+  border-radius: 0;
+  background: none;
+  padding: 0;
+}
+.jc-panel .jc-empty {
+  border: 0;
+  border-radius: 0;
+  padding: 1.5rem 0;
+}

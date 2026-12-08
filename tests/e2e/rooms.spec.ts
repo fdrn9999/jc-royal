@@ -67,3 +67,26 @@ test('rooms: a member opens a private room from the lobby, is marked as host, re
   await guest.page.goto('/');
   await expect(guest.page.getByTestId('lobby-table').filter({ hasText: 'E2E 새 이름' })).toHaveCount(0);
 });
+
+test('rooms: a create dialog whose code will not load says so with a retry, and the retry brings the form back', async ({ browser }) => {
+  const { page } = await signUp(browser);
+  // The dialog loads after the lobby (Lobby.tsx, lazyPart): its file refused, as on a dropped connection or a deploy.
+  let refused = 0;
+  const chunk = /\/assets\/Rooms-[^/]+\.js$/;
+  await page.context().route(chunk, (route) => {
+    refused++;
+    return route.abort();
+  });
+  await page.goto('/');
+  await page.getByTestId('room-create-open-wide').click();
+  const dialog = page.getByRole('dialog');
+  await expect(dialog.getByTestId('room-create-failed')).toBeVisible();
+  await expect(dialog.getByTestId('room-name')).toHaveCount(0);
+  expect(refused).toBeGreaterThan(0);
+
+  await page.context().unroute(chunk);
+  // The retry loads the page again (as the share dialog's does).
+  await Promise.all([page.waitForEvent('load'), dialog.getByTestId('room-create-failed-retry').click()]);
+  await page.getByTestId('room-create-open-wide').click();
+  await expect(page.getByRole('dialog').getByTestId('room-name')).toBeVisible();
+});
