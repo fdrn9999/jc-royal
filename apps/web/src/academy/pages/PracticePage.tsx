@@ -253,7 +253,7 @@ function PracticeTable({ id, onAgain }: { id: ScenarioId; onAgain: () => void })
 
   return (
     <div className="fixed inset-0 flex flex-col overflow-hidden" style={{ background: 'var(--t-bg)' }} data-testid="practice-table" data-scenario={sc.id}>
-      <header className="jc-game-surface z-40 flex h-14 shrink-0 items-center gap-2 border-b border-gold-500/10 bg-ink-950/70 px-3 backdrop-blur-md">
+      <header className="jc-game-surface z-40 flex h-14 shrink-0 items-center gap-2 border-b border-line bg-ink-950 px-3">
         <Link to={back.to} onClick={back.onClick} className="jc-tap grid size-10 place-items-center rounded-lg text-ink-200" aria-label={tr(back.from ? UI.toHand : T.list)} data-testid="practice-back">
           <ArrowLeftIcon className="size-5" />
         </Link>

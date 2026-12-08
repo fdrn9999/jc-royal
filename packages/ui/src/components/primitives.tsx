@@ -1,13 +1,10 @@
 import { Fragment, useEffect, useId, useLayoutEffect, useRef, useState, type ButtonHTMLAttributes, type ComponentProps, type ReactNode } from 'react';
 import logo128 from '../../assets/logo-128.webp';
 import logo192 from '../../assets/logo-192.webp';
-import feltTexture from '../../assets/felt-texture.webp';
 import { XIcon } from '../icons';
 import { cx } from '../util';
 
 export const LOGO_SRC = { small: logo128, medium: logo192 };
-/** The table cloth's grain: a self-made tile of low-alpha specks (tools/make-felt-texture.mjs) over any theme's felt. */
-export const FELT_TEXTURE = feltTexture;
 
 export function Logo({ size = 40, withWordmark = false, className }: { size?: number; withWordmark?: boolean; className?: string }) {
   return (
@@ -287,7 +284,7 @@ export function Modal({ open, onClose, title, children, footer, wide, closeLabel
   if (!open) return null;
   return (
     <div className="fixed inset-0 z-[100] flex items-end sm:items-center justify-center p-0 sm:p-4" role="dialog" aria-modal="true">
-      <div className="absolute inset-0 bg-black/70 backdrop-blur-sm animate-fade-in" onClick={onClose} />
+      <div className="absolute inset-0 bg-black/75 animate-fade-in" onClick={onClose} />
       <div ref={ref} className={cx('jc-panel relative w-full animate-rise rounded-b-none sm:rounded-b-[var(--radius-card)] max-h-[92dvh] overflow-auto', wide ? 'sm:max-w-2xl' : 'sm:max-w-md')}>
         <div className="flex items-center justify-between border-b border-line px-5 py-4">
           <h3 className="text-base font-semibold text-ivory">{title}</h3>
@@ -326,7 +323,7 @@ export function Figure({ children }: { children: string }) {
 
 export function Stat({ label, value, sub }: { label: ReactNode; value: ReactNode; sub?: ReactNode }) {
   return (
-    <div className="rounded-lg border border-line bg-ink-850 px-4 py-3">
+    <div className="jc-stat rounded-lg border border-line bg-ink-850 px-4 py-3">
       <div className="text-xs font-medium text-ink-300">{label}</div>
       <div className="mt-1 font-mono text-xl font-semibold text-ivory tabular-nums">{typeof value === 'string' ? <Figure>{value}</Figure> : value}</div>
       {sub && <div className="mt-0.5 text-xs text-ink-400">{sub}</div>}
@@ -335,5 +332,5 @@ export function Stat({ label, value, sub }: { label: ReactNode; value: ReactNode
 }
 
 export function Empty({ children }: { children: ReactNode }) {
-  return <div className="rounded-xl border border-dashed border-line-strong px-4 py-10 text-center text-sm text-ink-300">{children}</div>;
+  return <div className="jc-empty rounded-xl border border-dashed border-line-strong px-4 py-10 text-center text-sm text-ink-300">{children}</div>;
 }

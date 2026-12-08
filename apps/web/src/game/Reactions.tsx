@@ -120,7 +120,7 @@ export function ReactionButton({ tray, solid, header }: { tray: ReactionTrayStat
         'jc-tap grid shrink-0 place-items-center rounded-full border text-xl leading-none hover:bg-white/10 focus-visible:outline-2 focus-visible:outline-gold-400',
         header ? 'size-10' : 'size-11',
         tray.open ? 'border-gold-400/70 bg-gold-500/15' : 'border-white/10',
-        solid && 'pointer-events-auto bg-ink-950/85 shadow-lg backdrop-blur',
+        solid && 'pointer-events-auto bg-ink-900 shadow-lg',
       )}
       aria-label={t('react.open')}
       title={t('react.open')}
@@ -158,7 +158,7 @@ export function ReactionTray({ state, sender, column, side, row }: { state: Reac
       id="react-tray"
       role="group"
       aria-label={t('react.title')}
-      className={cx('pointer-events-auto rounded-2xl border border-gold-500/30 bg-ink-950/95 shadow-2xl backdrop-blur', !side && !row && 'sm:self-end', row ? 'w-full p-0' : column && !side ? 'p-1' : 'p-1.5')}
+      className={cx('pointer-events-auto rounded-xl border border-white/10 bg-ink-800 shadow-float', !side && !row && 'sm:self-end', row ? 'w-full p-0' : column && !side ? 'p-1' : 'p-1.5')}
       data-testid="react-tray"
       data-side={side || row ? '' : undefined}
       data-momentary

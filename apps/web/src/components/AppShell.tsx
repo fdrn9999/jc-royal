@@ -1,9 +1,9 @@
-import { formatChips, Logo, MailIcon, SettingsIcon } from '@jc/ui';
-import { useEffect, useRef, useState, type ReactNode } from 'react';
+import { CircleUserIcon, formatChips, GraduationCapIcon, Logo, MailIcon, MessagesSquareIcon, SettingsIcon, SpadeIcon, TrophyIcon, UsersIcon, type LucideIcon } from '@jc/ui';
+import { useEffect, useRef, useState, useSyncExternalStore, type ReactNode } from 'react';
 import { Link, NavLink, useLocation, useNavigate } from 'react-router';
 import { SettingsModal } from '../game/Panels';
 import { useAuth } from '../lib/auth';
-import { useI18n } from '../lib/i18n';
+import { useI18n, type MsgKey } from '../lib/i18n';
 import { useTopOnNewPage } from '../lib/scroll';
 import { useUnread } from '../lib/unread';
 import { Arrivals } from './Arrivals';
@@ -68,6 +68,28 @@ function CountBadge({ n, testId, className = '' }: { n: number; testId?: string;
   );
 }
 
+/**
+ * The client's sections, in the same order everywhere: the desktop side nav (icon and label), the header strip between
+ * the phone layout and a wide window (label), and the phone's bottom tabs (icon over label).
+ */
+const SECTIONS = [
+  { to: '/', end: true, label: 'nav.lobby', tab: 'nav.lobby', Icon: SpadeIcon },
+  { to: '/tournaments', label: 'nav.tournaments', tab: 'nav.tournamentsTab', Icon: TrophyIcon, id: 'nav-tournaments', tabId: 'nav-tournaments-mobile' },
+  { to: '/academy', label: 'nav.academy', tab: 'nav.academy', Icon: GraduationCapIcon, tabId: 'nav-academy' },
+  { to: '/board', label: 'nav.board', tab: 'nav.board', Icon: MessagesSquareIcon },
+  { to: '/friends', label: 'nav.friends', tab: 'nav.friends', Icon: UsersIcon, id: 'nav-friends', tabId: 'nav-friends-mobile', social: true },
+  { to: '/me', label: 'nav.me', tab: 'nav.me', Icon: CircleUserIcon },
+] as const satisfies readonly { to: string; end?: boolean; label: MsgKey; tab: MsgKey; Icon: LucideIcon; id?: string; tabId?: string; social?: boolean }[];
+
+/** A wide window (Tailwind's xl, 1280px): the sections move from the header strip into the side nav. */
+const WIDE = '(min-width: 80rem)';
+const onWide = (cb: () => void) => {
+  const m = window.matchMedia?.(WIDE);
+  m?.addEventListener('change', cb);
+  return () => m?.removeEventListener('change', cb);
+};
+const readWide = () => window.matchMedia?.(WIDE).matches === true;
+
 export function AppShell({ children }: { children: ReactNode }) {
   const { me, logout } = useAuth();
   const { t } = useI18n();
@@ -75,6 +97,9 @@ export function AppShell({ children }: { children: ReactNode }) {
   const { unread, dmUnread, friendRequests, notifications = 0 } = useUnread(me?.id ?? '');
   const [settings, setSettings] = useState(false);
   const social = dmUnread + friendRequests;
+  // One place for the sections at a time, so each link (and its test id) exists once: the side nav in a wide window, the
+  // header strip below it.
+  const wide = useSyncExternalStore(onWide, readWide, () => false);
   useTopOnNewPage();
   // The current page's link, should the strip cut it (a phone on its side has no scrollbar to say there is more), is
   // brought whole into it: on a new page, and whenever the strip changes size (it shows from 640px, as a phone turns).
@@ -95,7 +120,7 @@ export function AppShell({ children }: { children: ReactNode }) {
     const watch = new ResizeObserver(fit);
     watch.observe(s);
     return () => watch.disconnect();
-  }, [pathname]);
+  }, [pathname, wide]);
   async function signOut() {
     setSettings(false);
     await logout();
@@ -103,111 +128,121 @@ export function AppShell({ children }: { children: ReactNode }) {
   }
   // Six tabs share the row as evenly as their labels allow: a label never wraps or clips (a longer one takes the room
   // it needs from the shorter ones), and below 360px the labels shrink with the width, to 11px at 304px, while the tabs
-  // stay 44px tall. The English labels leave 12–15% of the row spare from 304 to 360px: Linux draws the same font up to
-  // 8% wider than Windows does. Should they still not fit (a wide phone font, enlarged text), the row scrolls sideways
-  // instead of cutting off the last tab. The current tab says so by more than its colour: a bar along its top edge.
+  // stay 44px tall or more. The English labels leave 12–15% of the row spare from 304 to 360px: Linux draws the same font
+  // up to 8% wider than Windows does. Should they still not fit (a wide phone font, enlarged text), the row scrolls
+  // sideways instead of cutting off the last tab. Each tab's icon stands over its label (the label stays the link's first
+  // node, drawn under the icon by the reversed column). The current tab says so by more than its colour: a bar along its
+  // top edge.
   const tab = ({ isActive }: { isActive: boolean }) =>
-    `relative flex-1 whitespace-nowrap px-[3px] py-3 text-center text-[length:clamp(11px,3.62vw,13px)] leading-5 font-semibold ${isActive ? "text-gold-300 after:absolute after:inset-x-[18%] after:top-0 after:h-0.5 after:rounded-full after:bg-gold-400 after:content-['']" : 'text-ink-300'}`;
+    `relative flex flex-1 flex-col-reverse items-center gap-0.5 whitespace-nowrap px-[3px] pb-1.5 pt-2 text-center text-[length:clamp(11px,3.62vw,13px)] leading-4 font-semibold ${isActive ? "text-gold-300 after:absolute after:inset-x-[18%] after:top-0 after:h-0.5 after:rounded-full after:bg-gold-400 after:content-['']" : 'text-ink-300'}`;
   const link = ({ isActive }: { isActive: boolean }) =>
     `relative shrink-0 whitespace-nowrap px-2 py-2.5 text-sm font-semibold transition-colors lg:px-3 ${isActive ? "text-ivory after:absolute after:inset-x-2 after:bottom-0 after:h-0.5 after:rounded-full after:bg-gold-400 after:content-[''] lg:after:inset-x-3" : 'text-ink-300 hover:text-ivory'}`;
+  // The side nav's rows: the current one on the raised surface with a gold bar at its left edge and a gold icon.
+  const side = ({ isActive }: { isActive: boolean }) =>
+    `relative flex h-11 items-center gap-3 rounded-lg px-3 text-sm font-semibold whitespace-nowrap transition-colors ${isActive ? "bg-ink-800 text-ivory before:absolute before:inset-y-2.5 before:left-0 before:w-[3px] before:rounded-full before:bg-gold-400 before:content-[''] [&>svg]:text-gold-300" : 'text-ink-300 hover:bg-white/[0.04] hover:text-ivory'}`;
+  const here = SECTIONS.find((s) => ('end' in s ? pathname === s.to : pathname.startsWith(s.to)));
   return (
-    <div className="min-h-dvh" style={{ background: 'var(--t-bg)' }}>
-      {/* Solid, no blur: a slim bar that reads as the client's frame, not a pane of glass. */}
-      <header className="sticky top-0 z-40 border-b border-line bg-ink-950/95">
-        <div className="relative mx-auto flex h-14 max-w-7xl items-center gap-3 px-4 max-[374px]:gap-1.5 max-[374px]:px-2">
-          <Link to="/" className="-mx-1 shrink-0 px-1" aria-label="JC ROYAL">
-            <Logo size={38} withWordmark className="[&>span]:hidden lg:[&>span]:inline" />
+    <div className="min-h-dvh xl:grid xl:grid-cols-[14rem_minmax(0,1fr)]" style={{ background: 'var(--t-bg)' }}>
+      {/* Wide: the client's frame on the left, the same on every page. Sticky, not fixed (only the phone's tabs are). */}
+      {wide && (
+        <aside className="sticky top-0 flex h-dvh flex-col border-r border-line bg-ink-950" data-testid="side-nav-rail">
+          <Link to="/" className="flex h-14 shrink-0 items-center border-b border-line px-4" aria-label="JC ROYAL">
+            <Logo size={32} withWordmark />
           </Link>
-          {/* Between the phone layout and a wide window the wordmark, language switch and logout (both also in the
-              settings) step aside for the six links; a window narrower still scrolls the links (a thin scrollbar for a
-              mouse) rather than wrapping them. The padding keeps a focused link's outline inside the scrolling strip, and a
-              link reached by Tab is brought fully into it (the browser leaves a half-hidden one as it is). */}
-          <nav
-            ref={strip}
-            className="hidden min-w-0 scroll-px-1 items-center overflow-x-auto p-1 [scrollbar-width:thin] sm:flex lg:ml-2"
-            onFocus={(e) => e.target.scrollIntoView({ block: 'nearest', inline: 'nearest' })}
-            data-testid="header-nav"
-          >
-            <NavLink to="/" end className={link}>
-              {t('nav.lobby')}
-            </NavLink>
-            <NavLink to="/tournaments" className={link} data-testid="nav-tournaments">
-              {t('nav.tournaments')}
-            </NavLink>
-            <NavLink to="/academy" className={link}>
-              {t('nav.academy')}
-            </NavLink>
-            <NavLink to="/board" className={link}>
-              {t('nav.board')}
-            </NavLink>
-            <NavLink to="/friends" className={(a) => `${link(a)} inline-flex items-center gap-1`} data-testid="nav-friends">
-              {t('nav.friends')}
-              <CountBadge n={social} testId="friends-badge" />
-            </NavLink>
-            <NavLink to="/me" className={link}>
-              {t('nav.me')}
-            </NavLink>
+          <nav className="flex flex-col gap-0.5 p-2 pt-3" data-testid="side-nav">
+            {SECTIONS.map((s) => (
+              <NavLink key={s.to} to={s.to} end={'end' in s} className={side} data-testid={'id' in s ? s.id : undefined}>
+                <s.Icon className="size-[18px] shrink-0" />
+                {t(s.label)}
+                {'social' in s && <CountBadge n={social} testId="friends-badge" className="ml-auto" />}
+              </NavLink>
+            ))}
           </nav>
-          {/* Below 375 px a ten-digit wallet, the mail, the bell and the settings fit only with the header's sides,
-              the gap after the logo and the wallet's padding a little narrower and the buttons laid out narrower (the
-              wallet stays whole at 13 px; each button is still a 40 px target). At 320 px the settings target then ends
-              about 4 px inside the screen with the widest monospace digits measured (a wider row widens the phone's
-              layout viewport, and the bottom tabs with it). */}
-          <div className="ml-auto flex shrink-0 items-center gap-2 sm:gap-3">
-            {me && <BalancePill amount={me.balance} />}
-            {me && (
-              <Link to="/messages" className={`${iconButton} relative`} aria-label={`${t('nav.messages')}${unread ? ` (${unread})` : ''}`} data-testid="inbox-link">
-                <MailIcon className="size-5" />
-                <CountBadge n={unread} testId="unread-badge" className="absolute right-0 top-0" />
-              </Link>
-            )}
-            {me && <NotificationBell count={notifications} badge={<CountBadge n={notifications} testId="bell-badge" className="absolute right-0 top-0" />} />}
-            {me && (
-              <span className="hidden lg:inline">
-                <PresenceMenu />
+        </aside>
+      )}
+      <div className="flex min-h-dvh min-w-0 flex-col">
+        {/* Solid, no blur: a slim bar that reads as the client's frame, not a pane of glass. Wide, it is the status bar:
+            where I am, then my wallet, inbox, notifications, presence, language, settings and logout. */}
+        <header className="sticky top-0 z-40 border-b border-line bg-ink-950">
+          <div className="relative mx-auto flex h-14 max-w-7xl items-center gap-3 px-4 max-[374px]:gap-1.5 max-[374px]:px-2 xl:max-w-none xl:px-6">
+            {wide ? (
+              <span className="min-w-0 truncate text-sm font-semibold text-ivory" data-testid="header-section">
+                {here ? t(here.label) : ''}
               </span>
+            ) : (
+              <>
+                <Link to="/" className="-mx-1 shrink-0 px-1" aria-label="JC ROYAL">
+                  <Logo size={38} withWordmark className="[&>span]:hidden lg:[&>span]:inline" />
+                </Link>
+                {/* Between the phone layout and a wide window the wordmark, language switch and logout (both also in the
+                    settings) step aside for the six links; a window narrower still scrolls the links (a thin scrollbar
+                    for a mouse) rather than wrapping them. The padding keeps a focused link's outline inside the
+                    scrolling strip, and a link reached by Tab is brought fully into it (the browser leaves a half-hidden
+                    one as it is). */}
+                <nav
+                  ref={strip}
+                  className="hidden min-w-0 scroll-px-1 items-center overflow-x-auto p-1 [scrollbar-width:thin] sm:flex lg:ml-2"
+                  onFocus={(e) => e.target.scrollIntoView({ block: 'nearest', inline: 'nearest' })}
+                  data-testid="header-nav"
+                >
+                  {SECTIONS.map((s) => (
+                    <NavLink key={s.to} to={s.to} end={'end' in s} className={'social' in s ? (a) => `${link(a)} inline-flex items-center gap-1` : link} data-testid={'id' in s ? s.id : undefined}>
+                      {t(s.label)}
+                      {'social' in s && <CountBadge n={social} testId="friends-badge" />}
+                    </NavLink>
+                  ))}
+                </nav>
+              </>
             )}
-            <span className="hidden xl:inline"><LangToggle /></span>
-            <button type="button" className={iconButton} onClick={() => setSettings(true)} aria-label={t('settings.title')} data-testid="settings-open">
-              <SettingsIcon className="size-5" />
-            </button>
-            {me && (
-              <button className="hidden min-h-10 items-center whitespace-nowrap text-sm text-ink-300 hover:text-ivory lg:inline-flex" onClick={signOut}>
-                {t('nav.logout')}
+            {/* Below 375 px a ten-digit wallet, the mail, the bell and the settings fit only with the header's sides,
+                the gap after the logo and the wallet's padding a little narrower and the buttons laid out narrower (the
+                wallet stays whole at 13 px; each button is still a 40 px target). At 320 px the settings target then
+                ends about 4 px inside the screen with the widest monospace digits measured (a wider row widens the
+                phone's layout viewport, and the bottom tabs with it). */}
+            <div className="ml-auto flex shrink-0 items-center gap-2 sm:gap-3">
+              {me && <BalancePill amount={me.balance} />}
+              {me && (
+                <Link to="/messages" className={`${iconButton} relative`} aria-label={`${t('nav.messages')}${unread ? ` (${unread})` : ''}`} data-testid="inbox-link">
+                  <MailIcon className="size-5" />
+                  <CountBadge n={unread} testId="unread-badge" className="absolute right-0 top-0" />
+                </Link>
+              )}
+              {me && <NotificationBell count={notifications} badge={<CountBadge n={notifications} testId="bell-badge" className="absolute right-0 top-0" />} />}
+              {me && (
+                <span className="hidden lg:inline">
+                  <PresenceMenu />
+                </span>
+              )}
+              <span className="hidden xl:inline"><LangToggle /></span>
+              <button type="button" className={iconButton} onClick={() => setSettings(true)} aria-label={t('settings.title')} data-testid="settings-open">
+                <SettingsIcon className="size-5" />
               </button>
-            )}
+              {me && (
+                <button className="hidden min-h-10 items-center whitespace-nowrap text-sm text-ink-300 hover:text-ivory lg:inline-flex" onClick={signOut}>
+                  {t('nav.logout')}
+                </button>
+              )}
+            </div>
           </div>
-        </div>
-      </header>
-      <ServiceBanner />
-      <main className="mx-auto max-w-7xl px-4 pb-6 pt-6">{children}</main>
-      <footer className="mx-auto max-w-7xl px-4 pb-24 sm:pb-8">
-        <TrustBadges className="mb-1" />
-        <LegalLinks />
-      </footer>
+        </header>
+        <ServiceBanner />
+        <main className="mx-auto w-full max-w-7xl flex-1 px-4 pb-6 pt-6 xl:px-6">{children}</main>
+        <footer className="mx-auto w-full max-w-7xl px-4 pb-24 sm:pb-8">
+          <TrustBadges className="mb-1" />
+          <LegalLinks />
+        </footer>
+      </div>
       <SettingsModal open={settings} onClose={() => setSettings(false)} onLogout={me ? signOut : undefined} />
       {me && <Arrivals />}
       {/* Mobile bottom navigation */}
       <nav className="fixed inset-x-0 bottom-0 z-40 flex overflow-x-auto border-t border-line bg-ink-950 pb-[env(safe-area-inset-bottom)] sm:hidden">
-        <NavLink to="/" end className={tab}>
-          {t('nav.lobby')}
-        </NavLink>
-        <NavLink to="/tournaments" className={tab} data-testid="nav-tournaments-mobile">
-          {t('nav.tournamentsTab')}
-        </NavLink>
-        <NavLink to="/academy" className={tab} data-testid="nav-academy">
-          {t('nav.academy')}
-        </NavLink>
-        <NavLink to="/board" className={tab}>
-          {t('nav.board')}
-        </NavLink>
-        <NavLink to="/friends" className={tab} data-testid="nav-friends-mobile">
-          {t('nav.friends')}
-          <CountBadge n={social} className="absolute right-[calc(50%-1.6rem)] top-1.5" />
-        </NavLink>
-        <NavLink to="/me" className={tab}>
-          {t('nav.me')}
-        </NavLink>
+        {SECTIONS.map((s) => (
+          <NavLink key={s.to} to={s.to} end={'end' in s} className={tab} data-testid={'tabId' in s ? s.tabId : undefined}>
+            {t(s.tab)}
+            <s.Icon aria-hidden className="size-5" />
+            {'social' in s && <CountBadge n={social} className="absolute right-[calc(50%-1.6rem)] top-1" />}
+          </NavLink>
+        ))}
       </nav>
     </div>
   );

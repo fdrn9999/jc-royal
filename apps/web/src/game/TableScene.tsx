@@ -4,7 +4,7 @@
  * animate the same; it only renders the TableView it is given.
  */
 import { handLabelKey, type Card, type SeatView, type ShowdownMode, type TableView } from '@jc/types';
-import { ChipStack, cx, FELT_TEXTURE, Logo, PlayingCard, RabbitIcon, Spinner } from '@jc/ui';
+import { ChipStack, cx, Logo, PlayingCard, RabbitIcon, Spinner } from '@jc/ui';
 import { memo, useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState, type ComponentProps, type CSSProperties, type ReactNode } from 'react';
 import { amounts as chipAmounts, type Amounts, type AmountUnit } from '../lib/amount';
 import { useI18n, type MsgKey } from '../lib/i18n';
@@ -23,9 +23,6 @@ import type { CueEvent } from './useTableSocket';
 import { victoryOf } from './victory';
 import { VictoryBurst, victoryPace } from './VictoryBurst';
 import { wonFrom } from './won';
-
-/** The cloth's grain tile, handed to `.jc-felt-cloth` (the CSS keeps the light and the vignette over it). */
-const FELT_CLOTH = { '--felt-tex': `url(${FELT_TEXTURE})` } as CSSProperties;
 
 export function useBoxSize<T extends HTMLElement>() {
   const ref = useRef<T>(null);
@@ -450,9 +447,9 @@ export const TableScene = memo(function TableScene({
     <div className="relative" style={{ width: box.w, height: box.h }} data-testid="table" data-portrait={portrait ? '1' : '0'} data-density={density} data-showdown={cine ?? undefined}>
       {/* rail + felt, around the seats' middles */}
       <div className="jc-sd-dim jc-rail absolute rounded-[50%] p-[1.2%]" style={{ left: plan.felt.x, top: plan.felt.y, width: plan.felt.w, height: plan.felt.h, background: 'var(--t-rail)' }}>
-        <div className="jc-rail-trim relative size-full rounded-[50%] p-[0.6%]" style={{ background: 'var(--t-rail-inner)' }}>
-          <div className="relative size-full overflow-hidden rounded-[50%] shadow-[inset_0_6px_30px_rgba(0,0,0,0.7)]" style={{ background: 'var(--t-felt)' }} data-testid="felt">
-            <div aria-hidden className="jc-felt-cloth pointer-events-none absolute inset-0" style={FELT_CLOTH} />
+        <div className="relative size-full rounded-[50%] p-[0.6%]" style={{ background: 'var(--t-rail-inner)' }}>
+          {/* A matte cloth: one colour with a soft light toward the middle, nothing tiled or blended over it. */}
+          <div className="jc-felt-edge relative size-full overflow-hidden rounded-[50%]" style={{ background: 'var(--t-felt)' }} data-testid="felt">
             <div className="absolute inset-[9%] rounded-[50%] border" style={{ borderColor: 'var(--t-felt-line)' }} />
             <div className="absolute inset-x-0 flex justify-center" style={{ top: portrait ? '16%' : '12%', opacity: 'var(--t-watermark-opacity)' }}>
               <Logo size={Math.min(plan.felt.w, plan.felt.h) * 0.18} />
@@ -465,12 +462,12 @@ export const TableScene = memo(function TableScene({
           draws: on a small table it reaches over the seats beside it, whose level and style open a bot's card. */}
       <div className="pointer-events-none absolute z-20 flex flex-col items-center gap-2" style={{ left: plan.block.x, top: plan.block.y, width: plan.block.w, height: plan.block.h }}>
         <div className="jc-sd-lit flex shrink-0 items-center justify-center [&>*]:pointer-events-auto" style={{ height: plan.potRowH }} data-testid="pot">
-          {collected > 0 && <ChipStack amount={collected} size={`${plan.potChip}px`} text={amounts.fmt(collected, true)} />}
+          {collected > 0 && <ChipStack amount={collected} size={`${plan.potChip}px`} text={amounts.fmt(collected, true)} caption={t('table.pot')} />}
           {bannerShown && (
             <WinnerBanner key={hand!.id} banner={banner!} names={bannerNames.current?.names ?? names} amounts={amounts} effects={winEffects} still={reducedMotion} maxWidth={bannerAt!.w} victory={victory} live={fresh} pace={k} />
           )}
         </div>
-        <div className="jc-sd-lit pointer-events-auto relative flex shrink-0 rounded-xl bg-black/35 shadow-[inset_0_1px_8px_rgba(0,0,0,0.45)]" style={{ gap: d.boardGap, padding: d.boardPad }} data-testid="board">
+        <div className="jc-sd-lit pointer-events-auto relative flex shrink-0" style={{ gap: d.boardGap, padding: d.boardPad }} data-testid="board">
           {hunted && (
             // On the board's own edge, so the cards under it are never taken for the hand's.
             <span className="pointer-events-none absolute -top-2 right-1 z-10 inline-flex items-center gap-1 rounded-full bg-gold-400 px-1.5 text-[9px] font-bold leading-4 tracking-[0.08em] text-ink-950 shadow" data-testid="rabbit-label">
@@ -522,7 +519,8 @@ export const TableScene = memo(function TableScene({
                 delay={staged?.board != null ? 0 : Math.max(0, i - before) * 120}
               />
             ) : (
-              <div key={i} className="jc-card border border-dashed border-white/10 bg-black/10" style={{ ['--card-size' as string]: boardSize, boxShadow: 'none' }} />
+              // A street not dealt yet: only its place, a hairline in the felt's own line colour.
+              <div key={i} className="jc-card border" style={{ ['--card-size' as string]: boardSize, borderColor: 'var(--t-felt-line)', background: 'transparent', boxShadow: 'none' }} data-slot="empty" />
             );
           })}
         </div>
@@ -544,7 +542,7 @@ export const TableScene = memo(function TableScene({
                     </div>
                   )}
                   {sidePots && (
-                    <span className={cx('rounded-md bg-black/45 px-2 text-[10px] leading-3 text-ink-200', handNote ? 'line-clamp-1' : 'line-clamp-2')} title={sidePots} data-testid="side-pots">
+                    <span className={cx('rounded-md bg-black/60 px-2 text-[10px] font-semibold leading-3 text-ivory tabular-nums', handNote ? 'line-clamp-1' : 'line-clamp-2')} title={sidePots} data-testid="side-pots">
                       {sidePots}
                     </span>
                   )}

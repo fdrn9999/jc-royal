@@ -3,7 +3,7 @@ import { ChevronDownIcon, createTranslator, cx, Empty, Figure, formatChips, Stat
 import { useEffect, useState } from 'react';
 import { api } from '../lib/api';
 import { useI18n, type MsgKey } from '../lib/i18n';
-import { Choice } from './Rooms';
+import { Choice } from './Choice';
 
 const DAY = 86_400_000;
 const POS = 'text-[#9fd8b6]';

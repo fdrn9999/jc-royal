@@ -112,7 +112,7 @@ export function PresenceModePicker({ className }: { className?: string }) {
           </span>
         )}
       </div>
-      <div className="flex flex-col gap-1 rounded-lg border border-white/10 p-1" role="radiogroup" aria-labelledby={label} aria-busy={saving ? true : undefined}>
+      <div className="flex flex-col gap-0.5" role="radiogroup" aria-labelledby={label} aria-busy={saving ? true : undefined}>
         {PRESENCE_MODES.map((m) => {
           const on = mine?.mode === m;
           return (
@@ -126,7 +126,7 @@ export function PresenceModePicker({ className }: { className?: string }) {
               onClick={() => void choose(m)}
               className={cx(
                 'jc-tap flex min-h-11 items-start gap-2.5 rounded-md px-2.5 py-2 text-left disabled:cursor-default',
-                on ? 'bg-gold-500/15 ring-1 ring-gold-400/60' : 'enabled:hover:bg-white/[0.04]',
+                on ? 'bg-white/[0.06]' : 'enabled:hover:bg-white/[0.04]',
                 saving === m && 'opacity-70',
               )}
               data-testid={`presence-mode-${m}`}

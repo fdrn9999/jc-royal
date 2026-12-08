@@ -76,104 +76,86 @@
   to { opacity: 1; transform: none; }
 }
 
-/* ------------------------------------------------------------------ themes */
+/* ------------------------------------------------------------------ themes
+ * 3.0: each table is a smooth matte cloth with one soft light toward the middle (2-3 close stops, no texture, no
+ * vignette), a thin flat rail in a neutral dark, and a near-black floor. The themes differ by the cloth's hue and the
+ * accent. shareDraw.ts reads --t-bg, --t-felt and --t-rail as gradients: keep at least two stops in each. */
 
 :root,
 [data-theme='royal'] {
-  /* Royal Black & Gold (default): black padded leather, a brass bead, green baize. */
+  /* Royal (default): black and champagne gold round a deep green cloth. */
   --t-accent: #c8aa6e;
   --t-accent-soft: rgba(200, 170, 110, 0.14);
-  --t-felt: radial-gradient(ellipse at 50% 42%, #156046 0%, #0c3f2f 50%, #06221a 100%);
-  --t-felt-line: rgba(238, 220, 174, 0.13);
-  /* The rail's cross-section, drawn across the ring (closest-side: 94% is its inner edge, 100% the outer): dark at the
-   * felt, the padding's crown catching the light, dark again where it rolls under. */
-  --t-rail: radial-gradient(closest-side, #0a0908 93%, #1e1b17 96%, #3a342c 97.8%, #221e19 99%, #0b0a09 100%);
-  --t-rail-inner: #060607;
-  --t-trim: #a88b52;
-  --t-floor-light: rgba(238, 220, 174, 0.05);
-  --t-bg: radial-gradient(ellipse at 50% -20%, #19181a 0%, #0b0b0d 45%, #050506 100%);
-  --t-seat: rgba(16, 17, 20, 0.94);
+  --t-felt: radial-gradient(ellipse at 50% 40%, #17654b 0%, #125640 55%, #0f4a37 100%);
+  --t-felt-line: rgba(238, 220, 174, 0.11);
+  --t-rail: linear-gradient(180deg, #24252a 0%, #17181b 100%);
+  --t-rail-inner: #0b0c0e;
+  --t-bg: radial-gradient(ellipse at 50% -20%, #17181b 0%, #0e0f11 55%, #0a0a0c 100%);
+  --t-seat: #121317;
   --t-seat-border: rgba(255, 255, 255, 0.1);
   --t-winner: #eedcae;
-  --t-watermark-opacity: 0.08;
+  --t-watermark-opacity: 0.06;
 }
 
 [data-theme='emerald'] {
-  /* Emerald Classic: a walnut rail, bright tournament green. */
+  /* Emerald: a brighter tournament green. */
   --t-accent: #c9a45c;
   --t-accent-soft: rgba(201, 164, 92, 0.15);
-  --t-felt: radial-gradient(ellipse at 50% 42%, #1f7a4f 0%, #145c3a 50%, #0b3a24 100%);
-  --t-felt-line: rgba(255, 255, 255, 0.12);
-  --t-rail: radial-gradient(closest-side, #140c06 93%, #3e2714 96%, #75502f 97.8%, #4a2f18 99%, #170e07 100%);
-  --t-rail-inner: #0b0704;
-  --t-trim: #b89a5a;
-  --t-floor-light: rgba(220, 240, 225, 0.045);
-  --t-bg: radial-gradient(ellipse at 50% -20%, #12261c 0%, #08100c 50%, #040706 100%);
-  --t-seat: rgba(10, 16, 13, 0.94);
+  --t-felt: radial-gradient(ellipse at 50% 40%, #1f7b53 0%, #1a6b48 55%, #165d3e 100%);
+  --t-felt-line: rgba(255, 255, 255, 0.11);
+  --t-rail: linear-gradient(180deg, #212624 0%, #151816 100%);
+  --t-rail-inner: #0a0c0b;
+  --t-bg: radial-gradient(ellipse at 50% -20%, #131a16 0%, #0c100e 55%, #080a09 100%);
+  --t-seat: #111614;
   --t-seat-border: rgba(255, 255, 255, 0.1);
   --t-winner: #f1d58f;
-  --t-watermark-opacity: 0.07;
+  --t-watermark-opacity: 0.06;
 }
 
 [data-theme='crimson'] {
-  /* Royal Crimson: oxblood leather, a gold bead, claret cloth. */
+  /* Crimson: a wine cloth. */
   --t-accent: #d8b46a;
   --t-accent-soft: rgba(216, 180, 106, 0.14);
-  --t-felt: radial-gradient(ellipse at 50% 42%, #6e1a24 0%, #4d1118 50%, #2a080d 100%);
-  --t-felt-line: rgba(255, 220, 190, 0.12);
-  --t-rail: radial-gradient(closest-side, #0e0606 93%, #2a1312 96%, #4b2523 97.8%, #2c1514 99%, #0e0606 100%);
-  --t-rail-inner: #080404;
-  --t-trim: #b8955a;
-  --t-floor-light: rgba(255, 220, 200, 0.045);
-  --t-bg: radial-gradient(ellipse at 50% -20%, #22100f 0%, #0d0707 50%, #050303 100%);
-  --t-seat: rgba(18, 11, 12, 0.94);
+  --t-felt: radial-gradient(ellipse at 50% 40%, #6c202b 0%, #5d1b25 55%, #50171f 100%);
+  --t-felt-line: rgba(255, 220, 190, 0.11);
+  --t-rail: linear-gradient(180deg, #271e1f 0%, #191314 100%);
+  --t-rail-inner: #0d090a;
+  --t-bg: radial-gradient(ellipse at 50% -20%, #1b1314 0%, #110c0d 55%, #0b0808 100%);
+  --t-seat: #161112;
   --t-seat-border: rgba(255, 255, 255, 0.1);
   --t-winner: #f4d9a0;
-  --t-watermark-opacity: 0.07;
+  --t-watermark-opacity: 0.06;
 }
 
 [data-theme='sapphire'] {
-  /* Sapphire Noir: midnight leather, a silver bead, deep blue cloth. */
+  /* Sapphire: a navy cloth, a silver accent. */
   --t-accent: #b9c6d8;
   --t-accent-soft: rgba(185, 198, 216, 0.14);
-  --t-felt: radial-gradient(ellipse at 50% 42%, #173a66 0%, #0f2747 52%, #08162a 100%);
-  --t-felt-line: rgba(200, 220, 255, 0.12);
-  --t-rail: radial-gradient(closest-side, #07090e 93%, #182030 96%, #2e3a50 97.8%, #1a2232 99%, #07090d 100%);
-  --t-rail-inner: #05070b;
-  --t-trim: #9aa7ba;
-  --t-floor-light: rgba(200, 220, 255, 0.045);
-  --t-bg: radial-gradient(ellipse at 50% -20%, #111a2a 0%, #080b12 50%, #040509 100%);
-  --t-seat: rgba(11, 14, 20, 0.94);
+  --t-felt: radial-gradient(ellipse at 50% 40%, #1d4674 0%, #183c64 55%, #143356 100%);
+  --t-felt-line: rgba(200, 220, 255, 0.11);
+  --t-rail: linear-gradient(180deg, #1e222b 0%, #13161d 100%);
+  --t-rail-inner: #090b10;
+  --t-bg: radial-gradient(ellipse at 50% -20%, #131823 0%, #0c0f16 55%, #08090e 100%);
+  --t-seat: #11141a;
   --t-seat-border: rgba(255, 255, 255, 0.1);
   --t-winner: #dbe6f5;
-  --t-watermark-opacity: 0.07;
+  --t-watermark-opacity: 0.06;
 }
 
-/* ------------------------------------------------------------------ table materials
- * Game graphics may carry light and texture; the web UI around them may not. Each layer takes no taps and no room:
- * the layout (apps/web/src/game/layout.ts) measures the rail as 1.2% + 0.6% of the table, so these only paint. */
+/* ------------------------------------------------------------------ table surfaces
+ * Flat and static: no texture, no blend, no filter. The layout (apps/web/src/game/layout.ts) measures the rail as 1.2%
+ * + 0.6% of the table, so these only paint. */
 
-/* The padded rail: its top edge catches the room's light, its underside rolls into shadow, and the table throws a
- * shadow on the floor with a faint pool of light round it, so it stands apart from the room. */
+/* The rail: one hairline of light on its top edge and one soft drop shadow that sets the table off the floor. */
 .jc-rail {
   box-shadow:
-    inset 0 1px 0 rgba(255, 255, 255, 0.14),
-    inset 0 -2px 3px rgba(0, 0, 0, 0.6),
-    0 0 0 1px rgba(0, 0, 0, 0.85),
-    0 26px 60px -12px rgba(0, 0, 0, 0.85),
-    0 0 140px 30px var(--t-floor-light, transparent);
+    inset 0 1px 0 rgba(255, 255, 255, 0.07),
+    0 0 0 1px rgba(0, 0, 0, 0.6),
+    0 18px 44px -18px rgba(0, 0, 0, 0.85);
 }
-/* The bead between rail and cloth: a thin line of the theme's metal. */
-.jc-rail-trim {
-  box-shadow: inset 0 0 0 1.5px var(--t-trim, transparent), inset 0 0 0 2.5px rgba(0, 0, 0, 0.55);
-}
-/* The cloth: the grain tile (set as --felt-tex by TableScene), a soft light from above the middle, darker toward the rail. */
-.jc-felt-cloth {
-  background-image:
-    radial-gradient(ellipse 62% 55% at 50% 42%, rgba(255, 255, 255, 0.07), transparent 72%),
-    radial-gradient(closest-side, transparent 62%, rgba(0, 0, 0, 0.38) 100%),
-    var(--felt-tex, none);
-  background-size: auto, auto, 128px 128px;
+/* The cloth's edge: a one-pixel lighter line where it meets the rail. */
+.jc-felt-edge {
+  box-shadow: inset 0 0 0 1px rgba(255, 255, 255, 0.06);
 }
 
 /* ------------------------------------------------------------------ base */
@@ -226,6 +208,47 @@
   .jc-divider {
     height: 1px;
     background: var(--color-line);
+  }
+  /*
+   * A table in the lobby's list: a row of one ruled list, not a card. On a phone its parts stack (the name, the players
+   * and the star; what it is; blinds and buy-in; a waitlist note; the way in). From 1024px they stand in the columns the
+   * list's heading names, so tables compare down the page: the star, the name over what it is, blinds, buy-in, players
+   * and the way in.
+   */
+  .jc-room {
+    display: grid;
+    grid-template-columns: minmax(0, 1fr) auto auto;
+    grid-template-areas:
+      'name seats star'
+      'tags tags tags'
+      'facts facts facts'
+      'hint hint hint'
+      'go go go';
+    column-gap: 12px;
+    align-items: start;
+  }
+  .jc-room-name { grid-area: name; }
+  .jc-room-tags { grid-area: tags; }
+  .jc-room-facts { grid-area: facts; }
+  .jc-room-seats { grid-area: seats; }
+  .jc-room-star { grid-area: star; }
+  .jc-room-hint { grid-area: hint; }
+  .jc-room-go { grid-area: go; }
+  @media (min-width: 64rem) {
+    .jc-room {
+      grid-template-columns: 2.5rem minmax(0, 1fr) 6.5rem 8.5rem 7rem 15rem;
+      grid-template-areas:
+        'star name blinds buyin seats go'
+        'star tags blinds buyin seats go'
+        'star hint hint hint hint go';
+      column-gap: 16px;
+      align-items: center;
+    }
+    .jc-room-name { align-self: end; }
+    .jc-room-tags { align-self: start; }
+    /* The facts' list lets its two go to their own columns there (lg:contents on it). */
+    .jc-room-blinds { grid-area: blinds; }
+    .jc-room-buyin { grid-area: buyin; }
   }
 }
 
@@ -513,6 +536,56 @@
 }
 .jc-turn::after {
   box-shadow: 0 0 16px rgba(220, 194, 131, 0.5);
+}
+/*
+ * The turn's clock on the acting seat's plate (web Seat TimerBar): a bar on the plate's bottom edge that shrinks over
+ * the turn. One animation for the whole turn (a transform, run off the main thread), started as far back as the turn
+ * already is (--turn-at, negative). Its colour is data-phase, which the page sets at half time (amber) and for the last
+ * quarter (red): two more animations here would be sampled again on every frame the page draws for anything else.
+ * Nothing runs on a seat that is not acting (the bar is not drawn there).
+ */
+.jc-timer {
+  position: absolute;
+  left: 10px;
+  right: 10px;
+  bottom: -2px;
+  height: 3px;
+  border-radius: 2px;
+  overflow: hidden;
+  background: rgba(0, 0, 0, 0.55);
+  pointer-events: none;
+}
+.jc-timer-fill {
+  position: absolute;
+  inset: 0;
+  border-radius: inherit;
+  background: var(--color-gold-400);
+  transform-origin: left center;
+  animation: jc-timer-run var(--turn-ms, 20s) linear var(--turn-at, 0s) both;
+}
+.jc-timer-fill[data-phase='1'] {
+  background: var(--color-warning);
+}
+.jc-timer-fill[data-phase='2'] {
+  background: var(--color-danger);
+}
+/* The same clock along the top edge of my action dock (ActionBar), over its gold hairline. */
+.jc-timer-dock {
+  left: 12px;
+  right: 12px;
+  top: -1px;
+  bottom: auto;
+  height: 3px;
+}
+@keyframes jc-timer-run {
+  from { transform: scaleX(1); }
+  to { transform: scaleX(0); }
+}
+@media (prefers-reduced-motion: reduce) {
+  /* Steps instead of a glide: a tenth of the turn at a time. */
+  .jc-timer-fill {
+    animation-timing-function: steps(10, end);
+  }
 }
 /* A big pot's winner (web victory.ts, Seat): a brighter gold ring and glow; won in front of us, three quick pulses of
    the glow before it breathes as a winner's does. Still opacity only; the plate keeps its size. */

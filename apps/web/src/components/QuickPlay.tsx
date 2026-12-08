@@ -12,7 +12,7 @@ import { api, ApiError } from '../lib/api';
 import { useI18n } from '../lib/i18n';
 import { RESUME } from '../lib/lobby';
 import { RefillHintLazy } from './RefillHintLazy';
-import { Choice } from './Rooms';
+import { Choice } from './Choice';
 
 /** 0 means any. */
 export interface QuickFilters {

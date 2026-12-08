@@ -95,7 +95,11 @@ test('lobby: the size and blind filters narrow the list as well as quick play', 
   await expect(cards.filter({ hasText: 'E2E Lobby Fav' })).toHaveCount(1);
   await expect(cards.filter({ hasText: 'E2E Lobby Hidden' })).toHaveCount(0);
   await expect(cards.filter({ hasText: 'E2E Six' })).toHaveCount(0);
-  for (const text of await cards.allTextContents()) expect(text).toMatch(/\/6\D.*3 \/ 6/);
+  // Every table left is a 6-seat table at 3/6, read from its own cells (the row puts blinds before players).
+  for (const card of await cards.all()) {
+    await expect(card.getByTestId('lobby-seats')).toContainText(/\d\/6(?!\d)/);
+    await expect(card.getByTestId('lobby-blinds')).toContainText(/(^|\D)3 \/ 6(?!\d)/);
+  }
   await expect(page.getByTestId('lobby-filtered')).toContainText(/6인 · 3\/6|6 seats · 3\/6/);
   // A table and back (its leave button, the logo, the browser) finds the lobby as it was: the tab, the search, both filters.
   await page.getByTestId('lobby-filter-open').click();

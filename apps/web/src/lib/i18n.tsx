@@ -1056,6 +1056,8 @@ const ko = {
   'lobby.botTable': '봇 · {level}',
   'lobby.botTableHint': '앉은 회원이 적을 때 테이블 봇이 함께 앉을 수 있는 테이블입니다.',
   'lobby.humansBots': '회원 {humans} · 봇 {bots}',
+  'lobby.col.table': '테이블',
+  'lobby.kind': '홀덤 · {n}인',
   'room.manage': '방 관리',
   'room.saved': '저장했습니다. 참가 코드와 관전 설정은 지금부터 들어오는 사람에게 적용됩니다.',
   'room.invite': '초대 링크',

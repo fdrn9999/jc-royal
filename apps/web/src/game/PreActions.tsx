@@ -26,7 +26,7 @@ export function PreActions({ s, onPick, column = false }: { s: TableView; onPick
     <div
       role="group"
       aria-label={t('pre.title')}
-      className={cx('pointer-events-auto flex items-center gap-1.5 rounded-2xl border border-white/5 bg-ink-950/80 p-1.5 backdrop-blur', column ? 'flex-wrap' : 'sm:self-end')}
+      className={cx('pointer-events-auto flex items-center gap-1.5 rounded-xl border border-white/10 bg-ink-900 p-1.5', column ? 'flex-wrap' : 'sm:self-end')}
       data-testid="pre-actions"
     >
       <span className={cx('px-1.5 text-[11px] font-semibold text-ink-300', column && 'w-full')}>{t('pre.title')}</span>
@@ -37,7 +37,7 @@ export function PreActions({ s, onPick, column = false }: { s: TableView; onPick
           aria-pressed={kept === k}
           onClick={() => pick(k)}
           className={cx(
-            'jc-tap h-10 rounded-xl border font-semibold transition',
+            'jc-tap h-10 rounded-lg border font-semibold transition',
             column ? 'min-w-0 flex-1 px-1 text-xs' : 'min-w-[5.5rem] px-3 text-sm',
             kept === k ? 'border-gold-400 bg-gold-500/25 text-gold-300' : 'border-white/10 bg-ink-850 text-ivory hover:bg-ink-800',
           )}

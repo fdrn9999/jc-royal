@@ -1056,6 +1056,8 @@ export const en: Dict = {
   'lobby.botTable': 'Bots · {level}',
   'lobby.botTableHint': 'Table bots may sit in at this table while few members are seated.',
   'lobby.humansBots': 'Members {humans} · Bots {bots}',
+  'lobby.col.table': 'Table',
+  'lobby.kind': "Hold'em · {n}-max",
   'room.manage': 'Manage room',
   'room.saved': 'Saved. The join code and spectator setting apply to people arriving from now on.',
   'room.invite': 'Invite link',

@@ -117,8 +117,13 @@ export function Chip({ amount, size = '1.5rem', style }: { amount: number; size?
   return <span className="jc-chip" style={{ '--chip-base': t.base, '--chip-face': t.face, '--chip-size': size, ...style } as CSSProperties} />;
 }
 
-/** A small pile whose height grows with the amount, plus the amount label (`text` replaces the chip count, e.g. in big blinds). */
-export function ChipStack({ amount, size = '1.35rem', label = true, text, className }: { amount: number; size?: string; label?: boolean; text?: string; className?: string }) {
+/**
+ * A small pile whose height grows with the amount, plus the amount label (`text` replaces the chip count, e.g. in big
+ * blinds). The label is easier to read than the chips: ivory figures on a dark tag. `caption` names the pile above its
+ * amount (the pot), in a bolder tag than a bet's, so the middle of the table reads first; stacked, the tag is no wider
+ * than a bet's (layout.ts sizes the pot's room by its figures).
+ */
+export function ChipStack({ amount, size = '1.35rem', label = true, text, caption, className }: { amount: number; size?: string; label?: boolean; text?: string; caption?: string; className?: string }) {
   if (amount <= 0) return null;
   const count = Math.min(5, 1 + Math.floor(Math.log10(Math.max(1, amount))));
   const t = chipTier(amount);
@@ -129,7 +134,15 @@ export function ChipStack({ amount, size = '1.35rem', label = true, text, classN
           <span key={i} className="jc-chip" style={{ bottom: i * 3, '--chip-base': t.base, '--chip-face': t.face, '--chip-size': size } as CSSProperties} />
         ))}
       </span>
-      {label && <span className="rounded-full bg-black/55 px-1.5 py-0.5 font-mono text-[11px] font-semibold text-gold-300 tabular-nums">{text ?? formatChips(amount, true)}</span>}
+      {label &&
+        (caption ? (
+          <span className="inline-flex flex-col items-center rounded-md bg-black/65 px-1.5 py-0.5 font-mono text-[11px] font-bold leading-[13px] text-ivory tabular-nums">
+            <span className="font-sans text-[8px] font-semibold uppercase leading-[9px] tracking-[0.12em] text-ink-300">{caption}</span>
+            {text ?? formatChips(amount, true)}
+          </span>
+        ) : (
+          <span className="rounded-md bg-black/60 px-1.5 py-0.5 font-mono text-[11px] font-semibold text-ivory tabular-nums">{text ?? formatChips(amount, true)}</span>
+        ))}
     </span>
   );
 }

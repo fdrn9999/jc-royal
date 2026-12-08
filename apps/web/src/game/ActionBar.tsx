@@ -42,6 +42,7 @@ import { useI18n } from '../lib/i18n';
 import { usePrefs } from '../lib/prefs';
 import { armSig, commitAction, decideTap, isRisky, potRaise, shortcutFor, type ArmKey, type Armed } from './actionSafety';
 import { captionFace, lineFace, wrapPoints } from './amountFit';
+import { TimerBar } from './Seat';
 
 /** Ignore taps this long after the bar (re)appears: a finger may already be on the screen. */
 const APPEAR_GUARD_MS = 350;
@@ -297,8 +298,8 @@ export function ActionBar({
   // 48px high, the row's buttons together: taller only for an amount too long for Bet/Raise even at its smallest face
   // (see `amountFit`), which then wraps inside it rather than past it.
   const btnBase = compact
-    ? 'jc-tap jc-act flex min-h-12 min-w-0 flex-col items-center justify-center rounded-xl text-center text-xs font-bold leading-tight text-white shadow-[inset_0_1px_0_rgba(255,255,255,0.2),0_2px_6px_-1px_rgba(0,0,0,0.6)] transition active:translate-y-px disabled:opacity-50'
-    : 'jc-tap jc-act flex min-h-12 min-w-0 items-center justify-center gap-1.5 rounded-xl text-sm font-bold text-white shadow-[inset_0_1px_0_rgba(255,255,255,0.2),0_2px_6px_-1px_rgba(0,0,0,0.6)] transition active:translate-y-px disabled:opacity-50';
+    ? 'jc-tap jc-act flex min-h-12 min-w-0 flex-col items-center justify-center rounded-lg text-center text-[13px] font-bold leading-tight text-white shadow-[inset_0_1px_0_rgba(255,255,255,0.18),0_1px_2px_rgba(0,0,0,0.55)] transition active:translate-y-px disabled:opacity-50'
+    : 'jc-tap jc-act flex min-h-12 min-w-0 items-center justify-center gap-1.5 rounded-lg text-sm font-bold text-white shadow-[inset_0_1px_0_rgba(255,255,255,0.18),0_1px_2px_rgba(0,0,0,0.55)] transition active:translate-y-px disabled:opacity-50';
   const btn = cx(btnBase, 'flex-1', compact ? 'px-1' : 'px-2');
   // Bet/Raise: its name and the amount, beside each other while they fit (else the amount under the name), so a long
   // amount wraps instead of widening the row; three lines (a long press-again line over the amount) fit its 48px. Its
@@ -517,11 +518,18 @@ export function ActionBar({
       {bankInCard && bank?.(true)}
     </div>
   );
+  // The turn's clock along the dock's top edge, keyed like my plate's: time the time bank adds starts it again.
+  const hand = state.hand;
+  const turnMs = hand ? state.table.turnSeconds * 1000 + (hand.extraMs ?? 0) : 0;
+  const dockClock = hand?.deadline && turnMs > 0 ? <TimerBar key={`${hand.deadline}:${turnMs}`} deadline={hand.deadline} totalMs={turnMs} dock /> : null;
   const bar = (
     <div ref={root} className={cx('pointer-events-auto flex w-full flex-col', !column && 'sm:w-[26rem]')} data-testid="action-bar" data-raise-open={open ? '' : undefined}>
-      {/* Shown only on my turn: a gold hairline along its top says the buttons are live. Solid, no glow or blur: the
-          buttons carry the colour. */}
-      <div className={cx('relative flex flex-col rounded-2xl border border-white/10 bg-ink-900/95 shadow-[inset_0_1px_0_rgba(220,194,131,0.55),0_12px_32px_-12px_rgba(0,0,0,0.9)]', column ? 'gap-1 p-1.5' : 'gap-1.5 p-2')}>
+      {/* Shown only on my turn, so it says the buttons are live: the raised surface, a gold edge along its top and the
+          turn's clock running on that edge (the same clock as my plate's). Solid, no glow or blur: the buttons carry
+          the colour. The clock lies over the edge (absolute), so the bar is as tall as without it: a beginner's notes
+          above it are given the room they had (useNotesFit). */}
+      <div className={cx('relative flex flex-col rounded-xl border border-gold-500/30 bg-ink-800 shadow-[inset_0_2px_0_rgba(220,194,131,0.7),0_18px_40px_-16px_rgba(0,0,0,0.95)]', column ? 'gap-1 p-1.5' : 'gap-1.5 p-2')}>
+        {dockClock}
         {/* Over the card's top line, so the bar (and the table above it) does not move, and kept in the dock, which
             scrolls and would cut what stands above it. */}
         <p role="status" aria-live="polite" className="sr-only" data-testid="action-sending">

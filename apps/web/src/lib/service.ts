@@ -74,6 +74,20 @@ export const serverNow = () => {
   return now + skew;
 };
 
+/**
+ * The server-clock correction in use, as a store: something drawn once from `serverNow()` (a turn clock's CSS
+ * animation) is drawn again when a later measure moves it, e.g. a table opened before the first answer came.
+ */
+export function useClockSkew() {
+  return useSyncExternalStore(
+    (cb) => {
+      subs.add(cb);
+      return () => subs.delete(cb);
+    },
+    () => skew,
+  );
+}
+
 /** Short local date and time, e.g. "10. 15. 오후 11:00" / "10/15, 11:00 PM". */
 export const when = (at: number, locale: string) =>
   new Date(at).toLocaleString(locale === 'en' ? 'en-US' : 'ko-KR', { month: 'numeric', day: 'numeric', hour: 'numeric', minute: '2-digit' });

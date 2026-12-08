@@ -89,7 +89,7 @@ export const TOUR: { target: string; name: L; body: L }[] = [
   { target: '[data-testid=dealer-button]', name: l('딜러 버튼 (D)', 'Dealer button (D)'), body: l('매 핸드 시계 방향으로 한 칸씩 이동합니다. 블라인드와 행동 순서의 기준입니다.', 'Moves one seat clockwise each hand and sets the blinds and acting order.') },
   { target: '[data-tour=blind-SB]', name: l('스몰 블라인드 (SB)', 'Small blind (SB)'), body: l('버튼 왼쪽 사람이 내는 작은 의무 베팅.', 'The small forced bet, left of the button.') },
   { target: '[data-tour=blind-BB]', name: l('빅 블라인드 (BB)', 'Big blind (BB)'), body: l('SB 왼쪽 사람이 내는 큰 의무 베팅. 최소 베팅 단위가 됩니다.', 'The larger forced bet; it sets the minimum bet size.') },
-  { target: '[data-tour=timer]', name: l('턴 타이머', 'Turn timer'), body: l('차례인 사람의 아바타 주위 링이 줄어듭니다. 시간이 다 되면 체크 가능할 때 체크, 아니면 자동 폴드됩니다.', 'The ring around the acting player shrinks; at zero you check if free, otherwise fold.') },
+  { target: '[data-tour=timer]', name: l('턴 타이머', 'Turn timer'), body: l('차례인 사람의 명패 아래쪽 막대가 줄어듭니다. 시간이 다 되면 체크 가능할 때 체크, 아니면 자동 폴드됩니다.', 'The bar under the acting player\'s plate shrinks; at zero you check if free, otherwise fold.') },
   { target: '[data-testid=action-bar]', name: l('액션 버튼', 'Action buttons'), body: l('내 차례에만 나타납니다. 폴드·체크·콜·벳·레이즈·올인 중 가능한 것만 보입니다.', 'Appear only on your turn, showing just the legal choices.') },
 ];
 

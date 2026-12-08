@@ -40,14 +40,14 @@ export function CurrentHandPill({ s, compact = false, inline = false, wrap = fal
   }
   if (compact) {
     return (
-      <div className={cx('pointer-events-auto max-w-full border border-gold-500/30 bg-ink-950/85 px-3 py-1 text-xs backdrop-blur', wrap ? 'rounded-2xl text-center' : 'truncate rounded-full', className)} title={t('table.currentHandNote')} data-testid="current-hand">
+      <div className={cx('pointer-events-auto max-w-full border border-white/10 bg-ink-950/90 px-3 py-1 text-xs', wrap ? 'rounded-lg text-center' : 'truncate rounded-md', className)} title={t('table.currentHandNote')} data-testid="current-hand">
         <span className="text-ink-300">{t('table.currentHand')}</span> <span className="font-bold text-gold-300">{name}</span>{' '}
         <span className="text-[10px] text-ink-400">· {t('table.currentHandTiny')}</span>
       </div>
     );
   }
   return (
-    <div className="pointer-events-auto flex max-w-full flex-col items-center rounded-2xl border border-gold-500/30 bg-ink-950/85 px-3 py-1 text-center text-xs backdrop-blur" title={t('table.currentHandNote')} data-testid="current-hand">
+    <div className="pointer-events-auto flex max-w-full flex-col items-center rounded-lg border border-white/10 bg-ink-950/90 px-3 py-1 text-center text-xs" title={t('table.currentHandNote')} data-testid="current-hand">
       <span>
         <span className="text-ink-300">{t('table.currentHand')}</span> <span className="font-bold text-gold-300">{name}</span>
       </span>

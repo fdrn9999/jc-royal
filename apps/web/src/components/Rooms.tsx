@@ -12,30 +12,11 @@ import { useAuth } from '../lib/auth';
 import { useI18n } from '../lib/i18n';
 import { useMaintenance } from '../lib/service';
 import { copyText } from '../lib/share';
+import { Choice } from './Choice';
 import { MaintenanceNote } from './MaintenanceNote';
 
 const MIN_BB = [10, 20, 50, 100] as const;
 const MAX_BB = [50, 100, 200] as const;
-
-export function Choice<T extends string | number>({ label, value, options, onChange, render, testid }: { label: string; value: T; options: readonly T[]; onChange: (v: T) => void; render: (v: T) => ReactNode; testid: string }) {
-  return (
-    <div role="radiogroup" aria-label={label} className="flex flex-wrap gap-2">
-      {options.map((o) => (
-        <button
-          key={o}
-          type="button"
-          role="radio"
-          aria-checked={value === o}
-          onClick={() => onChange(o)}
-          data-testid={`${testid}-${o}`}
-          className={cx('jc-tap min-h-11 rounded-lg border px-3 text-sm font-semibold transition', value === o ? 'border-gold-500 bg-gold-500/15 text-gold-300' : 'border-white/10 text-ink-300 hover:text-ivory')}
-        >
-          {render(o)}
-        </button>
-      ))}
-    </div>
-  );
-}
 
 function Check({ checked, onChange, children, testid }: { checked: boolean; onChange: (v: boolean) => void; children: ReactNode; testid: string }) {
   return (

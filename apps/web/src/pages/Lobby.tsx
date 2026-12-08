@@ -1,12 +1,12 @@
 import { SETTINGS_FAV_MAX, type LobbyTableDto, type TournamentSummaryDto } from '@jc/types';
-import { Badge, Button, cx, Empty, formatChips, HourglassIcon, Input, LockIcon, PlayIcon, PlusIcon, RefreshCwIcon, Spinner, SproutIcon, StarIcon, Tabs, TrophyIcon, UserIcon } from '@jc/ui';
-import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
+import { Button, cx, Empty, formatChips, HourglassIcon, Input, LockIcon, Modal, PlayIcon, PlusIcon, RefreshCwIcon, Spinner, SproutIcon, StarIcon, Tabs, TrophyIcon, UserIcon } from '@jc/ui';
+import { Suspense, useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { Link, useLocation, useNavigate, useSearchParams } from 'react-router';
 import { tutorialComplete, useProgress } from '../academy/progress';
 import { JoinCodeModal } from '../components/JoinCode';
+import { LoadFailed } from '../components/Loading';
 import { BOT_LEVEL_LABEL, HostedBy } from '../components/MemberName';
 import { ANY, filtersOf, QuickPlayPanel, useLobbyFilters, type QuickFilters } from '../components/QuickPlay';
-import { CreateRoomModal } from '../components/Rooms';
 import { InstallOffer } from '../components/InstallOffer';
 import { MaintenanceNote } from '../components/MaintenanceNote';
 import { ShareButton } from '../components/Share';
@@ -17,9 +17,23 @@ import { entryOf, keepCard, latest, lobbyPoller, mergeList, newLobbyLive, POLL_M
 import { rememberLobby } from '../lib/lobbyReturn';
 import { setFavourite, useFavourites } from '../lib/prefs';
 import { onMemberVip, withHeardVip, withMemberVip } from '../lib/memberVip';
+import { lazyPart } from '../lib/lazyPart';
 import { coalesced, onRealtime, realtimeUp, useRealtimeStatus, wantTopic } from '../lib/realtime';
 import { useMaintenance } from '../lib/service';
 import { siteUrl } from '../lib/share';
+
+// The create dialog loads after the lobby, not with it: it is closed until asked for, and with it the room dialogs
+// (shared with the table's host dialog) left every visitor's first download.
+const CreateRoomModal = lazyPart(() => import('../components/Rooms').then((m) => m.CreateRoomModal), CreateRoomUnavailable);
+/** If the dialog's code will not load (the connection dropped, or a deploy since the page opened), opening it says so. */
+function CreateRoomUnavailable({ open, onClose }: { open: boolean; onClose: () => void }) {
+  const { t } = useI18n();
+  return (
+    <Modal open={open} onClose={onClose} title={t('room.createTitle')} closeLabel={t('common.close')}>
+      <LoadFailed onRetry={() => location.reload()} testId="room-create-failed" />
+    </Modal>
+  );
+}
 
 type Filter = 'all' | 'fav' | 'recent' | 'beginner' | 'playing' | 'open' | 'empty';
 const FILTERS: Filter[] = ['all', 'fav', 'recent', 'beginner', 'playing', 'open', 'empty'];
@@ -137,6 +151,14 @@ function useLobbyTables() {
   const refresh = useCallback(() => void feed.current?.run(true), []);
   return { tables, error, refresh };
 }
+
+/** A table's facts in its row: words in their tone with a small icon, not a pill each. */
+const TAG = {
+  neutral: 'inline-flex items-center gap-1 text-ink-200',
+  gold: 'inline-flex items-center gap-1 font-semibold text-gold-300',
+  blue: 'inline-flex items-center gap-1 text-[#a9c8ee]',
+  red: 'inline-flex items-center gap-1 font-semibold text-[#f0a0a2]',
+} as const;
 
 /** A one-line link above the lobby (the tutorial, a tournament, a seat of mine): a row, not a banner card. */
 const PROMO = 'jc-tap flex min-w-0 items-center gap-3 rounded-lg border bg-ink-800 px-3 py-2 transition-colors';
@@ -476,59 +498,90 @@ function Lobby() {
         </Empty>
       )}
 
-      <div className="grid gap-3 sm:grid-cols-2 lg:grid-cols-3">
-        {shown.map((tb) => {
-          const st = statusOf(tb);
-          const full = tb.seated >= tb.maxSeats;
-          const entry = entryOf(tb);
-          const seatedHere = entry === 'continue';
-          const place = entry === 'waiting' && tb.myParticipation?.status === 'waiting' ? tb.myParticipation.position : null;
-          const fav = favs.has(tb.id);
-          // min-w-0: in the one-column list of a phone a long name (up to 40 characters) ends in an ellipsis, instead of
-          // widening every card, and with them the page, past the screen.
-          return (
-            <article
-              key={tb.id}
-              className={cx('jc-panel group flex min-w-0 flex-col gap-3 p-4 transition-colors hover:border-white/20', (seatedHere || entry === 'waiting') && 'border-gold-500/40')}
-              data-testid="lobby-table"
-              data-table={tb.id}
-            >
-              <header className="flex items-start justify-between gap-3">
-                <div className="min-w-0">
-                  <h2 className="truncate text-base font-bold text-ivory">{tb.name}</h2>
-                  <div className="mt-1 flex flex-wrap gap-1.5">
-                    <Badge tone={st === 'playing' ? 'green' : st === 'waiting' ? 'gold' : 'neutral'}>
-                      {st === 'playing' && <span className="size-1.5 rounded-full bg-success jc-pulse-gold" />}
+      {/* The tables: one ruled list, a row each. From 1024px wide its columns line up under one heading (the heading is
+          for the eye: each row names its own facts for a screen reader). */}
+      {shown.length > 0 && (
+        <section className="jc-panel overflow-hidden" aria-label={t('lobby.title')} data-testid="lobby-list">
+          <div aria-hidden className="jc-room jc-room-head hidden border-b border-line px-3 py-2 text-[11px] font-semibold uppercase tracking-[0.08em] text-ink-400 lg:grid">
+            <span className="jc-room-name">{t('lobby.col.table')}</span>
+            <span className="jc-room-blinds">{t('lobby.blinds')}</span>
+            <span className="jc-room-buyin">{t('lobby.buyin')}</span>
+            <span className="jc-room-seats">{t('lobby.players')}</span>
+          </div>
+          <div className="divide-y divide-line">
+            {shown.map((tb) => {
+              const st = statusOf(tb);
+              const full = tb.seated >= tb.maxSeats;
+              const entry = entryOf(tb);
+              const seatedHere = entry === 'continue';
+              const place = entry === 'waiting' && tb.myParticipation?.status === 'waiting' ? tb.myParticipation.position : null;
+              const fav = favs.has(tb.id);
+              const hint = place !== null || (entry === 'wait' && !seatedHere);
+              // min-w-0: in the one-column list of a phone a long name (up to 40 characters) ends in an ellipsis, instead
+              // of widening the row, and with it the page, past the screen. My own seat or place: a gold bar at the left.
+              return (
+                <article
+                  key={tb.id}
+                  className={cx('jc-room relative min-w-0 px-3 py-3 transition-colors hover:bg-white/[0.025]', (seatedHere || entry === 'waiting') && "bg-gold-500/[0.04] before:absolute before:inset-y-0 before:left-0 before:w-[3px] before:bg-gold-400 before:content-['']")}
+                  data-testid="lobby-table"
+                  data-table={tb.id}
+                >
+                  <h2 className="jc-room-name truncate text-base font-bold text-ivory">{tb.name}</h2>
+                  {/* What it is and who can come in, as one line of words: no pill for each. */}
+                  <div className="jc-room-tags mt-1 flex min-w-0 flex-wrap items-center gap-x-3 gap-y-1 text-xs font-medium">
+                    <span className={cx('inline-flex items-center gap-1.5', st === 'playing' ? 'text-[#7fd3a3]' : st === 'waiting' ? 'text-gold-300' : 'text-ink-300')}>
+                      <span aria-hidden className={cx('size-1.5 rounded-full', st === 'playing' ? 'bg-success jc-pulse-gold' : st === 'waiting' ? 'bg-gold-400' : 'bg-ink-500')} />
                       {t(`lobby.status.${st}` as MsgKey)}
-                    </Badge>
-                    {seatedHere && <span data-testid="lobby-mine-badge"><Badge tone="gold"><UserIcon className="size-3" />{t('lobby.mine')}</Badge></span>}
-                    {entry === 'waiting' && <span data-testid="lobby-waiting-badge"><Badge tone="blue"><HourglassIcon className="size-3" />{t('lobby.waiting')}</Badge></span>}
-                    {full && <span data-testid="full-badge"><Badge tone="red">{t('lobby.full')}</Badge></span>}
+                    </span>
+                    <span className="text-ink-300">{t('lobby.kind', { n: tb.maxSeats })}</span>
+                    {seatedHere && <span data-testid="lobby-mine-badge" className={TAG.gold}><UserIcon className="size-3" />{t('lobby.mine')}</span>}
+                    {entry === 'waiting' && <span data-testid="lobby-waiting-badge" className={TAG.blue}><HourglassIcon className="size-3" />{t('lobby.waiting')}</span>}
+                    {full && <span data-testid="full-badge" className={TAG.red}>{t('lobby.full')}</span>}
                     {tb.host && (
-                      <span data-testid="member-badge" className="min-w-0 max-w-full">
-                        <Badge className="max-w-full">
-                          <HostedBy host={tb.host} />
-                        </Badge>
+                      <span data-testid="member-badge" className={cx(TAG.neutral, 'min-w-0 max-w-full')}>
+                        <HostedBy host={tb.host} />
                       </span>
                     )}
-                    {tb.beginner && <span data-testid="beginner-badge"><Badge tone="blue"><SproutIcon className="size-3" />{t('lobby.beginner')}</Badge></span>}
+                    {tb.beginner && <span data-testid="beginner-badge" className={TAG.blue}><SproutIcon className="size-3" />{t('lobby.beginner')}</span>}
                     {tb.botLevel && (
-                      <span data-testid="bot-table-badge" data-level={tb.botLevel} title={t('lobby.botTableHint')}>
-                        <Badge>{t('lobby.botTable', { level: t(BOT_LEVEL_LABEL[tb.botLevel]) })}</Badge>
+                      <span data-testid="bot-table-badge" data-level={tb.botLevel} title={t('lobby.botTableHint')} className={TAG.neutral}>
+                        {t('lobby.botTable', { level: t(BOT_LEVEL_LABEL[tb.botLevel]) })}
                       </span>
                     )}
-                    {tb.isPrivate && <Badge tone="red"><LockIcon className="size-3" />{t('lobby.private')}</Badge>}
-                    {!tb.allowSpectators && <Badge>{t('lobby.noSpectate')}</Badge>}
-                    {tb.entryBlocked && <Badge tone="red">{t('lobby.blocked')}</Badge>}
+                    {tb.isPrivate && <span className={TAG.red}><LockIcon className="size-3" />{t('lobby.private')}</span>}
+                    {!tb.allowSpectators && <span className={TAG.neutral}>{t('lobby.noSpectate')}</span>}
+                    {tb.entryBlocked && <span className={TAG.red}>{t('lobby.blocked')}</span>}
+                    {/* Nobody watches a table without spectators (the ones connected there are waiting for a seat). */}
+                    {tb.allowSpectators && <span className="text-ink-400">{t('lobby.spectators', { n: tb.spectators })}</span>}
+                    {tb.waitlist > 0 && <span className="text-ink-400">{t('lobby.waitlist', { n: tb.waitlist })}</span>}
                   </div>
-                </div>
-                <div className="flex shrink-0 items-start gap-1">
-                  <div className="text-right">
-                    <div className="font-mono text-xl font-semibold text-ivory tabular-nums">
-                      {tb.seated}
-                      <span className="text-base text-ink-400">/{tb.maxSeats}</span>
+                  {/* Two facts on one ruled line on a phone; their own columns from 1024px. */}
+                  <dl className="jc-room-facts mt-2.5 grid grid-cols-2 gap-x-4 border-t border-line pt-2.5 text-sm lg:contents">
+                    <div className="jc-room-blinds" data-testid="lobby-blinds">
+                      <dt className="text-xs text-ink-300 lg:sr-only">{t('lobby.blinds')}</dt>
+                      <dd className="font-mono font-semibold text-ivory tabular-nums">
+                        {formatChips(tb.smallBlind)} / {formatChips(tb.bigBlind)}
+                      </dd>
                     </div>
-                    <div className="text-xs text-ink-300">{t('lobby.players')}</div>
+                    <div className="jc-room-buyin">
+                      <dt className="text-xs text-ink-300 lg:sr-only">{t('lobby.buyin')}</dt>
+                      <dd className="font-mono font-semibold text-ivory tabular-nums">
+                        {formatChips(tb.minBuyIn, true)} – {formatChips(tb.maxBuyIn, true)}
+                      </dd>
+                    </div>
+                  </dl>
+                  <div className="jc-room-seats text-right lg:text-left" data-testid="lobby-seats">
+                    <div className="font-mono text-lg font-semibold leading-6 text-ivory tabular-nums">
+                      {tb.seated}
+                      <span className="text-sm text-ink-400">/{tb.maxSeats}</span>
+                    </div>
+                    {/* The seats as marks, taken and free, so a full or an empty table shows down the list. */}
+                    <span aria-hidden className="mt-1 hidden gap-[3px] lg:flex">
+                      {Array.from({ length: tb.maxSeats }, (_, i) => (
+                        <span key={i} className={cx('h-1 w-2 rounded-full', i < tb.seated ? (full ? 'bg-[#f0a0a2]' : 'bg-ivory/75') : 'bg-white/12')} />
+                      ))}
+                    </span>
+                    <div className="text-xs text-ink-300 lg:sr-only">{t('lobby.players')}</div>
                     {tb.bots > 0 && (
                       <div className="whitespace-nowrap text-[11px] text-ink-300" data-testid="lobby-humans-bots">
                         {t('lobby.humansBots', { humans: tb.seated - tb.bots, bots: tb.bots })}
@@ -540,79 +593,55 @@ function Lobby() {
                     aria-pressed={fav}
                     aria-label={t(fav ? 'lobby.unfav' : 'lobby.fav', { name: tb.name })}
                     onClick={() => star(tb, !fav)}
-                    className={cx('jc-tap -mr-2 -mt-1.5 grid size-10 place-items-center rounded-lg transition hover:bg-white/5', fav ? 'text-gold-300' : 'text-ink-400 hover:text-ink-200')}
+                    className={cx('jc-room-star jc-tap -mr-2 -mt-1.5 grid size-10 place-items-center rounded-lg transition hover:bg-white/5 lg:m-0', fav ? 'text-gold-300' : 'text-ink-400 hover:text-ink-200')}
                     data-testid="fav-toggle"
                   >
                     <StarIcon className={cx('size-5', fav && 'fill-current')} />
                   </button>
-                </div>
-              </header>
-              {/* Two facts on one ruled line, not two boxes inside the card. */}
-              <dl className="grid grid-cols-2 gap-x-4 border-t border-line pt-3 text-sm">
-                <div>
-                  <dt className="text-xs text-ink-300">{t('lobby.blinds')}</dt>
-                  <dd className="font-mono font-semibold text-ivory tabular-nums">
-                    {formatChips(tb.smallBlind)} / {formatChips(tb.bigBlind)}
-                  </dd>
-                </div>
-                <div>
-                  <dt className="text-xs text-ink-300">{t('lobby.buyin')}</dt>
-                  <dd className="font-mono font-semibold text-ivory tabular-nums">
-                    {formatChips(tb.minBuyIn, true)} – {formatChips(tb.maxBuyIn, true)}
-                  </dd>
-                </div>
-              </dl>
-              {/* Nobody watches a table without spectators (the ones connected there are waiting for a seat): the line
-                  keeps its height for the waitlist alone. */}
-              <div className="flex min-h-4 items-center justify-between text-xs text-ink-400">
-                <span>{tb.allowSpectators && t('lobby.spectators', { n: tb.spectators })}</span>
-                {tb.waitlist > 0 && <span>{t('lobby.waitlist', { n: tb.waitlist })}</span>}
-              </div>
-              <div className="mt-auto flex flex-col gap-2">
-                {/* Their own seat: one way back to it, no code, buy-in or waitlist, even during maintenance. */}
-                {seatedHere ? (
-                  <Button variant="gold" onClick={() => nav(`/table/${tb.id}`, { state: RESUME })} data-testid="lobby-continue">
-                    <PlayIcon />
-                    {t('lobby.continue')}
-                  </Button>
-                ) : place !== null ? (
-                  // My place on its waitlist: a look at the table (the place lets me in, code or no spectators), never
-                  // a second sign-up, which would put me at the back.
-                  <>
-                    <p className="text-xs text-ink-300" data-testid="lobby-wait-place">{t('lobby.waitPlace', { n: place })}</p>
-                    <Button variant="gold" onClick={() => nav(`/table/${tb.id}`, { state: RESUME_WAIT })} data-testid="lobby-view-waitlist">
-                      <HourglassIcon />
-                      {t('lobby.viewWaitlist')}
-                    </Button>
-                  </>
-                ) : (
-                  <>
-                    {entry === 'wait' && (
-                      <p className="text-xs text-ink-300" data-testid="lobby-wait-hint">
-                        {tb.allowSpectators ? t('lobby.waitHint') : t('lobby.waitHintHidden')}
-                      </p>
+                  {hint && (
+                    <p className="jc-room-hint mt-2 text-xs text-ink-300 lg:mt-1" data-testid={place !== null ? 'lobby-wait-place' : 'lobby-wait-hint'}>
+                      {place !== null ? t('lobby.waitPlace', { n: place }) : tb.allowSpectators ? t('lobby.waitHint') : t('lobby.waitHintHidden')}
+                    </p>
+                  )}
+                  <div className="jc-room-go mt-3 flex flex-col gap-2 lg:mt-0">
+                    {/* Their own seat: one way back to it, no code, buy-in or waitlist, even during maintenance. */}
+                    {seatedHere ? (
+                      <Button variant="gold" onClick={() => nav(`/table/${tb.id}`, { state: RESUME })} data-testid="lobby-continue">
+                        <PlayIcon />
+                        {t('lobby.continue')}
+                      </Button>
+                    ) : place !== null ? (
+                      // My place on its waitlist: a look at the table (the place lets me in, code or no spectators),
+                      // never a second sign-up, which would put me at the back.
+                      <Button variant="gold" onClick={() => nav(`/table/${tb.id}`, { state: RESUME_WAIT })} data-testid="lobby-view-waitlist">
+                        <HourglassIcon />
+                        {t('lobby.viewWaitlist')}
+                      </Button>
+                    ) : (
+                      <div className="grid grid-cols-2 gap-2">
+                        <Button variant="outline" disabled={!tb.allowSpectators} onClick={() => open(tb, 'watch')} data-testid="lobby-watch">
+                          {tb.allowSpectators ? t('lobby.spectate') : t('lobby.noSpectate')}
+                        </Button>
+                        {/* Neutral, not gold: a column of gold buttons would outshout quick join, the screen's one
+                            primary action. Gold in a row means my own seat or place (above). */}
+                        <Button
+                          variant={entry === 'wait' ? 'outline' : 'subtle'}
+                          disabled={entry === 'blocked' || entry === 'closing' || !!paused}
+                          onClick={() => open(tb, entry === 'wait' ? 'wait' : 'sit')}
+                          data-testid="lobby-enter"
+                          data-entry={entry}
+                        >
+                          {paused ? t('lobby.entry.maintenance') : t(`lobby.entry.${entry}` as MsgKey)}
+                        </Button>
+                      </div>
                     )}
-                    <div className="grid grid-cols-2 gap-2">
-                      <Button variant="outline" disabled={!tb.allowSpectators} onClick={() => open(tb, 'watch')} data-testid="lobby-watch">
-                        {tb.allowSpectators ? t('lobby.spectate') : t('lobby.noSpectate')}
-                      </Button>
-                      <Button
-                        variant={entry === 'wait' ? 'outline' : 'gold'}
-                        disabled={entry === 'blocked' || entry === 'closing' || !!paused}
-                        onClick={() => open(tb, entry === 'wait' ? 'wait' : 'sit')}
-                        data-testid="lobby-enter"
-                        data-entry={entry}
-                      >
-                        {paused ? t('lobby.entry.maintenance') : t(`lobby.entry.${entry}` as MsgKey)}
-                      </Button>
-                    </div>
-                  </>
-                )}
-              </div>
-            </article>
-          );
-        })}
-      </div>
+                  </div>
+                </article>
+              );
+            })}
+          </div>
+        </section>
+      )}
 
       {/* Kept in the page (empty, unseen) so its first word is read out too; over the phone's tab bar, under arrivals. */}
       <p
@@ -623,7 +652,9 @@ function Lobby() {
         {favSaid?.text}
       </p>
       <JoinCodeModal table={codeFor?.table ?? null} then={codeFor?.then} onClose={() => setCodeFor(null)} />
-      <CreateRoomModal open={creating} onClose={() => setCreating(false)} />
+      <Suspense fallback={null}>
+        <CreateRoomModal open={creating} onClose={() => setCreating(false)} />
+      </Suspense>
     </div>
   );
 }
