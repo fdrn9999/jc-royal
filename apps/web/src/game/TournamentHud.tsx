@@ -114,7 +114,7 @@ export function TournamentBar({ tn, seats = [] }: { tn: TournamentTableView; sea
         )}
       </div>
       {open && standings.length > 0 && (
-        <div id="tn-standings" className="absolute right-2 top-full mt-1 flex max-h-[min(60dvh,24rem)] w-[min(18rem,calc(100vw-1rem))] flex-col gap-2 overflow-y-auto rounded-xl border border-gold-500/25 bg-ink-950/95 p-3 text-xs shadow-xl backdrop-blur" data-testid="tn-standings">
+        <div id="tn-standings" className="absolute right-2 top-full mt-1 flex max-h-[min(60dvh,24rem)] w-[min(18rem,calc(100vw-1rem))] flex-col gap-2 overflow-y-auto rounded-xl border border-white/10 bg-ink-800 p-3 text-xs shadow-float" data-testid="tn-standings">
           <div className="flex items-center justify-between gap-2">
             <p className="font-bold text-gold-300">{tr('standings.title')}</p>
             <button type="button" className="jc-tap -mr-1 grid size-7 place-items-center rounded-full text-ink-300 hover:text-ivory" onClick={() => setOpen(false)} aria-label={tr('result.dismiss')}>
@@ -179,7 +179,7 @@ export function TournamentResult({ tn }: { tn: TournamentTableView }) {
   return (
     <div
       className={cx(
-        'pointer-events-auto flex w-full max-w-md flex-col gap-2 rounded-2xl border bg-ink-950/95 p-3 text-sm backdrop-blur sm:w-[26rem]',
+        'pointer-events-auto flex w-full max-w-md flex-col gap-2 rounded-xl border bg-ink-900 p-3 text-sm sm:w-[26rem]',
         tn.you.status === 'won' ? 'border-gold-400/70' : 'border-white/10',
       )}
       role="status"

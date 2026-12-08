@@ -40,22 +40,19 @@ export interface SharePalette {
 /** The Royal theme with the standard suits: where the page's own colours cannot be read (tests). */
 export const DEFAULT_PALETTE: SharePalette = {
   bg: [
-    [0, '#1d1a12'],
-    [0.45, '#0b0b0d'],
-    [1, '#050506'],
+    [0, '#17181b'],
+    [0.55, '#0e0f11'],
+    [1, '#0a0a0c'],
   ],
   felt: [
-    [0, '#145a43'],
-    [0.48, '#0c3d2e'],
-    [1, '#072419'],
+    [0, '#17654b'],
+    [0.55, '#125640'],
+    [1, '#0f4a37'],
   ],
-  feltLine: 'rgba(243, 221, 155, 0.14)',
+  feltLine: 'rgba(238, 220, 174, 0.11)',
   rail: [
-    [0, '#1a1712'],
-    [0.22, '#3a2f17'],
-    [0.48, '#c9a227'],
-    [0.7, '#6f5615'],
-    [1, '#15120c'],
+    [0, '#24252a'],
+    [1, '#17181b'],
   ],
   railInner: '#0b0c0e',
   seat: 'rgba(10, 11, 13, 0.9)',

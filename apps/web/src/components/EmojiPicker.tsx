@@ -87,7 +87,7 @@ export function EmojiPicker({
         <div
           role="group"
           aria-label={t('emoji.open')}
-          className="absolute bottom-full right-0 z-50 mb-2 grid w-max grid-cols-8 rounded-xl border border-gold-500/25 bg-ink-950/95 p-1 shadow-2xl backdrop-blur"
+          className="absolute bottom-full right-0 z-50 mb-2 grid w-max grid-cols-8 rounded-xl border border-white/10 bg-ink-800 p-1 shadow-float"
           data-testid="emoji-panel"
         >
           {PICKER_EMOJI.map((e) => (

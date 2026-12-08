@@ -689,7 +689,7 @@ export function TablePage() {
       {/* top bar */}
       <header
         className={cx(
-          'jc-game-surface jc-sd-ui flex shrink-0 items-center gap-2 border-b border-gold-500/10 bg-ink-950/70 backdrop-blur-md',
+          'jc-game-surface jc-sd-ui flex shrink-0 items-center gap-2 border-b border-line bg-ink-950',
           // The stand-up question hangs below the header, over the lines that follow it (each at z-40) and over the chat
           // beside the table (z-50, the phone's drawer it also is, and later on the page).
           leaveAsk || lobbyAsk || (short && myTurn && reactTray.open) ? 'z-[60]' : 'z-40',
@@ -1010,7 +1010,7 @@ export function TablePage() {
                   </div>
                 )}
                 {tip && (
-                  <div className="pointer-events-auto flex w-full max-w-md items-start gap-2 rounded-xl border border-info/40 bg-ink-950/90 p-2.5 text-xs text-ivory backdrop-blur sm:w-[26rem]" role="status" data-testid="coach-tip">
+                  <div className="pointer-events-auto flex w-full max-w-md items-start gap-2 rounded-xl border border-info/40 bg-ink-900 p-2.5 text-xs text-ivory sm:w-[26rem]" role="status" data-testid="coach-tip">
                     <span className="mt-0.5 shrink-0 rounded-full bg-info/25 px-1.5 text-[10px] font-bold text-[#a9c8ee]">{t('coach.title')}</span>
                     <span className="min-w-0 flex-1">
                       {tip.key === 'coach.call'
@@ -1074,7 +1074,7 @@ export function TablePage() {
             {/* A line of its own right above its button, in the band kept for it: it covers nothing and moves nothing. */}
             {s && reactTray.open && !myTurn && <ReactionTray state={reactTray} sender={reactSender} column={short} />}
             {s && !myTurn && (
-              <div className="pointer-events-auto flex flex-wrap items-center justify-center gap-2 rounded-2xl border border-white/5 bg-ink-950/80 px-3 py-2 text-sm backdrop-blur sm:self-end">
+              <div className="pointer-events-auto flex flex-wrap items-center justify-center gap-2 rounded-xl border border-white/10 bg-ink-900 px-3 py-2 text-sm sm:self-end">
                 {/* Rabbit hunting: its button and its cards are on the board's empty places (TableScene); here, what came
                     of it. */}
                 {huntHere?.phase === 'error' && (
@@ -1276,7 +1276,7 @@ export function TablePage() {
           data-allow-zoom
           data-no-shortcuts
           className={cx(
-            'jc-tap z-50 flex w-full flex-col border-l border-gold-500/10 bg-ink-950/95 p-3 backdrop-blur lg:static lg:flex lg:w-80',
+            'jc-tap z-50 flex w-full flex-col border-l border-line bg-ink-950 p-3 lg:static lg:flex lg:w-80',
             chatOpen ? 'fixed inset-x-0 bottom-0 top-[calc(3.5rem+env(safe-area-inset-top))]' : 'hidden',
           )}
         >

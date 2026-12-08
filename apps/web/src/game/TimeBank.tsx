@@ -94,9 +94,9 @@ export function TimeBankButton({
   return (
     <div
       className={cx(
-        'pointer-events-auto flex items-center border bg-ink-950/85 pl-3 pr-1 text-xs backdrop-blur',
+        'pointer-events-auto flex items-center border bg-ink-900 pl-3 pr-1 text-xs',
         turn ? 'border-gold-400/60' : 'border-white/10',
-        column ? 'flex-wrap gap-x-2 gap-y-1 rounded-2xl' : 'gap-2 rounded-full py-0.5 sm:self-end',
+        column ? 'flex-wrap gap-x-2 gap-y-1 rounded-xl' : 'gap-2 rounded-xl py-0.5 sm:self-end',
       )}
       data-testid="time-bank"
     >
@@ -113,7 +113,7 @@ export function TimeBankButton({
       )}
       <button
         type="button"
-        className={cx('jc-tap min-h-10 rounded-full px-3.5 font-bold tabular-nums transition-colors', column && 'ml-auto', tone)}
+        className={cx('jc-tap min-h-10 rounded-lg px-3.5 font-bold tabular-nums transition-colors', column && 'ml-auto', tone)}
         disabled={!usable || busy || locked}
         onClick={() => void use()}
         aria-label={aria}

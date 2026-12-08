@@ -4,7 +4,7 @@
  * rebuilt for the server-projected SeatView and the JC ROYAL style.
  */
 import type { SeatView } from '@jc/types';
-import { CrownIcon, cx, holeOrder, HourglassIcon, PlayingCard, PlusIcon } from '@jc/ui';
+import { CrownIcon, cx, holeOrder, HourglassIcon, PauseIcon, PlayingCard, PlusIcon, WifiOffIcon } from '@jc/ui';
 import { memo, useEffect, useState, type CSSProperties, type ReactNode } from 'react';
 import { BOT_LEVEL_LABEL, botLabel, MemberName } from '../components/MemberName';
 import type { Amounts } from '../lib/amount';
@@ -12,34 +12,70 @@ import type { Density } from './layout';
 import { cardsToShow } from './olderRooms';
 import type { RevealSpot } from './reveal';
 import { useI18n, type MsgKey } from '../lib/i18n';
-import { serverNow } from '../lib/service';
+import { serverNow, useClockSkew } from '../lib/service';
 import { ReactionBubble, type SeatReaction } from './Reactions';
 import type { ChatBubble } from './chatBubbles';
 
-/** The server's clock (the deadline is the room's), so a device whose clock is off still shows the time the room allows. */
-function useNow(active: boolean) {
-  const [now, setNow] = useState(serverNow);
-  useEffect(() => {
-    if (!active) return;
-    const h = setInterval(() => setNow(serverNow()), 250);
-    return () => clearInterval(h);
-  }, [active]);
-  return now;
+/**
+ * The turn's clock: a bar along the bottom edge of the acting seat's plate, run by one CSS animation (styles.css
+ * .jc-timer) set from the room's deadline when it is drawn, not a state ticking four times a second. Keyed by the
+ * deadline, so time the time bank adds starts it again. It runs over the whole turn, started as far back as the turn
+ * already is (timerGone). Its colour (gold, amber from half time, red for the last quarter) is an attribute set from the same start
+ * and changed at most twice a turn, not two more animations running the whole turn: every running animation is
+ * sampled again on each frame the page draws for anything else. The server's clock: a device whose clock is off still
+ * shows the time the room allows, and the bar starts again from the right place when that clock's measure changes (a
+ * table opened before the first measure came).
+ */
+export function TimerBar(props: TimerProps) {
+  return <TimerRun key={useClockSkew()} {...props} />;
 }
 
-/** Timer ring around the avatar driven by the server deadline. */
-function TimerRing({ deadline, totalMs }: { deadline: number; totalMs: number }) {
-  const now = useNow(true);
-  const left = Math.max(0, deadline - now);
-  const frac = Math.min(1, left / totalMs);
-  const color = frac > 0.5 ? 'var(--color-gold-400)' : frac > 0.25 ? 'var(--color-warning)' : 'var(--color-danger)';
-  return (
+type TimerProps = { deadline: number; totalMs: number; /** Along the top edge of my action dock (ActionBar), the same clock as my plate's. */ dock?: boolean };
+
+/** Shares of the turn where the bar turns amber, then red. */
+const TIMER_TURNS = [0.5, 0.75] as const;
+
+/** The bar's colour once `gone` of `totalMs` has passed: 0 gold, 1 amber, 2 red. */
+export function timerPhase(gone: number, totalMs: number): number {
+  return TIMER_TURNS.filter((share) => gone >= share * totalMs).length;
+}
+
+/**
+ * How much of the turn is gone when the bar is drawn at `now` (the server's clock), at most all of it. Below 0 while
+ * the deadline is more than a turn away (a device clock behind the server's, before it is measured): the bar then
+ * waits full for that long, so it still runs out on the deadline, not early.
+ */
+export function timerGone(deadline: number, totalMs: number, now: number): number {
+  return Math.min(totalMs, totalMs - (deadline - now));
+}
+
+function TimerRun({ deadline, totalMs, dock = false }: TimerProps) {
+  const [gone] = useState(() => timerGone(deadline, totalMs, serverNow()));
+  const [phase, setPhase] = useState(() => timerPhase(gone, totalMs));
+  useEffect(() => {
+    const ids = TIMER_TURNS.map((share, i) => {
+      const wait = share * totalMs - gone;
+      return wait > 0 ? setTimeout(() => setPhase((p) => Math.max(p, i + 1)), wait) : undefined;
+    });
+    return () => ids.forEach((id) => clearTimeout(id));
+  }, [gone, totalMs]);
+  const fill = (
     <span
-      aria-hidden
-      data-tour="timer"
-      className={cx('absolute -inset-[3px] rounded-full', frac <= 0.25 && 'animate-pulse')}
-      style={{ background: `conic-gradient(${color} ${frac * 360}deg, rgba(255,255,255,0.08) 0)` }}
+      className="jc-timer-fill"
+      data-phase={phase || undefined}
+      style={{ ['--turn-ms' as string]: `${totalMs}ms`, ['--turn-at' as string]: `${-gone}ms` }}
     />
+  );
+  if (dock)
+    return (
+      <span aria-hidden className="jc-timer jc-timer-dock" data-testid="dock-timer">
+        {fill}
+      </span>
+    );
+  return (
+    <span aria-hidden data-tour="timer" className="jc-timer" data-testid="turn-timer">
+      {fill}
+    </span>
   );
 }
 
@@ -248,6 +284,7 @@ function SeatPlace(p: SeatProps) {
 
   const folded = s.state === 'folded';
   const allIn = s.state === 'allin';
+  const away = s.state === 'sittingOut' || !s.connected;
   const winner = p.winAmount !== null && p.winAmount > 0;
   const won = winner ? `+${p.amounts.fmt(p.winAmount!, true)}${p.handLabel ? ` · ${p.handLabel}` : ''}` : '';
   // Cards shown after the hand: face up where chosen, the other one face down (its owner sees both in holeCards).
@@ -408,29 +445,32 @@ function SeatPlace(p: SeatProps) {
             })}
           </div>
         )}
-        {/* plate */}
+        {/* plate: one solid piece (no blur, no texture), a hairline edge. The seat whose turn it is reads first: a gold
+            edge, a lighter plate and its clock along the bottom. My own seat keeps a quieter gold edge between turns. */}
         <div
           className={cx(
-            // A solid plate (the felt behind it is already dark: no blur to pay for), its top edge lit like the rail.
-            'jc-sd-plate relative flex items-center border shadow-[inset_0_1px_0_rgba(255,255,255,0.06),0_6px_16px_-4px_rgba(0,0,0,0.75)]',
-            p.density === 'dense' ? 'rounded-lg' : 'rounded-xl',
+            'jc-sd-plate relative flex items-center border shadow-[inset_0_1px_0_rgba(255,255,255,0.05),0_4px_12px_-4px_rgba(0,0,0,0.7)]',
+            p.density === 'dense' ? 'rounded-lg' : 'rounded-[10px]',
             z.plate,
-            p.isActor ? 'border-gold-400/80' : 'border-[var(--t-seat-border)]',
+            p.isActor ? 'border-gold-400' : p.isMe ? 'border-gold-500/45' : 'border-[var(--t-seat-border)]',
             // My turn: a gold ring that breathes (still under reduced motion), outside the plate so the seat keeps its size.
             p.isActor && p.isMe && !winner && 'jc-turn',
             winner && 'jc-winner',
           )}
-          style={{ background: 'var(--t-seat)' }}
+          style={{ background: p.isActor ? 'color-mix(in srgb, var(--t-seat), #fff 7%)' : 'var(--t-seat)' }}
           data-victory={winner && p.bigWin ? p.bigWin : undefined}
+          data-actor={p.isActor || undefined}
         >
+          {p.isActor && p.deadline && p.turnMs > 0 && <TimerBar key={`${p.deadline}:${p.turnMs}`} deadline={p.deadline} totalMs={p.turnMs} />}
           <span className={cx('relative grid shrink-0 place-items-center rounded-full', z.avatar)}>
-            {p.isActor && p.deadline && <TimerRing deadline={p.deadline} totalMs={p.turnMs} />}
             <span
               className={cx(
                 'relative grid size-full place-items-center overflow-hidden rounded-full border bg-ink-700 font-bold',
                 p.isMe ? 'text-gold-300' : 'text-ink-200',
                 z.initials,
                 s.role === 'super_admin' ? 'border-[#e2bd6a]/80' : s.role === 'admin' ? 'border-[#5aa9ff]/80' : 'border-white/12',
+                // Away (sitting out, or the connection gone): the face steps back; the status says which.
+                away && 'opacity-45',
               )}
             >
               {s.avatarUrl ? <img src={s.avatarUrl} alt="" className="size-full object-cover" referrerPolicy="no-referrer" /> : initials(s.nickname)}
@@ -467,8 +507,12 @@ function SeatPlace(p: SeatProps) {
             <button type="button" className="absolute inset-0 rounded-[inherit] focus-visible:outline-2 focus-visible:outline-gold-400" onClick={p.onPick} aria-label={s.nickname} title={pickTitle} data-testid={`seat-pick-${s.seatIndex}`} />
           )}
         </div>
-        {/* status line: no wider than the seat (layout.ts); what does not fit is cut short, whole in its title */}
-        <div className={cx('jc-sd-status flex items-center gap-1 overflow-hidden whitespace-nowrap font-bold [&>span]:min-w-0 [&>span]:truncate', z.status)} data-testid={`seat-status-${s.seatIndex}`}>
+        {/* status line: no wider than the seat (layout.ts); what does not fit is cut short, whole in its title. A dark tag
+            under the plate while it says something, so its colour reads on any felt. */}
+        <div
+          className={cx('jc-sd-status flex items-center gap-1 overflow-hidden whitespace-nowrap rounded-md px-1.5 font-bold not-empty:bg-black/50 [&>span]:min-w-0 [&>span]:truncate', z.status)}
+          data-testid={`seat-status-${s.seatIndex}`}
+        >
           {p.turnNote ? (
             p.turnNote
           ) : winner ? (
@@ -478,11 +522,17 @@ function SeatPlace(p: SeatProps) {
               {won}
             </span>
           ) : allIn ? (
-            <span className="rounded-full bg-[#e08227]/20 px-1.5 text-[color:var(--act-allin-text)]">{t('table.allin')}</span>
+            <span className="tracking-[0.04em] text-[color:var(--act-allin-text)]">{t('table.allin')}</span>
           ) : s.state === 'sittingOut' ? (
-            <span className="text-ink-400">{t('table.sittingOut')}</span>
+            <>
+              <PauseIcon aria-hidden className="size-3 shrink-0 text-ink-300" />
+              <span className="text-ink-300">{t('table.sittingOut')}</span>
+            </>
           ) : !s.connected ? (
-            <span className="text-ink-400">{t('table.offline')}</span>
+            <>
+              <WifiOffIcon aria-hidden className="size-3 shrink-0 text-ink-300" />
+              <span className="text-ink-300">{t('table.offline')}</span>
+            </>
           ) : p.handLabel ? (
             <span className="text-gold-300">{p.handLabel}</span>
           ) : actionLabel ? (

@@ -50,6 +50,7 @@ writeFileSync(
    ('e2e-phones', 'E2E Phones', 6, 5, 10, 100, 1000, 60, 1, 'normal', 5, 6), ('e2e-flip', 'E2E Flip', 2, 5, 10, 100, 1000, 60, 1, 'normal', 1, 2),
    ('e2e-ov2', 'E2E Overlap 2', 2, 5, 10, 100, 1000, 60, 1, 'normal', 1, 2), ('e2e-ov6', 'E2E Overlap 6', 6, 5, 10, 100, 1000, 60, 1, 'normal', 5, 6), ('e2e-ov9', 'E2E Overlap 9', 9, 5, 10, 100, 1000, 60, 1, 'normal', 8, 9),
    ('e2e-bd2', 'E2E Board 2', 2, 5, 10, 100, 1000, 60, 1, 'normal', 1, 2), ('e2e-bd6', 'E2E Board 6', 6, 5, 10, 100, 1000, 60, 1, 'normal', 5, 6), ('e2e-bd9', 'E2E Board 9', 9, 5, 10, 100, 1000, 60, 1, 'normal', 8, 9),
+   ('e2e-clock', 'E2E Clock', 6, 5, 10, 100, 1000, 60, 1, 'normal', 1, 2),
    ('e2e-tx6', 'E2E Text 6', 6, 5, 10, 100, 1000, 60, 1, 'normal', 5, 6), ('e2e-tx9', 'E2E Text 9', 9, 5, 10, 100, 1000, 60, 1, 'normal', 8, 9),
    ('e2e-stable', 'E2E Stable', 6, 5, 10, 100, 1000, 60, 1, 'normal', 5, 6), ('e2e-stable-c', 'E2E Stable Coach', 6, 5, 10, 100, 1000, 60, 1, 'normal', 5, 6),
    ('e2e-rc2', 'E2E Recovery 2', 2, 5, 10, 100, 1000, 60, 1, 'normal', 1, 2), ('e2e-rc6', 'E2E Recovery 6', 6, 5, 10, 100, 1000, 60, 1, 'normal', 5, 6), ('e2e-rc9', 'E2E Recovery 9', 9, 5, 10, 100, 1000, 60, 1, 'normal', 8, 9),

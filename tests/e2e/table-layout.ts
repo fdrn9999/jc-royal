@@ -201,7 +201,7 @@ export function measureTable(page: Page, dense?: RegExp): Promise<TableReport> {
         let hit = 'nothing';
         for (const e of document.elementsFromPoint(x, y)) {
           // The rabbit hunt's button lies over the board's empty places by design (never over a card: rabbit-race.spec).
-          if (it.owner.contains(e) || (it.group === 'board' && it.el.matches('.jc-card.border-dashed') && e.closest('[data-testid=rabbit-hunt]'))) {
+          if (it.owner.contains(e) || (it.group === 'board' && it.el.matches('.jc-card[data-slot=empty]') && e.closest('[data-testid=rabbit-hunt]'))) {
             hit = '';
             break;
           }

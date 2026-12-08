@@ -407,6 +407,9 @@ const RAIL_IN = 0.006;
 const LINE = 0.09;
 /** How far out the board's corners may reach on the felt's line (1: on it). */
 const REACH = 0.92;
+/** How far out the felt reaches toward the farthest seats' middles, across and down (1: its rail under them). */
+const FELT_REACH_X = 1;
+const FELT_REACH_Y = 0.98;
 
 /** The half-axes of the line on a felt of half-axes fa×fb in a table w wide. */
 function feltLine(w: number, fa: number, fb: number) {
@@ -674,13 +677,14 @@ function build(w: number, h: number, p: PlanInput, s: Parts, mask: number, quick
   }
   const cx = w / 2;
   // The felt round the board's cards: in the box's middle where the block could move there, else where they lie (a
-  // little off the seats' middle rather than the board off the felt's). It holds the block and reaches in under the seats.
+  // little off the seats' middle rather than the board off the felt's). It holds the block, and its rail runs under the
+  // seats' middles, so each seat sits on the rail as one piece with the table rather than floating off it.
   const cy = q.block.t + cardsMid(s);
   let fa = s.blk.w / 2 + 16;
   let fb = Math.max(cy - q.block.t, q.block.b - cy) + 16;
   for (const a of q.anchors) {
-    fa = Math.max(fa, 0.9 * Math.abs(a.x - cx));
-    fb = Math.max(fb, 0.86 * Math.abs(a.y - cy));
+    fa = Math.max(fa, FELT_REACH_X * Math.abs(a.x - cx));
+    fb = Math.max(fb, FELT_REACH_Y * Math.abs(a.y - cy));
   }
   // Nearly as wide for its height as the box: heads-up, one seat above the board and one below, nothing else widened it.
   fa = Math.max(fa, (0.8 * fb * w) / h);
