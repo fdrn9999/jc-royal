@@ -13,8 +13,8 @@
  *   own buy-in in big blinds (botBuyInOf): anyone with the feature, with the password, a reason and a preview. The table
  *   it sits at reads it again at once and deals it from the next hand; a hand under way is played out as it was dealt.
  *   The buy-in counts from the next time it sits down: the stack at a seat it holds never changes.
- * - The fund's books are read here, never corrected here: what the fund issued (bot_fund.issued) must equal its ledger
- *   rows, each bot's wallet its ledger, and the bots' result against members is
+ * - The fund's books are read here, never corrected here: what the fund has out (bot_fund.issued: issued less what bots
+ *   gave back standing up) must equal its ledger rows, each bot's wallet its ledger, and the bots' result against members is
  *   bot wallets + chips bots took to tables − issued. A correction goes through reconciliation like any other.
  */
 import { BOT_STAT_KEYS, botStatMetric, dayStart, statsDay, STATS_DAY, type BotStatKey } from '@jc/db';
@@ -27,7 +27,7 @@ import { fail, isPreview, parseBody } from '../lib/http';
 import { roomCall } from '../lib/room';
 
 const ReasonSchema = z.string().trim().min(2).max(200);
-/** What a policy can hold: the fund's limit is chips issued over all time, max bots counts every table. */
+/** What a policy can hold: the fund's limit caps what it has out (issued less given back), max bots counts every table. */
 export const BOT_LIMITS = { fundLimit: { min: 0, max: 1_000_000_000 }, maxBots: { min: 0, max: 200 } } as const;
 const PolicyFields = {
   /** The version the administrator was looking at: a newer one meanwhile is a conflict. */
@@ -280,7 +280,7 @@ export const adminBotRoutes = new Hono<AppEnv>()
         tables: Number((tables?.results[0] as { n?: number } | undefined)?.n ?? 0),
         seatedBots: Number((seated?.results[0] as { n?: number } | undefined)?.n ?? 0),
         issued,
-        // A limit under what is already issued issues nothing more; nothing issued is taken back.
+        // A limit under what the fund has out issues nothing more, until bots standing up give chips back.
         fundLeft: Math.max(0, next.fundLimit - issued),
       });
     }
@@ -304,8 +304,8 @@ export const adminBotRoutes = new Hono<AppEnv>()
    * how it plays there (`effective`), and its play over the period (`days` 1 to 30) from the recorded hands: hands,
    * VPIP and PFR over the hands whose statistics were worked out (`counted`), net chips, and postflop aggression (AF:
    * bets and raises against calls) over at most BOT_AF_HANDS of its latest hands there. `result` is the account's all-time
-   * result at the tables: wallet + chips it took to the table it sits at − chips the fund issued to it. Nothing is made
-   * up: a bot with no hands in the period has none, and the console shows no rate for it.
+   * result at the tables: wallet + chips it took to the table it sits at − chips the fund has out with it (issued less
+   * given back). Nothing is made up: a bot with no hands in the period has none, and the console shows no rate for it.
    */
   .get('/bots/accounts', async (c) => {
     const days = Math.trunc(Number(c.req.query('days') ?? 7));

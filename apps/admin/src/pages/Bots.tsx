@@ -355,7 +355,7 @@ function PolicyForm({ o, onChanged }: { o: Overview; onChanged: (n: Note) => Pro
   );
 }
 
-/** The bot fund and the bots' chips: what the fund issued, where the bots' chips are, and their result against members. */
+/** The bot fund and the bots' chips: what the fund has out (issued less given back), where the bots' chips are, and their result against members. */
 function FundPanel({ o }: { o: Overview }) {
   const { t, locale } = useT();
   const c = o.chips;

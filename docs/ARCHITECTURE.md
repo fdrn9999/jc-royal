@@ -78,6 +78,7 @@
   | 무료 칩 보충 | `refill:<user>:<seq>` |
   | 추천 보상 | `referral:<referral>:invitee`, `referral:<referral>:referrer` |
   | 봇 기금 지급 | `botfund:<tableSession>`(봇 지갑을 바이인 금액까지 채우고, 같은 batch에서 `bot_fund.issued`를 정책 한도 안에서 올림) |
+  | 봇 기금 반환 | `botreturn:<tableSession>`(봇이 일어날 때 환급·세션 닫기와 같은 batch에서 지갑의 칩을 `bot_fund.issued`까지 기금으로 돌려주고 그만큼 내림. 마이그레이션 0047의 한 번 반환은 `botreturn:0047:<bot>`) |
 
 - **테이블 칩**: 바이인 후에는 DO의 좌석 스택이 된다. 핸드 중에는 엔진 스냅샷이 기준이다. 봇도 같은 바이인·환급 원장을 쓰고, 이기거나 져도 원장 밖에서 칩을 만들거나 없애지 않는다.
 - **토너먼트 칩**: 그 대회 안에서만 쓰는 숫자다. 지갑·`chip_ledger`·`table_sessions`와 이어지지 않고, 룸은 대회 좌석에 원장을 부르는 경로(바이인·충전·자동 리바이·캐시아웃)를 막는다(`docs/TOURNAMENT.md`).

@@ -295,13 +295,23 @@ export async function walletBalance(d1: D1Database, userId: string): Promise<num
   return r?.balance ?? 0;
 }
 
-/** Credits the remaining stack and closes the table session. Safe to repeat. */
-export async function cashOut(d1: D1Database, p: { userId: string; tableId: string; tableSessionId: string; amount: number }): Promise<void> {
+/**
+ * Credits the remaining stack and closes the table session. Safe to repeat. `then` is written in the same transaction,
+ * after the credit and before the close, so a statement guarded on the session still being seated is written once, by
+ * the transaction that closes it, however often this is repeated (a bot's wallet going back to the fund, bots.ts
+ * botCashOut). Each run of `then` must be one transaction: its guards hang on rows it writes itself.
+ */
+export async function cashOut(
+  d1: D1Database,
+  p: { userId: string; tableId: string; tableSessionId: string; amount: number; then?: D1PreparedStatement[] },
+): Promise<void> {
   const close = d1
     .prepare(`UPDATE table_sessions SET status = 'closed', cash_out = ?2, closed_at = (unixepoch('subsec') * 1000) WHERE id = ?1 AND status = 'seated'`)
     .bind(p.tableSessionId, p.amount);
+  const then = p.then ?? [];
   if (p.amount <= 0) {
-    await close.run();
+    if (then.length) await d1.batch([...then, close]);
+    else await close.run();
     return;
   }
   const r = await applyLedger(
@@ -314,10 +324,10 @@ export async function cashOut(d1: D1Database, p: { userId: string; tableId: stri
       tableId: p.tableId,
       refId: p.tableSessionId,
     },
-    () => [close],
+    () => [...then, close],
   );
   if (r.status === 'insufficient') throw new Error('cash-out cannot be insufficient');
-  // On a duplicate the session row was already closed by the first attempt; make sure.
+  // On a duplicate the session row was already closed by the first attempt (`then` with it); make sure.
   if (r.status === 'duplicate') await close.run();
 }
 

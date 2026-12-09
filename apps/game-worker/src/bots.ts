@@ -4,16 +4,23 @@
  * A bot is a `users` row with is_bot = 1 that cannot sign in. It plays with chips like everybody: a buy-in debits its
  * wallet and opens a table session, a cash-out credits it back, all through the ledger. When its wallet is short of a
  * buy-in, the bot fund issues the difference first as a `bot_fund` ledger row, counted in `bot_fund.issued` in the same
- * transaction and refused once that would pass the policy's fund limit. Nothing a bot wins or loses is created or
- * removed outside the ledger, so the bots' result against members is always
+ * transaction and refused once that would pass the policy's fund limit. When it stands up, its wallet goes back to the
+ * fund, up to what the fund has out, as a negative `bot_fund` row that lowers `issued` by as much (botCashOut). So
+ * `issued` is what the fund has out now — chips bots hold and chips they lost to members — and the limit caps that, not
+ * every chip the fund ever issued. Nothing a bot wins or loses is created or removed outside the ledger, so the bots'
+ * result against members is always
  *   (bot wallets + chips bots hold at tables) − bot_fund.issued.
  *
- * Both writes are keyed by the table session (`botfund:` / `buyin:`), so a retry after a crash never issues or debits
- * twice; chips issued for a buy-in that then did not happen stay in the bot's wallet for its next one.
+ * Every write is keyed by the table session (`botfund:` / `buyin:` / `cashout:` / `botreturn:`), so a retry after a
+ * crash never issues, debits or gives back twice; chips issued for a buy-in that then did not happen stay in the bot's
+ * wallet for its next one.
  */
 import { applyLedger } from '@jc/db';
 import { BOT_BUY_IN_BB, BOT_LEVELS, BOT_STYLES, type BotLevel, type BotProfile, type BotStyle } from '@jc/types';
-import { buyIn } from './settlement';
+import { buyIn, cashOut } from './settlement';
+
+/** The memo of a bot's return to the fund (admin labels.ts names it). */
+export const BOT_RETURN_MEMO = 'bot return';
 
 export interface BotAccount {
   id: string;
@@ -69,8 +76,9 @@ const NAME_CHARS = 'ABCDEFGHJKLMNPQRSTUVWXYZ23456789';
 
 /**
  * An idle bot account — active and seated nowhere — other than those in `exclude` (bots this room holds a seat for),
- * preferring the one with the most chips so the fund issues as little as possible; or a new account. Two rooms may pick
- * the same bot at once: the buy-in guard seats it at one of them and the other gets 'busy'.
+ * preferring the one with the most chips (what bots won, which the fund does not take back) so the fund issues as
+ * little as possible; or a new account. Two rooms may pick the same bot at once: the buy-in guard seats it at one of
+ * them and the other gets 'busy'.
  */
 export async function pickBot(d1: D1Database, exclude: string[]): Promise<BotAccount> {
   const marks = exclude.map((_, i) => `?${i + 1}`).join(', ');
@@ -163,6 +171,46 @@ export async function botBuyIn(
   });
   if (r.ok) return { ok: true, funded };
   return { ok: false, code: r.code === 'already_seated' ? 'busy' : await refusal(d1, p.bot.id) };
+}
+
+/**
+ * Stands a bot up: its stack goes back to its wallet as anybody's (settlement.ts cashOut), and in the same transaction
+ * its wallet goes back to the fund, up to what the fund has out: a negative `bot_fund` row keyed by the table session
+ * (`botreturn:`) and `bot_fund.issued` lowered by as much. Up to what the fund has out in all, not what this bot was
+ * issued: what is left once it has nothing out is what bots won from members in all. That stays in the wallet, so
+ * `issued` never goes below 0, and the richest idle bot sits first (pickBot), so those chips are played before the fund
+ * issues again. It goes back only in the transaction that closes the session (guarded on it still being seated), so a
+ * retry gives nothing back, even after the idle bot's wallet was topped up for its next buy-in or the fund went out
+ * again; nor while the bot is seated anywhere else (one bot holds one seat).
+ */
+export async function botCashOut(d1: D1Database, p: { botId: string; tableId: string; tableSessionId: string; amount: number }): Promise<void> {
+  const id = crypto.randomUUID();
+  const back = `MIN(balance, MAX(0, (SELECT issued FROM bot_fund WHERE id = 1)))`;
+  const moved = `(SELECT amount FROM chip_ledger WHERE id = ?1)`;
+  await cashOut(d1, {
+    userId: p.botId,
+    tableId: p.tableId,
+    tableSessionId: p.tableSessionId,
+    amount: p.amount,
+    then: [
+      d1
+        .prepare(
+          `INSERT INTO chip_ledger (id, user_id, type, amount, balance_after, table_id, ref_id, idempotency_key, memo)
+           SELECT ?1, id, 'bot_fund', -${back}, balance - ${back}, ?2, ?3, ?4, ?5 FROM users
+           WHERE id = ?6 AND is_bot = 1 AND ${back} > 0
+             AND EXISTS (SELECT 1 FROM table_sessions s WHERE s.id = ?3 AND s.user_id = ?6 AND s.status = 'seated')
+             AND NOT EXISTS (SELECT 1 FROM table_sessions s WHERE s.user_id = ?6 AND s.status = 'seated' AND s.id <> ?3)
+           ON CONFLICT(idempotency_key) DO NOTHING`,
+        )
+        .bind(id, p.tableId, p.tableSessionId, `botreturn:${p.tableSessionId}`, BOT_RETURN_MEMO, p.botId),
+      d1
+        .prepare(`UPDATE users SET balance = balance + ${moved}, updated_at = (unixepoch('subsec') * 1000) WHERE id = ?2 AND EXISTS (SELECT 1 FROM chip_ledger WHERE id = ?1)`)
+        .bind(id, p.botId),
+      d1
+        .prepare(`UPDATE bot_fund SET issued = issued + ${moved}, updated_at = (unixepoch('subsec') * 1000) WHERE id = 1 AND EXISTS (SELECT 1 FROM chip_ledger WHERE id = ?1)`)
+        .bind(id),
+    ],
+  });
 }
 
 /** Which condition refused a bot's fund or buy-in (read afterwards, so only a likely reason). */

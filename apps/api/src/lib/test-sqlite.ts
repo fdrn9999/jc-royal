@@ -25,12 +25,25 @@ export async function loadSqlite(): Promise<void> {
 
 const MIGRATIONS = new URL('../../../../packages/db/migrations/', (import.meta as unknown as { url: string }).url);
 
-/** An empty database with every migration applied. */
-export function migratedDb(): SqliteDb {
+const migrationFiles = () => node!.readdirSync(MIGRATIONS).filter((n) => n.endsWith('.sql')).sort();
+
+/** An empty database with every migration applied, or only those before the one named `before` (e.g. '0047'). */
+export function migratedDb(before?: string): SqliteDb {
   if (!node) throw new Error('loadSqlite() first');
   const db = new node.DatabaseSync(':memory:');
-  for (const f of node.readdirSync(MIGRATIONS).filter((n) => n.endsWith('.sql')).sort()) db.exec(node.readFileSync(new URL(f, MIGRATIONS), 'utf8'));
+  for (const f of migrationFiles()) {
+    if (before && f >= before) break;
+    db.exec(node.readFileSync(new URL(f, MIGRATIONS), 'utf8'));
+  }
   return db;
+}
+
+/** Applies the one migration whose name starts with `name` (e.g. '0047') to `db`. */
+export function applyMigration(db: SqliteDb, name: string): void {
+  if (!node) throw new Error('loadSqlite() first');
+  const f = migrationFiles().find((n) => n.startsWith(name));
+  if (!f) throw new Error(`no migration ${name}`);
+  db.exec(node.readFileSync(new URL(f, MIGRATIONS), 'utf8'));
 }
 
 /** D1 on that SQLite (a batch in one transaction), with D1's cap of 100 bound values a statement (SQLite's is far higher). */

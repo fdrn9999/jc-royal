@@ -330,6 +330,13 @@
       "when": 1795759879464,
       "tag": "0046_table_bgm",
       "breakpoints": true
+    },
+    {
+      "idx": 47,
+      "version": "6",
+      "when": 1796794509679,
+      "tag": "0047_bot_fund_returns",
+      "breakpoints": true
     }
   ]
 }

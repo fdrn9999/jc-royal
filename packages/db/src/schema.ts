@@ -958,8 +958,9 @@ export const refillClaims = sqliteTable(
 );
 /**
  * Table bot policy (apps/game-worker/src/bots.ts), one row per version and never changed: the newest row is in force.
- * Off, no bot joins a table and seated bots leave after their hand. `fund_limit` caps the chips ever issued to bots
- * (bot_fund.issued); `max_bots` caps the bots seated across all tables at once.
+ * Off, no bot joins a table and seated bots leave after their hand. `fund_limit` caps what the fund has out
+ * (bot_fund.issued: chips it issued less what bots gave back standing up); `max_bots` caps the bots seated across all
+ * tables at once.
  */
 export const botPolicies = sqliteTable('bot_policies', {
   version: integer('version').primaryKey(),
@@ -973,8 +974,9 @@ export const botPolicies = sqliteTable('bot_policies', {
 });
 
 /**
- * The bot fund's one row (id 1): chips issued to bot accounts so far, raised in the same batch as each chip_ledger row
- * of type bot_fund (and only when that row was written), so it always equals their sum.
+ * The bot fund's one row (id 1): the chips it has out with bot accounts. Each chip_ledger row of type bot_fund moves it
+ * in the same batch (and only when that row was written), so it always equals their sum: a buy-in's issue raises it, a
+ * bot standing up gives its wallet back and lowers it, never below 0 (game-worker bots.ts botCashOut).
  */
 export const botFund = sqliteTable('bot_fund', {
   id: integer('id').primaryKey(),
