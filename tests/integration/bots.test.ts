@@ -1,7 +1,8 @@
 // Table bots (game-worker bots.ts and room.ts "table bots"): they sit beside members on official tables that allow them,
 // play through the same engine, give up seats to members and stand up when switched off, and every chip they hold goes
-// through the ledger. Once nobody is seated, members' wallets + bots' wallets − what the bot fund issued never changes,
-// each table's buy-ins and cash-outs cancel out, and each bot seat has one buy-in, at most one fund row and one cash-out.
+// through the ledger. Once nobody is seated, members' wallets + bots' wallets − what the bot fund has out (issued less
+// what bots gave back standing up) never changes, each table's buy-ins and cash-outs cancel out, and each bot seat has
+// one buy-in and at most one fund issue, one cash-out and one return to the fund.
 import { styleFor, type BotLevel, type BotPlay, type BotProfile, type BotStyle, type HandDetailDto, type LobbyTableDto, type TableView } from '@jc/types';
 import { resolve } from 'node:path';
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
@@ -159,7 +160,7 @@ async function setProfile(botId: string, base: number | null, level: BotLevel | 
   expect(r.status, JSON.stringify(r.body)).toBe(200);
   return r.body as { profile: BotProfile | null; updatedAt: number | null; effective: BotPlay | null; appliesFrom: string; roomConfirmed: boolean | null };
 }
-/** Members' wallets + all bots' wallets − what the fund issued: unchanged across a test once nobody is seated. */
+/** Members' wallets + all bots' wallets − what the fund has out: unchanged across a test once nobody is seated. */
 async function books(members: string[], state?: string) {
   const [r] = await d1<{ m: number; b: number; i: number }>(
     `SELECT (SELECT COALESCE(SUM(balance), 0) FROM users WHERE id IN (${ids(members)})) AS m,
@@ -178,7 +179,10 @@ const events = (tableId: string, kind?: string) =>
     `SELECT kind, code, bot_id FROM bot_events WHERE table_id = '${tableId}'${kind ? ` AND kind = '${kind}'` : ''} ORDER BY created_at, rowid`,
   );
 
-/** The bots' ledger rows at a table by seat (table session): each key `botfund:` / `buyin:` / `cashout:` names its session. */
+/**
+ * The bots' ledger rows at a table by seat (table session): each key `botfund:` / `buyin:` / `cashout:` / `botreturn:`
+ * names its session. A return to the fund is a `bot_fund` row too; it counts here as `bot_return`.
+ */
 async function botSessions(tableId: string, state?: string) {
   const rows = await d1<{ user_id: string; type: string; amount: number; idempotency_key: string }>(
     `SELECT l.user_id, l.type, l.amount, l.idempotency_key FROM chip_ledger l JOIN users u ON u.id = l.user_id WHERE u.is_bot = 1 AND l.table_id = '${tableId}'`,
@@ -188,8 +192,9 @@ async function botSessions(tableId: string, state?: string) {
   for (const r of rows) {
     const sid = r.idempotency_key.slice(r.idempotency_key.indexOf(':') + 1);
     const s = by.get(sid) ?? { bot: r.user_id, rows: {}, amounts: {} };
-    s.rows[r.type] = (s.rows[r.type] ?? 0) + 1;
-    s.amounts[r.type] = (s.amounts[r.type] ?? 0) + Number(r.amount);
+    const type = r.idempotency_key.startsWith('botreturn:') ? 'bot_return' : r.type;
+    s.rows[type] = (s.rows[type] ?? 0) + 1;
+    s.amounts[type] = (s.amounts[type] ?? 0) + Number(r.amount);
     by.set(sid, s);
   }
   return by;
@@ -206,7 +211,9 @@ async function balanced(tableId: string, members: string[], before: number) {
     expect(s.rows.buy_in, sid).toBe(1);
     expect(s.rows.cash_out ?? 0, sid).toBeLessThanOrEqual(1);
     expect(s.rows.bot_fund ?? 0, sid).toBeLessThanOrEqual(1);
-    expect(Object.keys(s.rows).every((k) => ['buy_in', 'cash_out', 'bot_fund'].includes(k)), JSON.stringify(s.rows)).toBe(true);
+    expect(s.rows.bot_return ?? 0, sid).toBeLessThanOrEqual(1);
+    expect(s.amounts.bot_return ?? 0, sid).toBeLessThan(s.rows.bot_return ? 0 : 1);
+    expect(Object.keys(s.rows).every((k) => ['buy_in', 'cash_out', 'bot_fund', 'bot_return'].includes(k)), JSON.stringify(s.rows)).toBe(true);
   }
   const integrity = (await admin.get('/api/admin/bots/integrity')).body;
   expect(integrity.ok, JSON.stringify(integrity)).toBe(true);
@@ -745,7 +752,7 @@ describe('table bots', () => {
     await balanced(T, [m.me.id], before);
   }, 300_000);
 
-  it('when the fund cannot cover a buy-in no bot sits and the table backs off; raising the limit seats one at once, funded once', async () => {
+  it('when the fund cannot cover a buy-in no bot sits and the table backs off; raising the limit seats one at once, funded once; standing up gives the fund back what it has out, and the limit counts only that', async () => {
     const T = 'it-bot-fund';
     // The fund has to issue for this table's 10 000 buy-in: no idle bot holds that much.
     const richest = await d1<{ b: number | null }>(`SELECT MAX(balance) AS b FROM users WHERE is_bot = 1`);
@@ -784,8 +791,47 @@ describe('table bots', () => {
     await leave(ws);
     await ws.waitState(empty, 90_000, 'the table to empty');
     await stop();
-    await balanced(T, [m.me.id], before);
-  }, 240_000);
+    const played = [...(await balanced(T, [m.me.id], before)).values()][0]!;
+
+    // Standing up, the bot gave its wallet back to the fund, up to what the fund had out; the rest stays in its wallet.
+    const fundOut = async () => Number((await d1<{ i: number }>(`SELECT issued AS i FROM bot_fund WHERE id = 1`))[0]!.i);
+    const won = played.amounts.cash_out!;
+    expect(won).toBeGreaterThan(0);
+    expect(played.rows.bot_return).toBe(1);
+    expect(played.amounts.bot_return).toBe(-Math.min(won, issued + played.amounts.bot_fund!));
+    const out = await fundOut();
+    expect(out).toBe(issued + played.amounts.bot_fund! + played.amounts.bot_return!);
+    expect(Number((await d1<{ b: number }>(`SELECT balance AS b FROM users WHERE id = '${botId}'`))[0]!.b)).toBe(won + played.amounts.bot_return!);
+
+    // The limit counts what the fund has out now: room for one more buy-in seats a bot, where counting every chip the
+    // fund ever issued would refuse it.
+    const [idle] = await d1<{ b: number }>(
+      `SELECT MAX(balance) AS b FROM users u WHERE is_bot = 1 AND status = 'active' AND NOT EXISTS (SELECT 1 FROM table_sessions s WHERE s.user_id = u.id AND s.status = 'seated')`,
+    );
+    const need = 10_000 - Number(idle!.b);
+    expect(need).toBeGreaterThan(0);
+    const limit = out + need;
+    const [ever] = await d1<{ n: number }>(`SELECT SUM(amount) AS n FROM chip_ledger WHERE type = 'bot_fund' AND amount > 0`);
+    expect(Number(ever!.n) + need).toBeGreaterThan(limit);
+    await setPolicy({ fundLimit: limit }, 'bots test: room for one buy-in');
+
+    const m2 = await newUser();
+    const before2 = await books([m.me.id, m2.me.id]);
+    const ws2 = await watch(m2.client, T);
+    await sit(ws2, 0, 10_000);
+    const again = await ws2.waitState((s) => botSeats(s).length === 1, 15_000, 'a bot to sit down again');
+    const second = [...(await botSessions(T)).entries()].find(([, x]) => x.bot === botSeats(again)[0]!.userId && !x.rows.cash_out)![1];
+    expect(second.rows).toEqual({ bot_fund: 1, buy_in: 1 });
+    expect(second.amounts.bot_fund).toBe(need);
+    expect(await fundOut()).toBe(limit);
+
+    const stop2 = autoplay([ws2], careful(0));
+    await leave(ws2);
+    await ws2.waitState(empty, 90_000, 'the table to empty');
+    await stop2();
+    await balanced(T, [m.me.id, m2.me.id], before2);
+    await setPolicy({ fundLimit: ON.fundLimit }, 'bots test: fund back to normal');
+  }, 420_000);
 
   it('a bot account cannot sign in, and members and administrators cannot befriend, block, message or sanction it', async () => {
     const [bot] = await d1<{ id: string; email: string; nickname: string; balance: number }>(`SELECT id, email, nickname, balance FROM users WHERE is_bot = 1 LIMIT 1`);
@@ -935,7 +981,7 @@ describe('table bots across a server restart', () => {
 
     const sessions = await botSessions(T, state);
     expect(sessions.size).toBe(1);
-    expect([...sessions.values()][0]!.rows).toEqual({ bot_fund: 1, buy_in: 1, cash_out: 1 });
+    expect([...sessions.values()][0]!.rows).toEqual({ bot_fund: 1, buy_in: 1, cash_out: 1, bot_return: 1 });
     const member = await d1<{ id: string }>(`SELECT id FROM users WHERE is_bot = 0 AND email LIKE 'bot-rs-%'`, state);
     expect(await books([member[0]!.id], state)).toBe(10_000);
   }, 300_000);

@@ -68,7 +68,7 @@ import {
   type Maintenance,
   type TableRow,
 } from './settlement';
-import { botBuyIn, botEvent, pickBot, readBotProfiles, within, type BotEventKind } from './bots';
+import { botBuyIn, botCashOut, botEvent, pickBot, readBotProfiles, within, type BotEventKind } from './bots';
 import { botManners, emptyManners } from './bot-manners';
 import { addShown, afterHandMs } from './muck';
 import { keptRabbitFor, keepRabbit } from './rabbit';
@@ -1287,12 +1287,16 @@ export class TableRoom extends DurableObject<Env> {
     return { cues, notices };
   }
 
-  /** Pays the seat's stack back to the wallet. A failure is counted for the chip economy page and passed on to the caller's retry. */
+  /**
+   * Pays the seat's stack back to the wallet; a table bot's wallet then goes back to the bot fund (bots.ts botCashOut).
+   * A failure is counted for the chip economy page and passed on to the caller's retry.
+   */
   private async cashOutSeat(seat: SeatState) {
     // Tournament chips never reach a wallet (standUp frees a tournament seat without coming here).
     if (this.table?.roomType === 'tournament') return;
+    const p = { tableId: this.tableId!, tableSessionId: seat.tableSessionId, amount: seat.stack };
     try {
-      await cashOut(this.env.DB, { userId: seat.userId, tableId: this.tableId!, tableSessionId: seat.tableSessionId, amount: seat.stack });
+      await (seat.bot ? botCashOut(this.env.DB, { botId: seat.userId, ...p }) : cashOut(this.env.DB, { userId: seat.userId, ...p }));
     } catch (e) {
       this.ops.add('cashout_fail');
       throw e;

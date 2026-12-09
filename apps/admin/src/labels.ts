@@ -40,6 +40,7 @@ const SYSTEM_MEMOS: Record<string, Key> = {
   'free refill': 'memoFreeRefill',
   'not taken': 'memoNotTaken',
   'bot fund': 'memoBotFund',
+  'bot return': 'memoBotReturn',
   'referral reward (invited)': 'memoReferralInvited',
   'referral reward (referrer)': 'memoReferralReferrer',
 };
