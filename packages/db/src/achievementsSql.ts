@@ -4,9 +4,9 @@
  * statement is INSERT OR IGNORE on the (user, code) key, so running it again, or for a hand recorded twice, changes
  * nothing, and the time kept is when it happened (the hand's or tournament's end). Table bots never get one.
  *
- * - After each recorded hand (apps/game-worker/src/settlement.ts, best-effort like the hand statistics): the hand's
- *   members only, from their row of that hand. A made hand counts only when it was face up for the table (shown, or a
- *   showdown recorded before mucking existed): a mucked hand stays private.
+ * - After each recorded hand (apps/game-worker/src/settlement.ts, tried a few more times when it fails, like the hand
+ *   statistics): the hand's members only, from their row of that hand. A made hand counts only when it was face up for
+ *   the table (shown, or a showdown recorded before mucking existed): a mucked hand stays private.
  * - After a tournament's finish (apps/game-worker/src/tournament.ts): its winner.
  * - Daily (apps/api/src/lib/housekeeping.ts, before old active days are deleted): seven days in a row of use.
  * - Migration 0042 gave the same for the hands and tournaments recorded before.

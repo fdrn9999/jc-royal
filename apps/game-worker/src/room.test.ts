@@ -20,6 +20,67 @@ afterEach(() => {
 
 const actor = (...ps: Player[]) => ps.find((p) => p.state.hand && p.state.hand.actorSeat === p.state.you.seatIndex)!;
 
+describe('a recorded hand whose statistics, achievements or challenges D1 refused', () => {
+  const LATER = /SET three_bet|INTO user_badges|INTO challenge_completions/;
+  const waiting = () => [...h.storage.map.keys()].filter((k) => k.startsWith('unrecorded:'));
+  const hands = () => h.db.prepare('SELECT id, hand_number AS n FROM hands ORDER BY hand_number').all() as { id: string; n: number }[];
+  /** Whether the hand's rows have their detail statistics (their big blind comes with them). */
+  const counted = (id: string) => h.db.prepare('SELECT big_blind AS bb FROM hand_players WHERE hand_id = ?').all(id).map((r) => r.bb);
+  const badges = () => h.db.prepare(`SELECT user_id AS u, badge, awarded_at AS at FROM user_badges WHERE badge = 'play:first_hand' ORDER BY user_id`).all();
+
+  it('gets them with the next retry, as of the hand’s end, and is counted once', async () => {
+    const [a, b] = [await h.seat('a', 0), await h.seat('b', 1)];
+    await h.alarm();
+    h.d1Refuses = (sql) => LATER.test(sql);
+    await actor(a, b).act('fold');
+    const [hand] = hands();
+    expect([counted(hand!.id), badges()]).toEqual([[null, null], []]);
+
+    h.d1Refuses = null;
+    const endedAt = Date.now();
+    await h.alarm(Date.now() + 1_000);
+    expect(counted(hand!.id)).toEqual([10, 10]);
+    expect(badges()).toEqual([
+      { u: 'a', badge: 'play:first_hand', at: endedAt },
+      { u: 'b', badge: 'play:first_hand', at: endedAt },
+    ]);
+    expect(waiting()).toEqual([]);
+    expect(h.db.prepare('SELECT hands_played AS n FROM tables').all()).toEqual([{ n: 1 }]);
+  });
+
+  it('is not taken for a hand D1 does not have, also by a room that starts again', async () => {
+    const unrecorded = async () => ((await (await h.internal('status')).json()) as { unrecordedHands: number }).unrecordedHands;
+    const [a, b] = [await h.seat('a', 0), await h.seat('b', 1)];
+    await h.alarm();
+    h.d1Refuses = (sql) => LATER.test(sql);
+    await actor(a, b).act('fold');
+    expect([waiting().length, await unrecorded()]).toEqual([1, 0]);
+
+    // D1 refuses the whole write now, so the room only has what it kept to go by.
+    h.d1Refuses = (sql) => sql.includes('INTO hands ');
+    await h.wake();
+    expect([waiting().length, await unrecorded()]).toEqual([1, 0]);
+  });
+
+  it('holds up no other hand, and is given up on after a few tries', async () => {
+    const [a, b] = [await h.seat('a', 0), await h.seat('b', 1)];
+    await h.alarm();
+    const first = a.state.hand!.id;
+    // Something about this one hand fails every time.
+    h.d1Refuses = (sql, params) => LATER.test(sql) && params.includes(first);
+    await actor(a, b).act('fold');
+    await h.alarm();
+    await actor(a, b).act('fold');
+    expect([waiting().length, hands().map((x) => x.n)]).toEqual([1, [1, 2]]);
+    expect(counted(hands()[1]!.id)).toEqual([10, 10]);
+    for (let i = 0; i < 12; i++) await h.alarm();
+    expect(waiting()).toEqual([]);
+    expect(counted(first)).toEqual([null, null]);
+    // The table's latest problem says so.
+    expect(h.db.prepare('SELECT last_issue AS s FROM tables').all()[0]!.s).toContain('hand 1 not fully counted: detail stats, achievements, challenges');
+  });
+});
+
 describe('the turn clock while D1 is slow', () => {
   it('an action that reached the room in time is played, although the room was waiting for D1 as the clock ran out', async () => {
     const [a, b] = [await h.seat('a', 0), await h.seat('b', 1)];

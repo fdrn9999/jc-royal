@@ -4,8 +4,8 @@
  * Each completion is INSERT OR IGNORE on the (member, code, period) key, so running it again, or for a hand recorded
  * twice, changes nothing, and the time kept is that of the event that reached the target. Table bots never get one.
  *
- * - After each recorded hand (apps/game-worker/src/settlement.ts, best-effort like the achievements): the hand's
- *   members, for the day and week the hand ended in.
+ * - After each recorded hand (apps/game-worker/src/settlement.ts, tried a few more times when it fails, like the
+ *   achievements): the hand's members, for the day and week the hand ended in.
  * - When a member opens their challenges (GET /api/me/challenges): that member, for this day and week, in case a hand's
  *   statements failed or a tournament started without a hand yet.
  *
