@@ -100,6 +100,17 @@ describe('achievements', () => {
     expect(badges(db).filter((b) => b.includes('hands_100'))).toEqual(['m3 play:hands_100 10100']);
   });
 
+  it('hands counted late, after later ones, still leave the time each thing happened', () => {
+    const db = fresh();
+    user(db, 'm1');
+    for (let i = 1; i <= 102; i++) row(db, { hand: `h${i}`, user: 'm1', at: 1000 + i, net: 50, potWon: 100, rank: 'full-house', showdown: true, shown: true });
+    // A tournament's hand is none of the hundred, so the hundredth is h101.
+    db.exec(`UPDATE hand_players SET tournament_id = 't1' WHERE hand_id = 'h50'`);
+    // As when D1 refused the achievements of the first hand and of the last ones.
+    for (const h of ['h2', 'h1', 'h100', 'h101', 'h102']) forHand(db, h);
+    expect(badges(db)).toEqual(['m1 play:first_hand 1001', 'm1 play:first_win 1001', 'm1 play:full_house 1001', 'm1 play:hands_100 1101']);
+  });
+
   it('a hand counted after a member withdrew gives them nothing', () => {
     const db = fresh();
     for (const id of ['gone', 'held', 'stays']) user(db, id);

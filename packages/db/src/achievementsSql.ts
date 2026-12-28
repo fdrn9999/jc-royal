@@ -19,6 +19,9 @@ const MEMBER = 'JOIN users u ON u.id = hp.user_id AND u.is_bot = 0';
 /** A hand may be counted, or counted again, after one of its members withdrew, which deleted what they had (POST /api/auth/me/delete). */
 const STILL_MEMBER = `${MEMBER} AND u.status != 'deleted'`;
 
+/** A hand counted after a later one (its first try failed) sets the time back to its own: the first time it happened. */
+const FIRST_TIME = 'ON CONFLICT (user_id, badge) DO UPDATE SET awarded_at = excluded.awarded_at WHERE excluded.awarded_at < awarded_at';
+
 /** The hand's row was face up for the table. */
 const FACE_UP = '(hp.shown = 1 OR (hp.shown IS NULL AND hp.went_to_showdown = 1))';
 
@@ -31,13 +34,16 @@ const MADE = `hp.rank_class IN ('full-house', 'four-of-a-kind', 'straight-flush'
 
 /** For one recorded hand, each bound to the hand's id (`?1`): first hand, first pot won, a full house or better face up, 100 hands. */
 export const ACHIEVEMENT_HAND_SQL: readonly string[] = [
-  `${INSERT} SELECT hp.user_id, 'play:first_hand', hp.ended_at FROM hand_players hp ${STILL_MEMBER} WHERE hp.hand_id = ?1`,
-  `${INSERT} SELECT hp.user_id, 'play:first_win', hp.ended_at FROM hand_players hp ${STILL_MEMBER} WHERE hp.hand_id = ?1 AND ${WON}`,
-  `${INSERT} SELECT hp.user_id, ${MADE_CODE}, hp.ended_at FROM hand_players hp ${STILL_MEMBER} WHERE hp.hand_id = ?1 AND ${MADE}`,
-  // Counted only until it is there, and never more than 100 rows a member.
-  `${INSERT} SELECT hp.user_id, 'play:hands_100', hp.ended_at FROM hand_players hp ${STILL_MEMBER}
-    WHERE hp.hand_id = ?1 AND NOT EXISTS (SELECT 1 FROM user_badges b WHERE b.user_id = hp.user_id AND b.badge = 'play:hands_100')
-      AND (SELECT COUNT(*) FROM (SELECT 1 FROM hand_players x WHERE x.user_id = hp.user_id AND x.tournament_id IS NULL LIMIT 100)) >= 100`,
+  `${INSERT} SELECT hp.user_id, 'play:first_hand', hp.ended_at FROM hand_players hp ${STILL_MEMBER} WHERE hp.hand_id = ?1 ${FIRST_TIME}`,
+  `${INSERT} SELECT hp.user_id, 'play:first_win', hp.ended_at FROM hand_players hp ${STILL_MEMBER} WHERE hp.hand_id = ?1 AND ${WON} ${FIRST_TIME}`,
+  `${INSERT} SELECT hp.user_id, ${MADE_CODE}, hp.ended_at FROM hand_players hp ${STILL_MEMBER} WHERE hp.hand_id = ?1 AND ${MADE} ${FIRST_TIME}`,
+  // The hundredth hand is looked up, as it need not be this one; only until it is there, and never past 100 cash hands a member.
+  `${INSERT} SELECT user_id, 'play:hands_100', at FROM (
+     SELECT hp.user_id, (SELECT x.ended_at FROM hand_players x WHERE x.user_id = hp.user_id AND x.tournament_id IS NULL
+                          ORDER BY x.ended_at LIMIT 1 OFFSET 99) AS at
+       FROM hand_players hp ${STILL_MEMBER}
+      WHERE hp.hand_id = ?1 AND NOT EXISTS (SELECT 1 FROM user_badges b WHERE b.user_id = hp.user_id AND b.badge = 'play:hands_100')
+   ) WHERE at IS NOT NULL`,
 ];
 
 /** The winner of a finished tournament (`?1`); not of a private one, which is no official record (docs/TOURNAMENT.md "비공개 대회"). */
