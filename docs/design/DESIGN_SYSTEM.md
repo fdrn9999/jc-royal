@@ -44,7 +44,7 @@ their colour-vision overrides (protan, deutan, tritan, high contrast).
 
 ## Type
 
-Pretendard (UI), Cinzel (wordmark, card ranks, showdown titles), the `--font-mono` stack for table amounts (JetBrains Mono where installed, else the system mono; not shipped). No uppercase or
+Pretendard (UI), Cinzel (wordmark, card ranks, showdown titles), the `--font-mono` stack for table amounts (JetBrains Mono, loaded from Google Fonts with Cinzel; the system mono until it is there; Korean words in Pretendard). No uppercase or
 letter-spacing on labels. Numbers tabular. See `.claude/skills/poker-art-direction/references/typography.md`.
 
 ## Shape and depth
