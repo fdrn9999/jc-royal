@@ -5,6 +5,7 @@ import { applyLedger, findLedgerMismatches } from '@jc/db';
 import { beforeAll, beforeEach, describe, expect, it } from 'vitest';
 import { applyMigration, d1Of, loadSqlite, migratedDb, type SqliteDb } from '../../api/src/lib/test-sqlite';
 import { botBuyIn, botCashOut, pickBot, type BotAccount } from './bots';
+import { settleBuyIn } from './settlement';
 
 const TABLE = 't-1';
 const one = <T,>(db: SqliteDb, sql: string) => db.prepare(sql).all()[0] as T;
@@ -126,6 +127,73 @@ describe('the bot fund', () => {
     expect([wallet(db, a.bot), issued(db), returns(db).length]).toEqual([500, 1000, 0]);
     const next = await sit(500);
     expect(next).toMatchObject({ bot: a.bot, r: { ok: true, funded: 0 } });
+    expect(await findLedgerMismatches(d1)).toEqual([]);
+  });
+
+  it('two rooms that pick the same idle bot at once: one seats it, and what both had funded comes back with it', async () => {
+    setLimit(db, 2000);
+    db.exec(`INSERT INTO tables (id, name, max_seats, small_blind, big_blind, min_buy_in, max_buy_in) VALUES ('t-2', 't2', 6, 5, 10, 200, 1000)`);
+    const bot = await pickBot(d1, []);
+    const [a, b] = await Promise.all([
+      botBuyIn(d1, { bot, tableId: TABLE, tableSessionId: 's-a', seatIndex: 0, amount: 500 }),
+      botBuyIn(d1, { bot, tableId: 't-2', tableSessionId: 's-b', seatIndex: 0, amount: 300 }),
+    ]);
+    expect([a, b]).toEqual([{ ok: true, funded: 500 }, { ok: false, code: 'busy' }]);
+    expect([wallet(db, bot.id), issued(db)]).toEqual([300, 800]);
+    // It loses 50 to members: those stay out, everything else comes back.
+    await stand(bot.id, 's-a', 450);
+    expect([wallet(db, bot.id), issued(db)]).toEqual([0, 50]);
+    expect(await findLedgerMismatches(d1)).toEqual([]);
+  });
+
+  it('a room gone between the funding and the buy-in: the chips wait in the wallet, are played first, and come back once', async () => {
+    setLimit(db, 1000);
+    const bot = await pickBot(d1, []);
+    const seat = { bot, tableId: TABLE, tableSessionId: 's-gone', seatIndex: 0, amount: 500 };
+    let batches = 0;
+    const dying = { ...d1, batch: (s: D1PreparedStatement[]) => (++batches === 2 ? Promise.reject(new Error('the room is gone')) : d1.batch(s)) } as D1Database;
+    await expect(botBuyIn(dying, seat)).rejects.toThrow('the room is gone');
+    expect([wallet(db, bot.id), issued(db)]).toEqual([500, 500]);
+
+    // The room comes back and gives the pending seat up; the same buy-in, only late, then neither funds nor seats.
+    expect(await settleBuyIn(d1, { userId: bot.id, tableId: TABLE, tableSessionId: 's-gone' })).toBe(false);
+    await expect(botBuyIn(d1, seat)).rejects.toThrow('the buy-in was given up on');
+    expect([wallet(db, bot.id), issued(db)]).toEqual([500, 500]);
+
+    const next = await sit(500);
+    expect(next).toMatchObject({ bot: bot.id, r: { ok: true, funded: 0 } });
+    await stand(bot.id, next.sid, 500);
+    expect([wallet(db, bot.id), issued(db), returns(db).length]).toEqual([0, 0, 1]);
+    expect(await findLedgerMismatches(d1)).toEqual([]);
+  });
+
+  it('a buy-in that landed although its answer was lost keeps its seat, and two cash-outs at once give back once', async () => {
+    setLimit(db, 1000);
+    const bot = await pickBot(d1, []);
+    let batches = 0;
+    const deaf = { ...d1, batch: async (s: D1PreparedStatement[]) => { const r = await d1.batch(s); if (++batches === 2) throw new Error('no answer'); return r; } } as D1Database;
+    await expect(botBuyIn(deaf, { bot, tableId: TABLE, tableSessionId: 's-deaf', seatIndex: 0, amount: 500 })).rejects.toThrow('no answer');
+    expect(await settleBuyIn(d1, { userId: bot.id, tableId: TABLE, tableSessionId: 's-deaf' })).toBe(true);
+    expect([wallet(db, bot.id), issued(db)]).toEqual([0, 500]);
+    await Promise.all([stand(bot.id, 's-deaf', 600), stand(bot.id, 's-deaf', 600)]);
+    expect([wallet(db, bot.id), issued(db), returns(db).length]).toEqual([100, 0, 1]);
+    expect(await findLedgerMismatches(d1)).toEqual([]);
+  });
+
+  it('with bots switched off nobody is funded or seated, and a bot that stands up still gives its chips back', async () => {
+    setLimit(db, 1000);
+    const rich = await sit(200);
+    await stand(rich.bot, rich.sid, 900);
+    const a = await sit(500, [rich.bot]);
+    expect([wallet(db, rich.bot), issued(db)]).toEqual([700, 500]);
+    db.exec(`INSERT INTO bot_policies (version, enabled, fund_limit, max_bots, change, reason)
+      SELECT version + 1, 0, fund_limit, max_bots, 'policy', 'test' FROM bot_policies ORDER BY version DESC LIMIT 1`);
+    // Neither one that would need the fund nor one with chips of its own.
+    expect((await sit(500, [a.bot, rich.bot])).r).toEqual({ ok: false, code: 'policy_off' });
+    expect(await sit(500, [a.bot])).toMatchObject({ bot: rich.bot, r: { ok: false, code: 'policy_off' } });
+    expect([wallet(db, rich.bot), issued(db)]).toEqual([700, 500]);
+    await stand(a.bot, a.sid, 500);
+    expect([wallet(db, a.bot), issued(db)]).toEqual([0, 0]);
     expect(await findLedgerMismatches(d1)).toEqual([]);
   });
 });
