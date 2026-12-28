@@ -6,7 +6,7 @@
  */
 import { schema } from '@jc/db';
 import { MAX_ACTIVE_ROOMS, RoomCreateSchema, RoomPatchSchema } from '@jc/types';
-import { eq } from 'drizzle-orm';
+import { and, eq, ne, sql } from 'drizzle-orm';
 import { Hono, type Context } from 'hono';
 import type { AppEnv } from '../env';
 import { requireUser } from '../lib/auth';
@@ -38,16 +38,22 @@ export const roomRoutes = new Hono<AppEnv>()
     const id = crypto.randomUUID().slice(0, 12);
     const now = Date.now();
     const joinCodeHash = body.isPrivate && body.joinCode ? await sha256(`${id}:${body.joinCode}`) : null;
-    // The per-member limit is checked in the same statement as the insert, so two creates at once cannot both pass.
+    // The per-member limit is checked in the same statement as the insert, so two creates at once cannot both pass; the
+    // account too, which may have been withdrawn since the request was let in.
     const r = await c.env.DB.prepare(
       `INSERT INTO tables (id, name, max_seats, small_blind, big_blind, min_buy_in, max_buy_in, turn_seconds, is_private, join_code_hash,
                            allow_spectators, room_type, created_by, created_at, updated_at, bgm_id)
        SELECT ?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10, ?11, 'member', ?12, ?13, ?13, ?15
-        WHERE (SELECT COUNT(*) FROM tables WHERE created_by = ?12 AND room_type = 'member' AND status != 'closed') < ?14`,
+        WHERE (SELECT COUNT(*) FROM tables WHERE created_by = ?12 AND room_type = 'member' AND status != 'closed') < ?14
+          AND EXISTS (SELECT 1 FROM users WHERE id = ?12 AND status = 'active')`,
     )
       .bind(id, body.name, body.maxSeats, body.bigBlind / 2, body.bigBlind, body.minBuyIn, body.maxBuyIn, TURN_SECONDS, body.isPrivate ? 1 : 0, joinCodeHash, body.allowSpectators ? 1 : 0, me, now, MAX_ACTIVE_ROOMS, body.bgmId)
       .run();
-    if (!r.meta.changes) fail(409, 'room_limit', `at most ${MAX_ACTIVE_ROOMS} open rooms per member`);
+    if (!r.meta.changes) {
+      const active = await c.var.db.query.users.findFirst({ where: and(eq(schema.users.id, me), eq(schema.users.status, 'active')), columns: { id: true } });
+      if (!active) fail(401, 'unauthorized', 'login required');
+      fail(409, 'room_limit', `at most ${MAX_ACTIVE_ROOMS} open rooms per member`);
+    }
     // Wake the room so its empty-room timer runs even if nobody comes. A room that cannot be woken would stay listed
     // and count toward the limit with no timer to close it, so the new (still empty) row is closed and the member retries.
     if (!(await roomCallEnv(c.env, id, 'reload')) && !(await roomCallEnv(c.env, id, 'reload'))) {
@@ -60,16 +66,19 @@ export const roomRoutes = new Hono<AppEnv>()
   })
   .patch('/:id', async (c) => {
     const body = await parseBody(c, RoomPatchSchema);
+    const me = c.var.user!.id;
     const t = await hostedRoom(c, c.req.param('id'));
     const isPrivate = body.isPrivate ?? t.isPrivate;
     let joinCodeHash = t.joinCodeHash;
     if (body.joinCode !== undefined) joinCodeHash = body.joinCode ? await sha256(`${t.id}:${body.joinCode}`) : null;
     if (isPrivate && !joinCodeHash) fail(400, 'bad_request', 'private rooms need a join code');
-    await c.var.db
+    const saved = await c.var.db
       .update(schema.tables)
       // (A name that was not sent is not written: the one read above may have changed since.)
       .set({ name: body.name, isPrivate, joinCodeHash: isPrivate ? joinCodeHash : null, allowSpectators: body.allowSpectators ?? t.allowSpectators, updatedAt: Date.now() })
-      .where(eq(schema.tables.id, t.id));
+      // The room may have closed since it was read, or its host's account been withdrawn: then it stays as it is.
+      .where(and(eq(schema.tables.id, t.id), eq(schema.tables.createdBy, me), ne(schema.tables.status, 'closed'), sql`EXISTS (SELECT 1 FROM users WHERE id = ${me} AND status = 'active')`));
+    if (!saved.meta.changes) fail(404, 'not_found', 'room not found');
     lobbyTableChanged(c, t.id);
     adminMonitorTableChanged(c, t.id);
     // Seated players keep their seats; a new join code applies to people arriving from now on. The change is saved

@@ -33,29 +33,22 @@ const unnamed = (side: 'referrer' | 'invitee') =>
 
 /**
  * The statements of a withdrawal that take the nickname away, each behind `ifGone` (the account went). `rooms` gives
- * back the tables it renamed, for whoever is looking at one; `copies` go after it.
+ * back the tables it renamed, for whoever is looking at one; `copies` go after it. They rename what was read here, so
+ * the account goes only `asRead`: with this nickname, and no room or private tournament opened or renamed since.
  */
 export async function takeNickname(db: Db, u: { id: string; nickname: string; locale: 'ko' | 'en' }, ifGone: (where: SQL | undefined) => SQL | undefined) {
-  const [made, hosted] = await db.batch([
-    db
-      .select({ id: schema.tables.id, name: schema.tables.name })
-      .from(schema.tables)
-      .where(and(eq(schema.tables.createdBy, u.id), eq(schema.tables.roomType, 'member'))),
-    // A tournament that carries its template's name was not named by the member.
-    db
-      .select({ id: schema.tournaments.id, name: schema.tournaments.name })
-      .from(schema.tournaments)
-      .where(
-        and(
-          eq(schema.tournaments.hostId, u.id),
-          eq(schema.tournaments.isPrivate, true),
-          sql`${schema.tournaments.name} IS NOT (SELECT tt.name FROM tournament_templates tt WHERE tt.id = ${schema.tournaments.templateId})`,
-        ),
-      ),
-  ]);
-  /** Those of them named after the member that still have the name just read, as one bound value however many there are. */
-  const named = (table: typeof schema.tables | typeof schema.tournaments, all: { id: string; name: string }[]) => {
-    const read = Object.fromEntries(all.filter((r) => namesMember(r.name, u.nickname)).map((r) => [r.id, r.name]));
+  // [id, name] of each, as one text: read once, and compared by SQLite with what it would read now.
+  const madeNow = sql`(SELECT json_group_array(json_array(id, name)) FROM (SELECT id, name FROM ${schema.tables} WHERE created_by = ${u.id} AND room_type = 'member' ORDER BY id))`;
+  // A tournament that carries its template's name was not named by the member.
+  const hostedNow = sql`(SELECT json_group_array(json_array(id, name)) FROM (SELECT tn.id, tn.name FROM ${schema.tournaments} tn WHERE tn.host_id = ${u.id} AND tn.is_private = 1
+    AND tn.name IS NOT (SELECT tt.name FROM tournament_templates tt WHERE tt.id = tn.template_id) ORDER BY tn.id))`;
+  const { made, hosted } = await db.get<{ made: string; hosted: string }>(sql`SELECT ${madeNow} AS made, ${hostedNow} AS hosted`);
+  /**
+   * Those of them named after the member that still have the name just read (another request for the same withdrawal may
+   * have been first), as one bound value however many there are.
+   */
+  const named = (table: typeof schema.tables | typeof schema.tournaments, all: string) => {
+    const read = Object.fromEntries((JSON.parse(all) as [id: string, name: string][]).filter(([, name]) => namesMember(name, u.nickname)));
     return sql`(SELECT r.id FROM json_each(${JSON.stringify(read)}) j CROSS JOIN ${table} r ON r.id = j.key AND r.name = j.value)`;
   };
   const rooms = named(schema.tables, made);
@@ -64,6 +57,7 @@ export async function takeNickname(db: Db, u: { id: string; nickname: string; lo
   const name = notices(u.locale).withdrawnRoom;
 
   return {
+    asRead: and(eq(schema.users.nickname, u.nickname), sql`${madeNow} = ${made}`, sql`${hostedNow} = ${hosted}`),
     rooms: db
       .update(schema.tables)
       // A change to an open room moves its time, which orders the lobby's cards and guards an operator's edit. A closed
@@ -89,7 +83,7 @@ export async function takeNickname(db: Db, u: { id: string; nickname: string; lo
         .where(ifGone(sql`${schema.tournaments.id} IN ${cups}`)),
       // Invitations and inbox items keep what a room was called when they were written: all of the member's rooms, as one
       // renamed since may still have the nickname there. They read what the room is called now.
-      ...(made.length
+      ...(made !== '[]'
         ? [
             db
               .update(schema.directMessages)

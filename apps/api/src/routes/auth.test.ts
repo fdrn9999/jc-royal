@@ -420,18 +420,114 @@ describe('a withdrawal', () => {
       room('open', 'me님의 방', { status: 'open' });
       room('other', "me's room", { status: 'open' });
       db.exec(`INSERT INTO direct_messages (id, pair_key, sender_id, recipient_id, body, kind, table_id, seq) VALUES ('i', 'f:g', 'f', 'g', 'me님의 방', 'invite', 'open', 1)`);
-      after = { query: /from "tables"/, act: async () => db.exec(`UPDATE tables SET name = '목요 홀덤', updated_at = 2 WHERE id = 'open'`) };
+      after = { query: /from "tables"/i, act: async () => db.exec(`UPDATE tables SET name = '목요 홀덤', updated_at = 2 WHERE id = 'open'`) };
       expect(await remove('phone', OLD)).toEqual({ status: 200 });
       expect(names()).toEqual({ open: '목요 홀덤', other: ROOM, 'sng-cup000000001': ROOM });
       expect(all('SELECT body FROM direct_messages')).toEqual(['목요 홀덤']);
       expect(reloaded).not.toContain('open');
     });
 
+    /** What the site sends for a new room, and for the settings of one. */
+    const NEW = { name: 'me님의 방', maxSeats: 6, bigBlind: 10, minBuyIn: 100, maxBuyIn: 1000, allowSpectators: true, isPrivate: false };
+    const SETTINGS = { name: 'me님의 방', allowSpectators: false, isPrivate: false };
+    const account = () => db.prepare(`SELECT status, nickname, avatar_url AS avatar FROM users WHERE id = 'me'`).all()[0];
+    /** The other request, as soon as the withdrawal has read what the member named. */
+    const meanwhile = (act: () => Promise<unknown>) => {
+      after = { query: /^select .*from "tables"/i, act };
+    };
+
+    it.each([
+      { what: 'opened', act: () => post('/rooms', NEW, 'laptop'), status: 201 },
+      { what: 'renamed', act: () => post('/rooms/open', SETTINGS, 'laptop', 'PATCH'), status: 200 },
+    ])('a room $what from another device goes without the name too', async ({ act, status }) => {
+      room('open', '홀덤 모임', { status: 'open' });
+      let other: unknown;
+      meanwhile(async () => (other = await act()));
+      expect([await remove('phone', OLD), other]).toEqual([{ status: 200 }, { status }]);
+      expect(Object.values(names())).not.toContain('me님의 방');
+      expect(Object.values(lobby)).toContain(ROOM);
+    });
+
+    it('so does a private tournament opened from another device', async () => {
+      db.exec(`UPDATE tournaments SET status = 'finished'; UPDATE tournament_templates SET min_hands = 0, require_verified = 0`);
+      let other: unknown;
+      meanwhile(async () => (other = await post('/tournaments/private', { templateId: 'sng-6-default', name: 'me & friends' }, 'laptop')));
+      expect([await remove('phone', OLD), other]).toEqual([{ status: 200 }, { status: 201 }]);
+      expect(all('SELECT name FROM tournaments')).toEqual([ROOM, ROOM]);
+    });
+
+    it('a nickname changed on another device is the one that goes', async () => {
+      room('open', 'nova 모임', { status: 'open' });
+      meanwhile(() => post('/auth/me', { nickname: 'nova' }, 'laptop', 'PATCH'));
+      expect(await remove('phone', OLD)).toEqual({ status: 200 });
+      expect(names().open).toBe(ROOM);
+    });
+
+    it('is refused, and changes nothing, while the rooms change each time they are read', async () => {
+      let read = 0;
+      const again = () => meanwhile(async () => {
+        room(`r${++read}`, 'me님의 방', { status: 'open' });
+        again();
+      });
+      again();
+      expect(await remove('phone', OLD)).toEqual({ status: 409, code: 'account_conflict' });
+      after = null;
+      expect(read).toBe(3);
+      expect([account(), devices(), reloaded, lobby]).toEqual([{ status: 'active', nickname: 'me', avatar: null }, ['s-laptop', 's-phone'], [], {}]);
+      expect(names()).toEqual({ r1: 'me님의 방', r2: 'me님의 방', r3: 'me님의 방', 'sng-cup000000001': CUP });
+      expect(await remove('phone', OLD)).toEqual({ status: 200 });
+      expect(new Set(Object.values(names()))).toEqual(new Set([ROOM]));
+    });
+
+    it('a password changed after the rooms were read keeps the account', async () => {
+      meanwhile(() => reset(LINKS[0], FIRST));
+      expect(await remove('phone', OLD)).toEqual({ status: 400, code: 'invalid_credentials' });
+      expect([account(), cupIs()]).toEqual([{ status: 'active', nickname: 'me', avatar: null }, { name: CUP, status: 'running' }]);
+    });
+
+    it('a second withdrawal at the same time renames nothing any more', async () => {
+      room('open', 'me님의 방', { status: 'open' });
+      meanwhile(async () => {
+        expect(await remove('laptop', OLD)).toEqual({ status: 200 });
+        db.exec(`UPDATE tables SET name = '목요 홀덤' WHERE id = 'open'`);
+      });
+      expect(await remove('phone', OLD)).toEqual({ status: 400, code: 'invalid_credentials' });
+      expect(names()).toEqual({ open: '목요 홀덤', 'sng-cup000000001': ROOM });
+    });
+
     it('settings of a room saved from another device do not bring its name back', async () => {
       room('open', 'me님의 방', { status: 'open' });
       withdrawAt(/from "tables"/);
-      expect(await post('/rooms/open', { allowSpectators: false }, 'laptop', 'PATCH')).toEqual({ status: 200 });
+      expect(await post('/rooms/open', SETTINGS, 'laptop', 'PATCH')).toEqual({ status: 404, code: 'not_found' });
       expect(names().open).toBe(ROOM);
+      expect([reloaded, lobby]).toEqual([['open'], { open: ROOM }]);
+    });
+
+    it('settings of a room that closed meanwhile are not saved', async () => {
+      room('open', '홀덤 모임', { status: 'open' });
+      after = { query: /from "tables"/, act: async () => db.exec(`UPDATE tables SET status = 'closed' WHERE id = 'open'`) };
+      expect(await post('/rooms/open', SETTINGS, 'laptop', 'PATCH')).toEqual({ status: 404, code: 'not_found' });
+      expect([names().open, reloaded, lobby]).toEqual(['홀덤 모임', [], {}]);
+    });
+
+    it('nothing new is opened in their name', async () => {
+      db.exec(`UPDATE tournaments SET status = 'finished'; UPDATE tournament_templates SET min_hands = 0, require_verified = 0`);
+      withdrawAt(/INTO rate_limits/);
+      expect(await post('/rooms', NEW, 'laptop')).toEqual({ status: 401, code: 'unauthorized' });
+      expect(names()).toEqual({ 'sng-cup000000001': ROOM });
+    });
+
+    it('nor a private tournament', async () => {
+      db.exec(`UPDATE tournaments SET status = 'finished'; UPDATE tournament_templates SET min_hands = 0, require_verified = 0`);
+      withdrawAt(/FROM tournament_templates WHERE id/);
+      expect(await post('/tournaments/private', { templateId: 'sng-6-default', name: CUP }, 'laptop')).toEqual({ status: 403, code: 'tournament_ineligible' });
+      expect(all('SELECT name FROM tournaments')).toEqual([ROOM]);
+    });
+
+    it('a profile saved from another device does not come back', async () => {
+      withdrawAt(/from "users"/);
+      expect(await post('/auth/me', { nickname: 'nova', avatarUrl: 'https://img.test/me.png' }, 'laptop', 'PATCH')).toEqual({ status: 401, code: 'unauthorized' });
+      expect(account()).toEqual({ status: 'deleted', nickname: 'deleted-me', avatar: null });
     });
 
     it('an invitation to the room says what the room is called when it is sent', async () => {
