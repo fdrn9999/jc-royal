@@ -32,7 +32,7 @@ import type { AppEnv } from '../env';
 import { requireUser } from '../lib/auth';
 import { sha256 } from '../lib/crypto';
 import { fail, parseBody } from '../lib/http';
-import { clientIp, rateLimit } from '../lib/rate-limit';
+import { clientNetwork, rateLimit } from '../lib/rate-limit';
 import { outboxToUsers, realtimeOutboxSend, realtimeToUsers } from '../lib/realtime';
 import { refuseNewGamesInMaintenance } from '../lib/service';
 import {
@@ -332,7 +332,7 @@ export const tournamentRoutes = new Hono<AppEnv>()
     const me = c.var.user!.id;
     const { code } = await parseBody(c, TournamentJoinCodeSchema);
     await rateLimit(c, `tournament-code:${me}`, 10, 10 * 60_000);
-    await rateLimit(c, `tournament-code-ip:${clientIp(c)}`, 30, 10 * 60_000, { perIp: true });
+    await rateLimit(c, `tournament-code-ip:${clientNetwork(c)}`, 30, 10 * 60_000, { perIp: true });
     const hash = await joinCodeHash(code);
     const t = await c.env.DB.prepare(`SELECT id FROM tournaments WHERE join_code_hash = ?1 AND is_private = 1 AND status = 'registering'`).bind(hash).first<{ id: string }>();
     if (!t) fail(404, 'tournament_code_invalid', 'no open tournament has this code');

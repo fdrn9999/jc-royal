@@ -11,8 +11,8 @@
  * bias of the bot's read. The bettor's cards are read for this measure only, after the bot decided; the bot never sees
  * them. Also counted: how often the bot folds, and how often it folded a hand whose `act` beat the price of the call.
  *
- *   pnpm exec tsx sim/cbet-calibration.ts --sessions 2 --hands 200 --seed 2026 --shard 0/12 --out <file.json>
- *   pnpm exec tsx sim/cbet-calibration.ts --report <dir>
+ *   node --import ./sim/ts.mjs sim/cbet-calibration.ts --sessions 2 --hands 200 --seed 2026 --shard 0/12 --out <file.json>
+ *   node --import ./sim/ts.mjs sim/cbet-calibration.ts --report <dir>
  */
 import { readdirSync, readFileSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
