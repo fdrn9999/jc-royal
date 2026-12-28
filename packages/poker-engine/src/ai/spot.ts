@@ -263,7 +263,8 @@ function fullSpot(base: Base, v: ViewLike, tendOf: (seat: number) => Tendencies 
   const unmatched = seats.reduce((sum, s) => sum + Math.max(0, s.streetBet - myTotal), 0);
   return {
     ...base,
-    v: biggest > bet ? v : { ...v, legal: v.legal.filter((o) => o.type !== 'bet' && o.type !== 'raise' && (o.type !== 'allin' || o.amount <= bet)) },
+    // The price of a call decides, not `bet`: blinds all in for less than the big blind are matched by what they put in.
+    v: biggest > bet ? v : { ...v, legal: v.legal.filter((o) => o.type !== 'bet' && o.type !== 'raise' && (o.type !== 'allin' || o.amount <= v.streetBet + base.toCall)) },
     pot: v.pot - unmatched,
     bet,
     raises: level,
