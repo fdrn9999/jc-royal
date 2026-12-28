@@ -186,7 +186,7 @@ API 라우트 ── D1 batch [변경 … , realtime_outbox 행] ── 커밋
 - **행.** `id`(= `eventId`), `type`, `recipients`(회원 id JSON, 공개면 `NULL`), `event`(보낸 그대로의 JSON), `status`(`pending` → `sent` | `failed` | `expired`), `attempts`, `next_attempt_at`, `lease_until`, `expires_at`, `last_error`, `created_at`, `done_at`. 마이그레이션 `0038_realtime_outbox`.
 - **바로 보내기.** 커밋 뒤 요청의 `waitUntil`에서 한 번 보낸다. 결과는 `status = 'pending' AND lease_until IS NULL`인 행에만 저장한다. 조건이 거짓이라 쓰이지 않은 행이나 크론이 잡은 행은 바뀌지 않는다.
 - **크론.** 기존 매분 크론(`* * * * *`)이 푸시 대기열보다 먼저 돈다. 만료(30분)나 시도 6번을 넘은 행을 `expired`·`failed`로 닫고, 예정 시각이 지난 행을 50개까지 임대(`lease_until`, 60초)해 보낸다. 결과는 그 임대를 가진 채로만 저장한다. 그래서 두 크론이 겹쳐도 같은 행을 둘 다 저장하지 않는다. 대기는 1·2·5·10분(마지막 값 반복).
-- **허브마다 한 번.** 한 번 보낼 때 허브마다 `/publish-batch` 하나에 이벤트를 100개까지 묶는다. 결과는 이벤트마다(전달한 소켓 수, 또는 `bad event`·`bad audience`)다. 닿지 못한 허브의 이벤트만 실패한다. 공개 이벤트는 허브 4개 모두가 받아야 성공이다.
+- **허브마다 한 번.** 한 번 보낼 때 허브마다 `/publish-batch` 하나에 이벤트를 100개까지 묶는다. 결과는 이벤트마다(전달한 소켓 수, 또는 `bad event`·`bad audience`)다. 닿지 못한 허브의 이벤트만 실패한다. 10초 안에 답하지 않는 허브도 닿지 못한 것이다. 공개 이벤트는 허브 4개 모두가 받아야 성공이다.
 - **두 번 갈 수 있다(최소 한 번).** 허브가 받고 응답이 사라지면 다음 시도가 다시 보낸다. 페이지는 `eventId`로 거른다(탭마다 최근 300개). 이벤트는 다시 읽으라는 알림일 뿐이라 두 번 읽어도 결과가 같다.
 - **섞인 버전.** `/publish-batch`가 없는 이전 game-worker가 404를 주면 그 허브에는 이벤트마다 `/publish`로 보낸다.
 
