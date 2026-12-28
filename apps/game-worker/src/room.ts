@@ -2083,7 +2083,7 @@ export class TableRoom extends DurableObject<Env> {
   /**
    * The tournament as D1 has it (table load and `reload`). The first time — or after this room lost its storage — the
    * players sit down with their tournament chips as D1 last had them; after that the room's own state leads, and D1 only
-   * brings an operator's pause request and an abort. Returns whether anything changed.
+   * brings an operator's pause request, an abort and the name. Returns whether anything changed.
    */
   private async takeTourney(row: TournamentRow | null): Promise<boolean> {
     if (this.table?.roomType !== 'tournament' || !row) return false;
@@ -2133,6 +2133,11 @@ export class TableRoom extends DurableObject<Env> {
     if (row.recordHands && !tn.record) {
       tn.record = true;
       tn.format ??= row.format;
+      changed = true;
+    }
+    // A private tournament named after its host is called something else once they withdrew.
+    if (tn.name !== row.name) {
+      tn.name = row.name;
       changed = true;
     }
     if (tn.status === 'running' && tn.pauseRequested !== row.pauseRequested) {

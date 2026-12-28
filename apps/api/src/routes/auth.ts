@@ -21,6 +21,7 @@ import {
 import { and, eq, gt, inArray, isNull, lt, ne, or, sql, type SQL } from 'drizzle-orm';
 import { Hono, type Context } from 'hono';
 import type { AppEnv, AuthUser, Env } from '../env';
+import { adminMonitorTableChanged } from '../lib/admin-monitor';
 import { requireUser } from '../lib/auth';
 import { sendMessages } from '../lib/community';
 import { DUMMY_HASH, hashPassword, randomToken, sha256, verifyPassword } from '../lib/crypto';
@@ -36,6 +37,9 @@ import { checkReferralCode, findReferrer, recordReferral, settleReferral } from 
 import { refuseSignInInMaintenance } from '../lib/service';
 import { createSession, destroySession, renewUserCookie } from '../lib/session';
 import { signedOut } from '../lib/signout';
+import { reloadRoom } from '../lib/tournament';
+import { takeNickname } from '../lib/withdrawal';
+import { lobbyTableChanged } from './tables';
 
 /** `u`: the signed-in member, or their row read from D1 (which carries the stored VIP color instead). */
 export function toMe(u: AuthUser & { vipColor?: string | null; isBot?: boolean }): MeDto {
@@ -407,12 +411,14 @@ export const authRoutes = new Hono<AppEnv>()
     // The account goes only while the password it was asked with still counts: a reset or a change meanwhile keeps it, and
     // everything the statements after the first would take.
     const ifGone = (where: SQL | undefined) => and(where, sql`EXISTS (SELECT 1 FROM users WHERE id = ${me.id} AND status = 'deleted')`);
-    const [gone] = await db.batch([
+    const nickname = await takeNickname(db, u, ifGone);
+    const [gone, renamed] = await db.batch([
       db
         .update(schema.users)
         // A VIP name color goes too (the audit log keeps who gave it).
         .set({ status: 'deleted', email: `${tomb}@deleted.invalid`, nickname: tomb.slice(0, 24), avatarUrl: null, passwordHash: 'disabled', birthDate: null, lastLoginAt: null, lastOnlineAt: null, vipColor: null, updatedAt: Date.now() })
         .where(and(eq(schema.users.id, me.id), eq(schema.users.passwordHash, u.passwordHash))),
+      nickname.rooms,
       db.delete(schema.sessions).where(ifGone(eq(schema.sessions.userId, me.id))),
       // Friends, pending requests and blocks (made by or against the account) go with it.
       db.delete(schema.friendships).where(ifGone(or(eq(schema.friendships.userA, me.id), eq(schema.friendships.userB, me.id)))),
@@ -459,10 +465,20 @@ export const authRoutes = new Hono<AppEnv>()
         .update(schema.referrals)
         .set({ referrerStatus: 'skipped', failureCode: 'referrer_deleted', updatedAt: Date.now() })
         .where(ifGone(and(eq(schema.referrals.referrerId, me.id), eq(schema.referrals.referrerStatus, 'pending'), inArray(schema.referrals.status, ['pending', 'review'])))),
+      ...nickname.copies,
       // Kept, under the pseudonymous id only: chip ledger, hands and seats (integrity), posts and comments (shown as
-      // a withdrawn member), and reports. See docs/PRIVACY_OPERATIONS.md.
+      // a withdrawn member), and reports. A report's evidence and the audit log also keep names as they were on record.
+      // See docs/PRIVACY_OPERATIONS.md.
     ]);
     if (!gone.meta.changes) fail(400, 'invalid_credentials', 'password is incorrect');
+    // Whoever sits in one of the rooms, or sees it in a list, reads the new name now; a room that does not answer has it
+    // from its next reload.
+    for (const t of renamed) {
+      if (t.status === 'closed') continue;
+      c.executionCtx.waitUntil(reloadRoom(c.env, t.id));
+      lobbyTableChanged(c, t.id);
+      adminMonitorTableChanged(c, t.id);
+    }
     await destroySession(c, 'user');
     signedOut(c, { user: me.id });
     return c.json({ ok: true });

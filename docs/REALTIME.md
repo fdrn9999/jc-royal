@@ -84,7 +84,7 @@
 | `notification.changed` | 개인 | 알림 읽음(`POST /api/notifications/read`, 1:1 대화 읽음으로 그 알림이 읽힐 때), 새 기기 로그인, 비밀번호 변경, 토너먼트 종료(룸, 결과 알림이 쓰였을 때), 친구가 공개 테이블에 앉음(룸, 그 친구 테이블 알림이 쓰였을 때) | 그 회원(종료는 참가한 회원들, 친구 테이블은 알림을 받은 친구들) | 없음 | 안 읽은 수(`notifications` 포함)를 한 번 읽고, 열린 알림 패널·`/notifications`는 목록을 다시 읽기 | 재연결 때, 120초 폴링 |
 | `lobby.mine.changed` | 개인 | 테이블 룸의 점유 기록 뒤, 좌석이나 대기 순번이 바뀐 회원에게만 | 그 회원 | `resourceId`(테이블) | `GET /api/tables/:id` 한 번(그 회원의 `myParticipation`) | 재연결 때 목록 다시 읽기, 60초 폴링 |
 | `lobby.table.changed` | 공개, 토픽 `lobby` | 테이블 룸의 점유 기록 뒤(1초에 한 번까지) | 로비를 보는 페이지 | 인원 수(`seated`, `bots`, `playing`, `waitlist`, `spectators`, `status`)와 `rev` | 그 카드의 숫자만 바꾼다(더 새 `rev`일 때) | 재연결 때 목록, 60초 폴링 |
-| `lobby.table.updated` | 공개, 토픽 `lobby` | 방 만들기, 이름·스테이크·공개 여부·관전·입장 제한 변경(API) | 로비를 보는 페이지 | 그 테이블의 공개 카드 전체(`myParticipation` 없음) | 설정은 더 새 `rev`, 인원은 더 새 `liveRev`를 각각 고른다 | 같음 |
+| `lobby.table.updated` | 공개, 토픽 `lobby` | 방 만들기, 이름(방장의 탈퇴로 바뀐 이름 포함)·스테이크·공개 여부·관전·입장 제한 변경(API) | 로비를 보는 페이지 | 그 테이블의 공개 카드 전체(`myParticipation` 없음) | 설정은 더 새 `rev`, 인원은 더 새 `liveRev`를 각각 고른다 | 같음 |
 | `lobby.table.removed` | 공개, 토픽 `lobby` | 테이블 닫힘(API, 룸) | 로비를 보는 페이지 | `resourceId` | 목록에서 뺀다 | 같음 |
 | `tournament.changed` | 공개, 토픽 `tournaments` | 만들기·등록·시작·탈락·종료·취소·일시정지(API, 룸) | 토너먼트 화면 | `resourceId` | 0–3초 흩어서 목록·상세 다시 읽기 | 재연결 때, 60초(진행 중 상세 15초) 폴링 |
 | `service.changed` | 공개 | 공지·점검 생성·변경·삭제(관리자) | 모든 페이지 | `rev`, `spreadMs` | 이미 그 `rev`면 읽지 않는다. 아니면 무작위 대기 뒤 `/api/service/status` | 기존 시각 기반 새로고침(`refreshAt`)과 탭 복귀 |

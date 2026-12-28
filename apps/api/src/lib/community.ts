@@ -184,11 +184,12 @@ export async function handReviews(
 /**
  * Writes a one-way message (automatic system notices or admin sends) to each member and, in the same batch, the event
  * telling their open pages (message.changed, in the realtime outbox): all of it or nothing. Gives back how many were
- * written and that event, to send once this returns (realtimeOutboxSend; sendOutboxNow outside a request).
+ * written and that event, to send once this returns (realtimeOutboxSend; sendOutboxNow outside a request). `id`: the
+ * message's own, for one to a single member that has to be found again.
  */
 export async function sendMessages(
   d1: D1Database,
-  p: { userIds: string[]; category: MessageCategory; title: string; body: string; senderId?: string | null; batchId?: string | null },
+  p: { userIds: string[]; category: MessageCategory; title: string; body: string; id?: string; senderId?: string | null; batchId?: string | null },
 ): Promise<{ sent: number; event: RealtimeOutboxRow | null }> {
   const ids = [...new Set(p.userIds)];
   if (ids.length === 0) return { sent: 0, event: null };
@@ -200,7 +201,7 @@ export async function sendMessages(
     statements.push(
       d1
         .prepare(`INSERT INTO messages (id, user_id, category, title, body, sender_id, batch_id, created_at) VALUES ${part.map(() => '(?, ?, ?, ?, ?, ?, ?, ?)').join(', ')}`)
-        .bind(...part.flatMap((u) => [crypto.randomUUID(), u, p.category, p.title, p.body, p.senderId ?? null, p.batchId ?? null, now])),
+        .bind(...part.flatMap((u) => [p.id ?? crypto.randomUUID(), u, p.category, p.title, p.body, p.senderId ?? null, p.batchId ?? null, now])),
     );
   }
   // Each page reads its own unread count, never the message from the event; a send to many spreads those reads.

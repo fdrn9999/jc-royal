@@ -344,6 +344,7 @@ async function gzipBase64(text: string): Promise<string> {
  * (for replays) are stored in clear; the full engine log (hole cards, deck order)
  * is gzip-compressed for audits of finished hands only. Records queued before the
  * button, pots and blinds existed have none of them.
+ * Hands are kept for good, so they name players by member id alone: a nickname in one would outlive the account.
  *
  * The same batch reads the maintenance window back (and, with `botPolicy`, the bot switch: only tables that allow bots
  * ask), so a dealing room that was never told of a change (the admin's fan-out did not reach it, and its occupancy did
@@ -376,7 +377,7 @@ export async function recordHand(
     blinds: rec.blinds ?? null,
     pots: rec.pots ?? null,
     ...(rec.minRaise ? { minRaise: rec.minRaise } : {}),
-    engine: await gzipBase64(JSON.stringify(engineLog)),
+    engine: await gzipBase64(JSON.stringify(engineLog, (key, value: unknown) => (key === 'displayName' ? undefined : value))),
   });
   const policy = opts.botPolicy ? [d1.prepare(`SELECT (${BOT_POLICY_ON}) AS botPolicyOn`)] : [];
   const tournamentId = opts.tournament?.id ?? null;
