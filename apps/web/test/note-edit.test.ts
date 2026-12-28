@@ -61,6 +61,12 @@ describe('a player note being edited', () => {
     expect(memoSaved(e, 'mine', note({ memo: 'mine', rev: 9 }))).toMatchObject({ memo: 'mine', draft: 'mine', conflict: null });
   });
 
+  it('takes the colour that a newer note has, and keeps what is being written', () => {
+    const e = conflictFound(typed(openNote(note({ memo: 'a', color: 'red', rev: 5 }), null), 'mine'), note({ memo: 'theirs', color: 'blue', rev: 8 }));
+    expect(e).toMatchObject({ color: 'blue', draft: 'mine' });
+    expect(takeSaved(e)).toMatchObject({ color: 'blue', memo: 'theirs' });
+  });
+
   it('can be saved in a conflict even when the draft reads like the old memo', () => {
     const e = conflictFound(openNote(note({ memo: 'a', rev: 5 }), null), note({ memo: 'theirs', rev: 8 }));
     expect(unsaved(e)).toBe(true);

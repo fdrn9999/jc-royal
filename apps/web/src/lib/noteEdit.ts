@@ -29,6 +29,7 @@ export const revToSend = (e: NoteEdit) => e.conflict?.rev ?? e.rev;
 export const colorTaken = (e: NoteEdit, n: PlayerNoteDto): NoteEdit => (unsaved(e) ? { ...e, color: n.color } : at(n));
 /** The answer to a memo. What was typed while `sent` was on its way stays, unsaved. */
 export const memoSaved = (e: NoteEdit, sent: string, n: PlayerNoteDto): NoteEdit => at(n, e.draft === sent ? undefined : e.draft);
-export const conflictFound = (e: NoteEdit, there: PlayerNoteDto): NoteEdit => ({ ...e, conflict: there });
+/** Another device was first: its colour is the note's now, its memo waits for the member's decision. */
+export const conflictFound = (e: NoteEdit, there: PlayerNoteDto): NoteEdit => ({ ...e, color: there.color, conflict: there });
 export const takeSaved = (e: NoteEdit): NoteEdit => (e.conflict ? { ...at(e.conflict), color: e.color } : e);
 export const discardDraft = (e: NoteEdit): NoteEdit => (e.conflict ? takeSaved(e) : { ...e, draft: e.memo });

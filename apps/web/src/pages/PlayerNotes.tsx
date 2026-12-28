@@ -14,7 +14,7 @@ import { Avatar } from '../components/Social';
 import { api, ApiError } from '../lib/api';
 import { useAuth } from '../lib/auth';
 import { useI18n } from '../lib/i18n';
-import { draftOf, keepDraft, noteChanged } from '../lib/playerNotes';
+import { draftOf, inTurn, keepDraft, noteChanged } from '../lib/playerNotes';
 import { useKeptScroll } from '../lib/scroll';
 
 const ko = {
@@ -103,7 +103,9 @@ export function PlayerNotesPage() {
   const query = useMemo(() => noteQuery(params).toString(), [params]);
   const { key } = useLocation();
   const back = useNavigationType() === 'POP';
-  const [again] = useState(() => ({ query, n: back ? Math.min(PAGE_MAX, Math.max(PAGE, shown.get(key) ?? PAGE)) : PAGE }));
+  const [again] = useState(() => ({ query, n: back ? Math.max(PAGE, shown.get(key) ?? PAGE) : PAGE }));
+  /** Ends when the list is asked for anew: what was still on its way to the one before is dropped. */
+  const asked = useRef<AbortSignal>(undefined);
   const [list, setList] = useState<Listed | null>(null);
   const [failed, setFailed] = useState(false);
   const [attempt, setAttempt] = useState(0);
@@ -114,28 +116,36 @@ export function PlayerNotesPage() {
   const filtered = query !== `limit=${PAGE}`;
   const color = params.get('color');
 
+  /** The next `n` notes after `after`, in as many requests as the server's longest page asks for. */
   const load = useCallback(
-    async (after: Listed['next'], signal?: AbortSignal): Promise<Listed> => {
-      const q = new URLSearchParams(query);
-      if (!after && query === again.query) q.set('limit', String(again.n));
-      if (after) for (const [k, v] of Object.entries(after)) q.set(k, v);
-      const page = await api<PlayerNoteListDto>(`/api/me/player-notes?${q}`, { signal });
-      const last = page.notes[page.notes.length - 1];
-      return { query, rows: page.notes, next: page.more && last ? { before: String(last.note.updatedAt), beforeId: last.user.id } : null };
+    async (after: Listed['next'], n: number, signal?: AbortSignal): Promise<Listed> => {
+      const found: PlayerNoteRowDto[] = [];
+      let next = after;
+      do {
+        const q = new URLSearchParams(query);
+        q.set('limit', String(Math.min(PAGE_MAX, n - found.length)));
+        if (next) for (const [k, v] of Object.entries(next)) q.set(k, v);
+        const page = await api<PlayerNoteListDto>(`/api/me/player-notes?${q}`, { signal });
+        found.push(...page.notes);
+        const last = page.notes[page.notes.length - 1];
+        next = page.more && last ? { before: String(last.note.updatedAt), beforeId: last.user.id } : null;
+      } while (next && found.length < n);
+      return { query, rows: found, next };
     },
-    [query, again],
+    [query],
   );
   // The list stays while the next words are searched, so typing does not make it flash.
   useEffect(() => {
     const ac = new AbortController();
+    asked.current = ac.signal;
     setFailed(false);
     setProblem(null);
-    load(null, ac.signal).then(
+    load(null, query === again.query ? again.n : PAGE, ac.signal).then(
       (l) => !ac.signal.aborted && setList(l),
       () => !ac.signal.aborted && setFailed(true),
     );
     return () => ac.abort();
-  }, [load, attempt]);
+  }, [load, query, again, attempt]);
   useEffect(() => {
     if (list) shown.set(key, list.rows.length);
   }, [list, key]);
@@ -143,13 +153,15 @@ export function PlayerNotesPage() {
 
   async function loadMore() {
     if (!list?.next) return;
+    const signal = asked.current;
     setLoadingMore(true);
     setProblem(null);
     try {
-      const page = await load(list.next);
-      setList((l) => (l?.query === page.query ? { ...page, rows: [...l.rows, ...page.rows.filter((r) => !l.rows.some((x) => x.user.id === r.user.id))] } : l));
+      const page = await load(list.next, PAGE, signal);
+      if (signal?.aborted) return;
+      setList((l) => l && { ...page, rows: [...l.rows, ...page.rows.filter((r) => !l.rows.some((x) => x.user.id === r.user.id))] });
     } catch (x) {
-      setProblem(x instanceof ApiError && x.code === 'rate_limited' ? err(x.code) : m('moreFailed'));
+      if (!signal?.aborted) setProblem(x instanceof ApiError && x.code === 'rate_limited' ? err(x.code) : m('moreFailed'));
     } finally {
       setLoadingMore(false);
     }
@@ -260,7 +272,7 @@ export function PlayerNotesPage() {
             {problem && <p className="mt-3 text-center text-sm text-danger" role="alert">{problem}</p>}
             {list.next && (
               <div className="mt-3 flex justify-center">
-                <Button size="sm" variant="outline" loading={loadingMore} onClick={() => void loadMore()} data-testid="notes-more">
+                <Button size="sm" variant="outline" loading={loadingMore} disabled={list.query !== query} onClick={() => void loadMore()} data-testid="notes-more">
                   {problem ? t('common.retry') : m('more')}
                 </Button>
               </div>
@@ -321,11 +333,15 @@ export function NoteRow({ me, row, onNote, onDone, onDeleted }: {
   const item = useRef<HTMLLIElement>(null);
   const removeButton = useRef<HTMLButtonElement>(null);
 
+  /** With text not saved yet the row stays, also with nothing left in the note: it is where that text is found again. */
+  function finish(n: PlayerNoteDto, here: boolean) {
+    if (!draftOf(me, user.id)) onDone(n, here);
+  }
   async function remove() {
     setBusy(true);
     setFailed(false);
     try {
-      await api(`/api/me/player-notes/${encodeURIComponent(user.id)}`, { method: 'DELETE' });
+      await inTurn(me, user.id, () => api(`/api/me/player-notes/${encodeURIComponent(user.id)}`, { method: 'DELETE' }));
       keepDraft(me, user.id, null);
       noteChanged(me, user.id, { color: null, memo: null, rev: 0, updatedAt: null });
       onDeleted();
@@ -355,7 +371,7 @@ export function NoteRow({ me, row, onNote, onDone, onDeleted }: {
               editClosed.current = true;
               editing.current = false;
               setMode('read');
-              onDone(note, true);
+              finish(note, true);
             }}
             data-testid="note-done"
           >
@@ -396,7 +412,7 @@ export function NoteRow({ me, row, onNote, onDone, onDeleted }: {
           onSaved={(saved) => {
             onNote(saved);
             // Answered only after the editor was closed.
-            if (!editing.current) onDone(saved, !!item.current?.contains(document.activeElement));
+            if (!editing.current) finish(saved, !!item.current?.contains(document.activeElement));
           }}
           writing
         />

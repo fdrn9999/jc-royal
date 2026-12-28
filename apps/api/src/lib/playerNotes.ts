@@ -29,10 +29,16 @@ export type PlayerNoteSave =
   | { ok: false; code: 'player_not_found' | 'note_limit' }
   | { ok: false; code: 'note_conflict'; note: PlayerNoteDto };
 
+/** A memo's revision: a random number of 48 bits, never 0. Only ever compared for being the same. */
+function newRev(): number {
+  const [a = 0, b = 0] = crypto.getRandomValues(new Uint32Array(2));
+  return (a % 2 ** 16) * 2 ** 32 + b + 1;
+}
+
 /**
  * Saves what `input` changes, in one statement: the colour as sent, the memo only over the revision it was written on.
- * A memo's revision comes from the clock (and always rises), so an editor left open on a deleted note never matches one
- * written after it. A note left with neither part is deleted in the same batch.
+ * Every memo gets a new random revision, so an editor left open on a deleted note never matches one written after it,
+ * however soon. A note left with neither part is deleted in the same batch.
  */
 export async function savePlayerNote(db: D1Database, userId: string, subjectId: string, input: PlayerNoteInput, now = Date.now()): Promise<PlayerNoteSave> {
   const color = input.color ?? null;
@@ -42,7 +48,7 @@ export async function savePlayerNote(db: D1Database, userId: string, subjectId: 
     db
       .prepare(
         `INSERT INTO player_notes (user_id, subject_id, color, memo, rev, created_at, updated_at)
-         SELECT ?1, ?2, ?4, ?6, CASE WHEN ?6 IS NULL THEN 0 ELSE ?8 END, ?8, ?8
+         SELECT ?1, ?2, ?4, ?6, CASE WHEN ?6 IS NULL THEN 0 ELSE ?10 END, ?8, ?8
          WHERE ?1 != ?2
            -- A save that started before either account was withdrawn writes nothing after it.
            AND EXISTS (SELECT 1 FROM users WHERE id = ?1 AND status != 'deleted')
@@ -52,12 +58,12 @@ export async function savePlayerNote(db: D1Database, userId: string, subjectId: 
          ON CONFLICT (user_id, subject_id) DO UPDATE SET
            color = CASE WHEN ?3 = 1 THEN ?4 ELSE color END,
            memo = CASE WHEN ?5 = 1 THEN ?6 ELSE memo END,
-           rev = CASE WHEN ?5 = 1 THEN max(?8, rev + 1) ELSE rev END,
+           rev = CASE WHEN ?5 = 1 THEN ?10 ELSE rev END,
            updated_at = ?8
          WHERE ?5 = 0 OR rev = ?7
          RETURNING color, memo, rev, updated_at`,
       )
-      .bind(userId, subjectId, input.color === undefined ? 0 : 1, color, input.memo === undefined ? 0 : 1, memo, rev, now, PLAYER_NOTES_MAX),
+      .bind(userId, subjectId, input.color === undefined ? 0 : 1, color, input.memo === undefined ? 0 : 1, memo, rev, now, PLAYER_NOTES_MAX, newRev()),
     db.prepare('DELETE FROM player_notes WHERE user_id = ?1 AND subject_id = ?2 AND color IS NULL AND memo IS NULL').bind(userId, subjectId),
     db.prepare(NOTE_SELECT).bind(userId, subjectId),
   ]);

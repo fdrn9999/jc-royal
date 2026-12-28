@@ -2,7 +2,7 @@
 // once, never show another account's, and a memo not saved yet is kept while its card is closed.
 import { NOTE_COLORS } from '@jc/types';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
-import { draftOf, keepDraft, loadMarks, marksOf, noteChanged } from '../src/lib/playerNotes';
+import { draftOf, inTurn, keepDraft, loadMarks, marksOf, noteChanged } from '../src/lib/playerNotes';
 import { NOTE_SHAPES } from '../src/lib/noteShapes';
 
 /** Answers of the marks endpoint, given by hand and in any order. */
@@ -102,6 +102,51 @@ describe('the marks on the seats', () => {
     asked[1]!.reject();
     await expect(failed).rejects.toThrow();
     expect([...marksOf(me)]).toEqual([['a', 'red']]);
+  });
+});
+
+describe('requests about one note', () => {
+  /** A request that is answered by hand. */
+  const asks = () => {
+    const sent: string[] = [];
+    const answers = new Map<string, { resolve: (v: string) => void; reject: (e: Error) => void }>();
+    const ask = (name: string) => () => {
+      sent.push(name);
+      return new Promise<string>((resolve, reject) => answers.set(name, { resolve, reject }));
+    };
+    return { sent, ask, answers };
+  };
+  const settled = () => new Promise((go) => setTimeout(go));
+
+  it('go out one after the other, in the order they were asked, also after a refused one', async () => {
+    const me = member();
+    const { sent, ask, answers } = asks();
+    const save = inTurn(me, 'ann', ask('save'));
+    const remove = inTurn(me, 'ann', ask('delete'));
+    const read = inTurn(me, 'ann', ask('read'));
+    expect(sent).toEqual(['save']); // the first one goes out at once
+    answers.get('save')!.reject(new Error('refused'));
+    await expect(save).rejects.toThrow('refused');
+    await settled();
+    expect(sent).toEqual(['save', 'delete']);
+    answers.get('delete')!.resolve('gone');
+    expect(await remove).toBe('gone');
+    await settled();
+    expect(sent).toEqual(['save', 'delete', 'read']);
+    answers.get('read')!.resolve('empty');
+    expect(await read).toBe('empty');
+    await settled();
+    void inTurn(me, 'ann', ask('next'));
+    expect(sent.at(-1)).toBe('next'); // nothing is waited for any more
+  });
+
+  it('do not wait for another player’s note, or another member’s', () => {
+    const [me, you] = [member(), member()];
+    const { sent, ask } = asks();
+    void inTurn(me, 'ann', ask('mine'));
+    void inTurn(me, 'bob', ask('about bob'));
+    void inTurn(you, 'ann', ask('yours'));
+    expect(sent).toEqual(['mine', 'about bob', 'yours']);
   });
 });
 

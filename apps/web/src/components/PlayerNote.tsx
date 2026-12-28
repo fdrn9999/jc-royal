@@ -9,7 +9,7 @@ import { useEffect, useId, useRef, useState } from 'react';
 import { api, ApiError } from '../lib/api';
 import { useI18n } from '../lib/i18n';
 import { colorTaken, conflictFound, discardDraft, keptDraft, memoSaved, openNote, revToSend, takeSaved, typed, unsaved, type NoteEdit } from '../lib/noteEdit';
-import { draftOf, keepDraft, noteChanged } from '../lib/playerNotes';
+import { draftOf, inTurn, keepDraft, noteChanged } from '../lib/playerNotes';
 import { colorName, NoteMark } from './NoteMark';
 
 const ko = {
@@ -77,19 +77,22 @@ export function PlayerNote({ initial, as: Heading = 'h3', ...of }: Of & { initia
   const { id } = of.player;
   useEffect(() => {
     if (initial) return;
-    let live = true;
+    const card = new AbortController();
+    const { signal } = card;
     setNote(null);
     setFailed(false);
-    api<PlayerNoteDto>(`/api/me/player-notes/${encodeURIComponent(id)}`).then(
+    inTurn(me, id, () => api<PlayerNoteDto>(`/api/me/player-notes/${encodeURIComponent(id)}`, { signal })).then(
       (n) => {
+        // What a closed card had asked for may be older than what was saved since.
+        if (signal.aborted) return;
         noteChanged(me, id, n);
-        if (live) setNote(n);
+        setNote(n);
       },
-      () => live && setFailed(true),
+      () => {
+        if (!signal.aborted) setFailed(true);
+      },
     );
-    return () => {
-      live = false;
-    };
+    return () => card.abort();
   }, [me, id, initial, attempt]);
   return (
     <section className="flex flex-col gap-2" aria-labelledby={heading} data-testid="player-note">
@@ -150,11 +153,12 @@ export function PlayerNoteEditor({ me, player, note, onSaved, writing: asked = f
     // A card closed meanwhile may be open again with more typed: its text is that card's to keep.
     if (live.current) keepDraft(me, player.id, keptDraft(next));
   }
-  async function save(body: { color: NoteColor | null } | { memo: string; rev: number }) {
-    const n = await api<PlayerNoteDto>(`/api/me/player-notes/${encodeURIComponent(player.id)}`, { method: 'PUT', body });
+  const send = (body: { color: NoteColor | null } | { memo: string; rev: number }) =>
+    inTurn(me, player.id, () => api<PlayerNoteDto>(`/api/me/player-notes/${encodeURIComponent(player.id)}`, { method: 'PUT', body }));
+  /** The note as the server has it now, for the seats and the list. Comes after `change`: a list keeps the row of a memo not saved yet. */
+  function tell(n: PlayerNoteDto) {
     noteChanged(me, player.id, n);
     onSaved?.(n);
-    return n;
   }
   function why(x: unknown) {
     const code = x instanceof ApiError ? x.code : 'internal';
@@ -170,7 +174,9 @@ export function PlayerNoteEditor({ me, player, note, onSaved, writing: asked = f
     setProblem(null);
     setSaved(false);
     try {
-      change(colorTaken(now.current, await save({ color })));
+      const n = await send({ color });
+      change(colorTaken(now.current, n));
+      tell(n);
     } catch (x) {
       change({ ...now.current, color: before });
       setProblem(why(x));
@@ -185,17 +191,21 @@ export function PlayerNoteEditor({ me, player, note, onSaved, writing: asked = f
     setProblem(null);
     setSaved(false);
     try {
-      const next = memoSaved(now.current, sent, await save({ memo: sent, rev: revToSend(now.current) }));
+      const n = await send({ memo: sent, rev: revToSend(now.current) });
+      const next = memoSaved(now.current, sent, n);
       if (!live.current && draftOf(me, player.id)?.text === sent) keepDraft(me, player.id, null);
       change(next);
+      tell(n);
       if (!unsaved(next)) {
         setSaved(true);
         close();
       }
     } catch (x) {
       const there = x instanceof ApiError && x.code === 'note_conflict' ? (x.details as { note?: PlayerNoteDto } | undefined)?.note : undefined;
-      if (there) change(conflictFound(now.current, there));
-      else setProblem(why(x));
+      if (there) {
+        change(conflictFound(now.current, there));
+        tell(there);
+      } else setProblem(why(x));
     } finally {
       setBusy(null);
     }

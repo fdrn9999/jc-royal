@@ -12,6 +12,24 @@ const save = async (page: Page) => {
   await expect(page.getByTestId('note-status')).toHaveText('저장했습니다.');
 };
 
+/** Keeps the next request to `url` waiting until the function it returns is called. */
+async function hold(page: Page, url: string) {
+  let go = () => {};
+  const held = new Promise<void>((resolve) => (go = resolve));
+  await page.route(url, async (route) => (await held, route.continue()), { times: 1 });
+  return go;
+}
+/** The signed-in member's note about `id`, changed from another device: over whatever is saved now. */
+const elsewhere = (page: Page, id: string, change: { memo?: string | null; color?: string | null }) =>
+  page.evaluate(
+    async ([url, body]) => {
+      const { rev } = (await (await fetch(url)).json()) as { rev: number };
+      const r = await fetch(url, { method: 'PUT', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ ...body, rev }) });
+      if (!r.ok) throw new Error(`${r.status} ${await r.text()}`);
+    },
+    [`/api/me/player-notes/${id}`, change] as const,
+  );
+
 test('메모: 좌석에서 연 카드에 색과 메모를 남기면 내 화면의 그 좌석에만 표시되고, 다시 들어와도 남으며, 상대는 아무것도 보지 못한다', async ({ browser }) => {
   const a = await signUp(browser);
   const b = await signUp(browser);
@@ -37,6 +55,35 @@ test('메모: 좌석에서 연 카드에 색과 메모를 남기면 내 화면�
   await expect(seatOf(b.page, a.nickname)).toHaveAttribute('aria-label', marked);
   await seatOf(b.page, a.nickname).click();
   await expect(card.getByTestId('note-memo')).toHaveText('raises <b>big</b> on the river, folds to 3-bets');
+
+  // A card closed before its note was there: the answer that comes in the end changes nothing chosen since.
+  await b.page.keyboard.press('Escape');
+  await expect(card).toHaveCount(0);
+  let late = () => {};
+  const held = new Promise<void>((go) => (late = go));
+  let answered = false;
+  await b.page.route(
+    `**/api/me/player-notes/${await idOf(a.page)}`,
+    async (route) => {
+      const response = await route.fetch(); // the note as it is now, in red
+      await held;
+      await route.fulfill({ response }).catch(() => {}); // the card may have given up on it
+      answered = true;
+    },
+    { times: 1 },
+  );
+  await seatOf(b.page, a.nickname).click();
+  await expect(card).toBeVisible();
+  await b.page.keyboard.press('Escape');
+  await expect(card).toHaveCount(0);
+  await seatOf(b.page, a.nickname).click();
+  await card.getByTestId('note-color-blue').click();
+  const blue = `${a.nickname}, 내 메모: 파랑`;
+  await expect(seatOf(b.page, a.nickname)).toHaveAttribute('aria-label', blue);
+  late();
+  await expect.poll(() => answered).toBe(true);
+  await b.page.evaluate(() => fetch('/api/health').then((r) => r.text())); // time for the page to hear of it
+  await expect(seatOf(b.page, a.nickname)).toHaveAttribute('aria-label', blue);
 
   // A sees no mark on the table, and an empty list.
   await a.page.reload();
@@ -169,4 +216,112 @@ test('메모 충돌: 다른 기기에서 먼저 저장했으면 내 글을 지�
   await other.reload();
   await expect(other.getByTestId('note-memo')).toHaveText('from the desk');
   await other.context().close();
+});
+
+test('메모 목록: 예순 개를 불러와도 돌아오면 그대로이고, 거르는 동안에는 앞 목록을 이어 부르지 않는다', async ({ browser }) => {
+  const { page } = await signUp(browser);
+  const me = await idOf(page);
+  const tag = uid('m');
+  const now = Date.now();
+  // 65 players with a memo each, the first the newest; every second one is red.
+  const n = Array.from({ length: 65 }, (_, i) => i);
+  sql(
+    `INSERT INTO users (id, email, nickname, password_hash, created_at, updated_at) VALUES ${n.map((i) => `('${tag}-${i}', '${tag}-${i}@e2e.dev', '${tag}_${String(i).padStart(2, '0')}', 'x', ${now}, ${now})`).join(', ')};
+     INSERT INTO player_notes (user_id, subject_id, color, memo, rev, created_at, updated_at) VALUES ${n.map((i) => `('${me}', '${tag}-${i}', ${i % 2 === 0 ? "'red'" : 'NULL'}, 'memo ${i}', ${now - i}, ${now - i * 1000}, ${now - i * 1000})`).join(', ')};`,
+  );
+  const name = (i: number) => `${tag}_${String(i).padStart(2, '0')}`;
+  const more = page.getByTestId('notes-more');
+
+  await page.goto('/me/players');
+  await expect(page.getByTestId('note-row')).toHaveCount(20);
+  for (const shown of [40, 60]) {
+    await more.click();
+    await expect(page.getByTestId('note-row')).toHaveCount(shown);
+  }
+  const far = page.getByTestId('note-row').nth(57);
+  await far.evaluate((el) => el.scrollIntoView({ block: 'center' }));
+  const y = await scrollY(page);
+  await far.getByRole('link').click();
+  await expect(page).toHaveURL(new RegExp(`/players/${tag}-57$`));
+  await expect(page.getByTestId('player-card').getByTestId('note-memo')).toHaveText('memo 57');
+  await page.goBack();
+  await expect(page.getByTestId('note-row')).toHaveCount(60);
+  await expect.poll(() => scrollY(page)).toBe(y);
+  expect(await names(page)).toEqual(n.slice(0, 60).map(name));
+
+  // The rows of before stay until the red ones are there. What would follow them does not follow the red ones.
+  const go = await hold(page, '**/api/me/player-notes?*color=red*');
+  await page.getByTestId('notes-color-red').click();
+  await expect(page.getByTestId('note-row')).toHaveCount(60);
+  await expect(more).toBeDisabled();
+  go();
+  const red = n.filter((i) => i % 2 === 0).map(name);
+  await expect.poll(() => names(page)).toEqual(red.slice(0, 20));
+  await more.click();
+  await expect.poll(() => names(page)).toEqual(red);
+});
+
+test('메모: 저장하는 동안 더 쓴 글이 남고, 다른 기기의 글이 목록에도 바로 보이며, 저장 중에 지우면 지워진 채로 있다', async ({ browser }) => {
+  const a = await signUp(browser);
+  const { page } = await signUp(browser);
+  const id = await idOf(a.page);
+  const url = `**/api/me/player-notes/${id}`;
+  const box = page.getByTestId('note-memo-input');
+
+  // Written on while the first words are being saved.
+  await page.goto(`/players/${id}`);
+  await page.getByTestId('note-write').click();
+  await box.fill('first');
+  let go = await hold(page, url);
+  const first = page.waitForResponse((r) => r.request().method() === 'PUT');
+  await page.getByTestId('note-save').click();
+  await box.pressSequentially(' and more');
+  go();
+  await first;
+  await expect(page.getByTestId('note-save')).toBeEnabled();
+  await expect(box).toHaveValue('first and more');
+  await save(page);
+  await page.reload();
+  await expect(page.getByTestId('note-memo')).toHaveText('first and more');
+
+  // Changed on another device while it is edited in the list: the row has the other words as soon as they are known.
+  await page.goto('/me/players');
+  const row = page.getByTestId('note-row');
+  await row.getByTestId('note-edit').click();
+  await elsewhere(page, id, { memo: 'from the phone', color: 'green' });
+  await box.fill('from the desk');
+  await page.getByTestId('note-save').click();
+  await expect(page.getByTestId('note-conflict')).toContainText('from the phone');
+  await expect(page.getByTestId('note-color-green')).toHaveAttribute('aria-pressed', 'true');
+  await page.getByTestId('note-take-saved').click();
+  await row.getByTestId('note-done').click();
+  await expect(row.getByTestId('note-text')).toHaveText('from the phone');
+  await row.getByTestId('note-edit').click();
+  await box.fill('from the desk');
+  await save(page);
+
+  // Deleted on the other device: what is being written keeps its row, also with the editor closed.
+  await elsewhere(page, id, { memo: null, color: null });
+  await box.fill('still writing');
+  await page.getByTestId('note-save').click();
+  await expect(page.getByTestId('note-conflict')).toBeVisible();
+  await row.getByTestId('note-done').click();
+  await expect(row).toHaveCount(1);
+  await row.getByTestId('note-edit').click();
+  await expect(box).toHaveValue('still writing');
+  await save(page);
+
+  // Deleted while a colour is still being saved: the colour does not bring it back.
+  go = await hold(page, url);
+  const colour = page.waitForResponse((r) => r.request().method() === 'PUT');
+  await row.getByTestId('note-color-red').click();
+  await row.getByTestId('note-done').click();
+  await row.getByTestId('note-delete').click();
+  await row.getByTestId('note-delete-confirm').click();
+  await page.evaluate(() => fetch('/api/health').then((r) => r.text())); // a delete that waits for nothing is over by now
+  go();
+  await colour;
+  await expect(page.getByTestId('notes-empty')).toBeVisible();
+  await page.reload();
+  await expect(page.getByTestId('notes-empty')).toBeVisible();
 });

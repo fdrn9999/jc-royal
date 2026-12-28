@@ -357,7 +357,7 @@ export const playerNotes = sqliteTable(
     /** One of NOTE_COLORS. */
     color: text('color'),
     memo: text('memo'),
-    /** Memo revision, 0 until a memo is written. Taken from the clock, so one written after a deletion never repeats it. */
+    /** Memo revision, 0 until a memo is written. Drawn at random, so one written after a deletion never repeats it. */
     rev: integer('rev').notNull().default(0),
     createdAt: integer('created_at').notNull().default(now),
     updatedAt: integer('updated_at').notNull().default(now),

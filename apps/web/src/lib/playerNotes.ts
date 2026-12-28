@@ -102,3 +102,17 @@ export function keepDraft(me: string, userId: string, draft: MemoDraft | null) {
   if (draft) drafts.set(draftKey(me, userId), draft);
   else drafts.delete(draftKey(me, userId));
 }
+
+const turns = new Map<string, Promise<unknown>>();
+/** Requests about one note go out one after the other: none arrives before the one the member made earlier. */
+export function inTurn<T>(me: string, userId: string, ask: () => Promise<T>): Promise<T> {
+  const key = draftKey(me, userId);
+  const before = turns.get(key);
+  const mine = before ? before.then(ask, ask) : ask();
+  turns.set(key, mine);
+  const over = () => {
+    if (turns.get(key) === mine) turns.delete(key);
+  };
+  mine.then(over, over);
+  return mine;
+}

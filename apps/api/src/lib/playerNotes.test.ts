@@ -74,6 +74,26 @@ describe('a note about a player', () => {
     expect(await savePlayerNote(d1, 'me', 'ann', { memo: 'late', rev: old.note.rev }, NOW + 5)).toEqual({ ok: false, code: 'note_conflict', note: again.note });
   });
 
+  it('never gives a deleted memo’s revision again, also when all of it happens within one millisecond', async () => {
+    const { d1 } = world();
+    const seen = new Set<number>();
+    for (const gone of ['cleared', 'deleted', 'cleared', 'deleted']) {
+      const old = await savePlayerNote(d1, 'me', 'ann', { memo: 'old', rev: 0 }, NOW);
+      if (!old.ok) throw new Error(old.code);
+      expect(Number.isSafeInteger(old.note.rev) && old.note.rev > 0).toBe(true);
+      expect(seen).not.toContain(old.note.rev);
+      seen.add(old.note.rev);
+      if (gone === 'cleared') await savePlayerNote(d1, 'me', 'ann', { memo: '', rev: old.note.rev }, NOW);
+      else await deletePlayerNote(d1, 'me', 'ann');
+      const again = await savePlayerNote(d1, 'me', 'ann', { memo: 'new', rev: 0 }, NOW);
+      if (!again.ok) throw new Error(again.code);
+      // The editor still open on the first memo does not write over the second one.
+      expect(await savePlayerNote(d1, 'me', 'ann', { memo: 'late', rev: old.note.rev }, NOW)).toEqual({ ok: false, code: 'note_conflict', note: again.note });
+      seen.add(again.note.rev);
+      await deletePlayerNote(d1, 'me', 'ann');
+    }
+  });
+
   it('takes clearing a note that is not there as done', async () => {
     const { db, d1 } = world();
     expect(await savePlayerNote(d1, 'me', 'ann', { color: null }, NOW)).toEqual({ ok: true, note: EMPTY });
