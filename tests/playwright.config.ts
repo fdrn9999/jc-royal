@@ -3,6 +3,13 @@ import { defineConfig, devices } from '@playwright/test';
 const channel = process.env.PW_CHANNEL; // e.g. "chrome" when Playwright's own Chromium is unavailable
 const isWin = process.platform === 'win32';
 
+// CI runs the suite in parts, each on its own runner (.github/workflows/ci.yml). The table specs play whole hands and
+// take a third of the time, so they are a part of their own: E2E_PART=tables runs only them, E2E_PART=rest everything
+// else. Unset, as on a developer's machine: everything.
+const part = process.env.E2E_PART ?? '';
+if (!['', 'tables', 'rest'].includes(part)) throw new Error(`E2E_PART must be "tables" or "rest", not "${part}"`);
+const otherPart = part === 'tables' ? [/[\\/](?!table-)[^\\/]+\.spec\.ts$/] : part === 'rest' ? [/[\\/]table-[^\\/]+\.spec\.ts$/] : [];
+
 export default defineConfig({
   testDir: './e2e',
   timeout: 90_000,
@@ -17,8 +24,8 @@ export default defineConfig({
     ...(channel ? { channel } : {}),
   },
   projects: [
-    { name: 'desktop', use: { ...devices['Desktop Chrome'], ...(channel ? { channel } : {}) }, testIgnore: /mobile\.spec\.ts/ },
-    { name: 'mobile', use: { ...devices['Pixel 7'], ...(channel ? { channel } : {}) }, testMatch: /mobile\.spec\.ts/ },
+    { name: 'desktop', use: { ...devices['Desktop Chrome'], ...(channel ? { channel } : {}) }, testIgnore: [/mobile\.spec\.ts/, ...otherPart] },
+    { name: 'mobile', use: { ...devices['Pixel 7'], ...(channel ? { channel } : {}) }, testMatch: /mobile\.spec\.ts/, testIgnore: otherPart },
   ],
   webServer: [
     {
