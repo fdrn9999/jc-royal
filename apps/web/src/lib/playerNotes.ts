@@ -35,6 +35,13 @@ function show(next: PlayerMarks) {
   subs.forEach((f) => f());
 }
 
+/**
+ * A request about the notes of `me`. One that waited, or one from a page not yet told of a sign-in in another tab, may
+ * go out when somebody else is signed in: it says for whom it is, and the server refuses it then.
+ */
+export const notesApi = <T>(me: string, path: string, init: { method?: string; body?: unknown; signal?: AbortSignal } = {}): Promise<T> =>
+  api<T>(`/api/me/player-notes${path}`, { ...init, member: me });
+
 function belongTo(me: string) {
   if (owner === me) return;
   owner = me;
@@ -50,7 +57,7 @@ export async function loadMarks(me: string): Promise<void> {
   const mine = ++asked;
   reading++;
   try {
-    const r = await api<{ marks: PlayerMarkDto[] }>('/api/me/player-notes/marks');
+    const r = await notesApi<{ marks: PlayerMarkDto[] }>(me, '/marks');
     if (owner !== me || mine < shown) return;
     shown = mine;
     const next = new Map(r.marks.map((m) => [m.id, m.color]));

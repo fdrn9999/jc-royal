@@ -225,7 +225,7 @@ export function PlayerCardPage() {
 
           {!card.self && me && (
             <Panel>
-              <PlayerNote key={card.user.id} me={me.id} player={card.user} as="h2" />
+              <PlayerNote key={`${me.id} ${card.user.id}`} me={me.id} player={card.user} as="h2" />
             </Panel>
           )}
 

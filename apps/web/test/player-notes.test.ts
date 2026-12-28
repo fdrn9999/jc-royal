@@ -1,8 +1,9 @@
 // The member's own player notes on the client (src/lib/playerNotes.ts): the marks the seats show follow every save at
 // once, never show another account's, and a memo not saved yet is kept while its card is closed.
-import { NOTE_COLORS } from '@jc/types';
+import { MEMBER_HEADER, NOTE_COLORS } from '@jc/types';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
-import { draftOf, inTurn, keepDraft, loadMarks, marksOf, noteChanged } from '../src/lib/playerNotes';
+import { setAccountListener } from '../src/lib/api';
+import { draftOf, inTurn, keepDraft, loadMarks, marksOf, noteChanged, notesApi } from '../src/lib/playerNotes';
 import { NOTE_SHAPES } from '../src/lib/noteShapes';
 
 /** Answers of the marks endpoint, given by hand and in any order. */
@@ -102,6 +103,32 @@ describe('the marks on the seats', () => {
     asked[1]!.reject();
     await expect(failed).rejects.toThrow();
     expect([...marksOf(me)]).toEqual([['a', 'red']]);
+  });
+});
+
+describe('a request about notes', () => {
+  it('says for which member it is made, and has the account read again when somebody else is signed in by then', async () => {
+    const sent: [string, RequestInit | undefined][] = [];
+    let status = 200;
+    vi.stubGlobal('fetch', (path: string, init?: RequestInit) => {
+      sent.push([path, init]);
+      return Promise.resolve(new Response(JSON.stringify(status === 200 ? { ok: true } : { error: { code: 'account_changed', message: 'x' } }), { status }));
+    });
+    const changed = vi.fn();
+    setAccountListener(changed);
+
+    await notesApi('ann-1', '/bob', { method: 'DELETE' });
+    await notesApi('ann-1', '/bob', { method: 'PUT', body: { color: null } });
+    expect(sent.map(([path, init]) => [path, init?.method, new Headers(init?.headers).get(MEMBER_HEADER)])).toEqual([
+      ['/api/me/player-notes/bob', 'DELETE', 'ann-1'],
+      ['/api/me/player-notes/bob', 'PUT', 'ann-1'],
+    ]);
+    expect(new Headers(sent[1]![1]?.headers).get('Content-Type')).toBe('application/json');
+    expect(changed).not.toHaveBeenCalled();
+
+    status = 409;
+    await expect(notesApi('ann-1', '/marks')).rejects.toMatchObject({ code: 'account_changed' });
+    expect(changed).toHaveBeenCalledTimes(1);
   });
 });
 

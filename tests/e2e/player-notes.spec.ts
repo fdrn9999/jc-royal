@@ -1,7 +1,7 @@
 import { expect, type Page } from '@playwright/test';
 import { sql } from './analytics-helpers';
 import { idOf } from './hand-review-seed';
-import { signUp, sitWith, test, uid } from './helpers';
+import { PASSWORD, signUp, sitWith, test, uid } from './helpers';
 
 /** The pick button on the seat of the member named `nickname`; its name starts with theirs. */
 const seatOf = (page: Page, nickname: string) => page.locator(`[data-testid^="seat-pick-"][aria-label^="${nickname}"]`);
@@ -19,12 +19,23 @@ async function hold(page: Page, url: string) {
   await page.route(url, async (route) => (await held, route.continue()), { times: 1 });
   return go;
 }
+/** Another tab of the same browser signs in as the member with this address: this page is not told. */
+const signInElsewhere = (page: Page, email: string) =>
+  page.evaluate(
+    async ([email, password]) => {
+      const r = await fetch('/api/auth/login', { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ email, password }) });
+      if (!r.ok) throw new Error(`${r.status} ${await r.text()}`);
+    },
+    [email, PASSWORD] as const,
+  );
 /** The signed-in member's note about `id`, changed from another device: over whatever is saved now. */
-const elsewhere = (page: Page, id: string, change: { memo?: string | null; color?: string | null }) =>
+const elsewhere = (page: Page, id: string, change: { memo?: string; color?: string | null }) =>
   page.evaluate(
     async ([url, body]) => {
-      const { rev } = (await (await fetch(url)).json()) as { rev: number };
-      const r = await fetch(url, { method: 'PUT', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ ...body, rev }) });
+      const me = (await (await fetch('/api/auth/me')).json()) as { id: string };
+      const headers = { 'content-type': 'application/json', 'x-jc-member': me.id };
+      const { rev } = (await (await fetch(url, { headers })).json()) as { rev: number };
+      const r = await fetch(url, { method: 'PUT', headers, body: JSON.stringify({ ...body, rev }) });
       if (!r.ok) throw new Error(`${r.status} ${await r.text()}`);
     },
     [`/api/me/player-notes/${id}`, change] as const,
@@ -301,7 +312,8 @@ test('메모: 저장하는 동안 더 쓴 글이 남고, 다른 기기의 글이
   await save(page);
 
   // Deleted on the other device: what is being written keeps its row, also with the editor closed.
-  await elsewhere(page, id, { memo: null, color: null });
+  await elsewhere(page, id, { memo: '', color: null });
+  await row.getByTestId('note-write').click();
   await box.fill('still writing');
   await page.getByTestId('note-save').click();
   await expect(page.getByTestId('note-conflict')).toBeVisible();
@@ -324,4 +336,43 @@ test('메모: 저장하는 동안 더 쓴 글이 남고, 다른 기기의 글이
   await expect(page.getByTestId('notes-empty')).toBeVisible();
   await page.reload();
   await expect(page.getByTestId('notes-empty')).toBeVisible();
+});
+
+test('메모: 다른 탭에서 계정을 바꾸면 앞 사람의 메모가 화면에 남지 않고, 그 화면이 보낸 저장이 새 계정에 들어가지 않는다', async ({ browser }) => {
+  const about = await signUp(browser);
+  const next = await signUp(browser);
+  const { page, email } = await signUp(browser);
+  const id = await idOf(about.page);
+  const row = page.getByTestId('note-row');
+  await page.goto(`/players/${id}`);
+  await page.getByTestId('note-write').click();
+  await page.getByTestId('note-memo-input').fill('mine alone');
+  await save(page);
+
+  // A save still on its way when somebody else signs in: nobody gets it, and the page becomes the next member's.
+  await page.goto('/me/players');
+  await row.getByTestId('note-edit').click();
+  await page.getByTestId('note-memo-input').fill('mine alone, longer');
+  const go = await hold(page, `**/api/me/player-notes/${id}`);
+  const answer = page.waitForResponse((r) => r.request().method() === 'PUT');
+  await page.getByTestId('note-save').click();
+  await signInElsewhere(page, next.email);
+  go();
+  expect((await answer).status()).toBe(409);
+  await expect(page.getByTestId('notes-empty')).toBeVisible();
+  await expect(page.getByText('mine alone')).toHaveCount(0);
+
+  // Without a request on its way: coming back to the tab is enough, in both directions.
+  const back = () => page.evaluate(() => window.dispatchEvent(new Event('focus')));
+  await signInElsewhere(page, email);
+  await expect(async () => {
+    await back();
+    await expect(row.getByTestId('note-text')).toHaveText('mine alone', { timeout: 1000 });
+  }).toPass();
+  await signInElsewhere(page, next.email);
+  await expect(async () => {
+    await back();
+    await expect(page.getByTestId('notes-empty')).toBeVisible({ timeout: 1000 });
+  }).toPass();
+  await expect(row).toHaveCount(0);
 });

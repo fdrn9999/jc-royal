@@ -1,7 +1,7 @@
 import type { MeDto } from '@jc/types';
 import { createContext, useCallback, useContext, useEffect, useMemo, useState, type ReactNode } from 'react';
 import { AccountReads } from './accountReads';
-import { api, ApiError } from './api';
+import { api, ApiError, setAccountListener } from './api';
 import { useI18n } from './i18n';
 import { flushSettings } from './prefs';
 import { coalesced, onRealtime, onRealtimeResync, startRealtime, stopRealtime } from './realtime';
@@ -85,6 +85,9 @@ export function AuthProvider({ children }: { children: ReactNode }) {
       window.removeEventListener('focus', onReturn);
     };
   }, [refresh]);
+
+  // A request this page made for its member was refused, because another is signed in by now.
+  useEffect(() => setAccountListener(() => void refresh().catch(() => {})), [refresh]);
 
   // The realtime socket lives as long as this member's sign-in here. The wallet or the account changed (an admin grant,
   // a table's cash-out, VIP): the account is read again, once for a burst, never adjusted from the event. So it is when

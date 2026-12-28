@@ -11,10 +11,10 @@ import { Loading, LoadFailed } from '../components/Loading';
 import { colorName, NoteMark, noteLabel } from '../components/NoteMark';
 import { PlayerNoteEditor } from '../components/PlayerNote';
 import { Avatar } from '../components/Social';
-import { api, ApiError } from '../lib/api';
+import { ApiError } from '../lib/api';
 import { useAuth } from '../lib/auth';
 import { useI18n } from '../lib/i18n';
-import { draftOf, inTurn, keepDraft, noteChanged } from '../lib/playerNotes';
+import { draftOf, inTurn, keepDraft, noteChanged, notesApi } from '../lib/playerNotes';
 import { useKeptScroll } from '../lib/scroll';
 
 const ko = {
@@ -95,10 +95,15 @@ interface Listed {
   next: { before: string; beforeId: string } | null;
 }
 
+/** One member's list: when another signs in, in another tab, nothing of it stays. */
 export function PlayerNotesPage() {
+  const { me } = useAuth();
+  return me && <NotesOf key={me.id} me={me.id} />;
+}
+
+function NotesOf({ me }: { me: string }) {
   const { t, err, locale } = useI18n();
   const m = tr(locale);
-  const { me } = useAuth();
   const [params, setParams] = useSearchParams();
   const query = useMemo(() => noteQuery(params).toString(), [params]);
   const { key } = useLocation();
@@ -125,14 +130,14 @@ export function PlayerNotesPage() {
         const q = new URLSearchParams(query);
         q.set('limit', String(Math.min(PAGE_MAX, n - found.length)));
         if (next) for (const [k, v] of Object.entries(next)) q.set(k, v);
-        const page = await api<PlayerNoteListDto>(`/api/me/player-notes?${q}`, { signal });
+        const page = await notesApi<PlayerNoteListDto>(me, `?${q}`, { signal });
         found.push(...page.notes);
         const last = page.notes[page.notes.length - 1];
         next = page.more && last ? { before: String(last.note.updatedAt), beforeId: last.user.id } : null;
       } while (next && found.length < n);
       return { query, rows: found, next };
     },
-    [query],
+    [me, query],
   );
   // The list stays while the next words are searched, so typing does not make it flash.
   useEffect(() => {
@@ -183,13 +188,12 @@ export function PlayerNotesPage() {
   );
   const rows = (change: (r: PlayerNoteRowDto[]) => PlayerNoteRowDto[]) => setList((l) => l && { ...l, rows: change(l.rows) });
 
-  if (!me) return null;
   return (
     <div className="flex flex-col gap-6">
       <div>
         <div className="flex items-center justify-between gap-3">
           <h1 ref={heading} tabIndex={-1} className="text-xl font-bold text-ivory focus:outline-none">{m('title')}</h1>
-          <Link to="/me" className="jc-tap -my-2.5 inline-flex min-h-10 items-center text-sm text-gold-300 hover:underline">
+          <Link to="/me" className="jc-tap -my-2.5 inline-flex min-h-11 items-center text-sm text-gold-300 hover:underline">
             ← {t('nav.me')}
           </Link>
         </div>
@@ -223,7 +227,7 @@ export function PlayerNotesPage() {
           {filtered && (
             <button
               type="button"
-              className="jc-tap inline-flex min-h-10 items-center self-start text-xs text-gold-300 hover:underline sm:self-end"
+              className="jc-tap inline-flex min-h-11 items-center self-start text-xs text-gold-300 hover:underline sm:self-end"
               onClick={() => {
                 setParams(new URLSearchParams(), { replace: true, flushSync: true });
                 // The button goes away with the filters.
@@ -253,7 +257,7 @@ export function PlayerNotesPage() {
                 {list.rows.map((r) => (
                   <NoteRow
                     key={r.user.id}
-                    me={me.id}
+                    me={me}
                     row={r}
                     onNote={(note) => rows((l) => l.map((x) => (x.user.id === r.user.id ? { ...x, note } : x)))}
                     onDone={(note, here) => {
@@ -272,7 +276,7 @@ export function PlayerNotesPage() {
             {problem && <p className="mt-3 text-center text-sm text-danger" role="alert">{problem}</p>}
             {list.next && (
               <div className="mt-3 flex justify-center">
-                <Button size="sm" variant="outline" loading={loadingMore} disabled={list.query !== query} onClick={() => void loadMore()} data-testid="notes-more">
+                <Button size="sm" variant="outline" className="min-h-11" loading={loadingMore} disabled={list.query !== query} onClick={() => void loadMore()} data-testid="notes-more">
                   {problem ? t('common.retry') : m('more')}
                 </Button>
               </div>
@@ -341,7 +345,7 @@ export function NoteRow({ me, row, onNote, onDone, onDeleted }: {
     setBusy(true);
     setFailed(false);
     try {
-      await inTurn(me, user.id, () => api(`/api/me/player-notes/${encodeURIComponent(user.id)}`, { method: 'DELETE' }));
+      await inTurn(me, user.id, () => notesApi(me, `/${encodeURIComponent(user.id)}`, { method: 'DELETE' }));
       keepDraft(me, user.id, null);
       noteChanged(me, user.id, { color: null, memo: null, rev: 0, updatedAt: null });
       onDeleted();
@@ -357,7 +361,7 @@ export function NoteRow({ me, row, onNote, onDone, onDeleted }: {
         <Avatar user={user} size="size-9" />
         <div className="min-w-0 flex-1">
           <div className="flex items-center gap-1.5">
-            <Link to={`/players/${encodeURIComponent(user.id)}`} className="jc-tap truncate font-semibold text-ivory hover:underline">{user.nickname}</Link>
+            <Link to={`/players/${encodeURIComponent(user.id)}`} className="jc-tap -my-3 min-w-11 truncate py-3 font-semibold text-ivory hover:underline">{user.nickname}</Link>
             {note.color && <NoteMark color={note.color} label={noteLabel(locale, note.color)} className="size-3.5" />}
           </div>
           {note.updatedAt !== null && <p className="text-xs text-ink-400">{formatDate(note.updatedAt, locale)}</p>}
@@ -366,7 +370,7 @@ export function NoteRow({ me, row, onNote, onDone, onDeleted }: {
           <Button
             size="sm"
             variant="ghost"
-            className="min-h-10"
+            className="min-h-11"
             onClick={() => {
               editClosed.current = true;
               editing.current = false;
@@ -387,7 +391,7 @@ export function NoteRow({ me, row, onNote, onDone, onDeleted }: {
               }}
               size="sm"
               variant="ghost"
-              className="min-h-10"
+              className="min-h-11"
               aria-label={m('editOf', { name: user.nickname })}
               onClick={() => {
                 editing.current = true;
@@ -398,7 +402,7 @@ export function NoteRow({ me, row, onNote, onDone, onDeleted }: {
               <PencilIcon className="size-4" />
               {m('edit')}
             </Button>
-            <Button ref={removeButton} size="sm" variant="ghost" className="min-h-10" aria-label={m('removeOf', { name: user.nickname })} aria-expanded={mode === 'delete'} onClick={() => setMode(mode === 'delete' ? 'read' : 'delete')} data-testid="note-delete">
+            <Button ref={removeButton} size="sm" variant="ghost" className="min-h-11" aria-label={m('removeOf', { name: user.nickname })} aria-expanded={mode === 'delete'} onClick={() => setMode(mode === 'delete' ? 'read' : 'delete')} data-testid="note-delete">
               {m('remove')}
             </Button>
           </div>
@@ -425,10 +429,10 @@ export function NoteRow({ me, row, onNote, onDone, onDeleted }: {
       {mode === 'delete' && (
         <div className="flex flex-wrap items-center gap-2" role="group" aria-label={m('removeOf', { name: user.nickname })}>
           <p className="min-w-0 basis-full text-sm text-ink-200">{m('confirm')}</p>
-          <Button size="sm" variant="danger" className="min-h-10" loading={busy} onClick={() => void remove()} data-testid="note-delete-confirm">
+          <Button size="sm" variant="danger" className="min-h-11" loading={busy} onClick={() => void remove()} data-testid="note-delete-confirm">
             {m('remove')}
           </Button>
-          <Button size="sm" variant="ghost" className="min-h-10" disabled={busy} onClick={() => { setMode('read'); removeButton.current?.focus(); }} data-testid="note-delete-cancel">
+          <Button size="sm" variant="ghost" className="min-h-11" disabled={busy} onClick={() => { setMode('read'); removeButton.current?.focus(); }} data-testid="note-delete-cancel">
             {m('cancel')}
           </Button>
           {failed && <p className="text-xs text-danger" role="alert">{m('removeFailed')}</p>}

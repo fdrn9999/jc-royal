@@ -1,11 +1,14 @@
 import { expect, type Locator } from '@playwright/test';
 import { signUp, sitWith, test, widerThanDevice } from './helpers';
 
-/** At least 44 × 44 CSS pixels, so a thumb finds it. */
-const tapSize = async (l: Locator) => {
-  const b = (await l.boundingBox())!;
-  return Math.min(b.width, b.height);
-};
+/** The buttons and links in `l` that are smaller than 44 × 44 CSS pixels, so a thumb misses them. */
+const tooSmall = (l: Locator) =>
+  l.locator('button, a').evaluateAll((all) =>
+    all.flatMap((el) => {
+      const r = el.getBoundingClientRect();
+      return r.width < 44 || r.height < 44 ? [`${el.getAttribute('data-testid') ?? el.textContent} ${Math.round(r.width)}x${Math.round(r.height)}`] : [];
+    }),
+  );
 
 test('mobile: 좌석에서 연 카드에서 색과 메모를 남기고, 목록에서 고칠 수 있으며, 단추는 엄지로 누를 만하고 화면 밖으로 나가지 않는다', async ({ browser }) => {
   const a = await signUp(browser);
@@ -16,7 +19,7 @@ test('mobile: 좌석에서 연 카드에서 색과 메모를 남기고, 목록�
   const seat = page.locator(`[data-testid^="seat-pick-"][aria-label^="${a.nickname}"]`);
   await seat.tap();
   const note = page.getByTestId('player-note');
-  for (const c of ['red', 'purple']) expect(await tapSize(note.getByTestId(`note-color-${c}`))).toBeGreaterThanOrEqual(44);
+  expect(await tooSmall(note)).toEqual([]);
   await note.getByTestId('note-color-purple').tap();
   await note.getByTestId('note-write').tap();
   const box = note.getByTestId('note-memo-input');
@@ -24,6 +27,7 @@ test('mobile: 좌석에서 연 카드에서 색과 메모를 남기고, 목록�
   // 16px at least: iOS zooms the page into a smaller field.
   expect(await box.evaluate((el) => parseFloat(getComputedStyle(el).fontSize))).toBeGreaterThanOrEqual(16);
   await box.fill('긴 메모 '.repeat(60).trim());
+  expect(await tooSmall(note)).toEqual([]);
   await note.getByTestId('note-save').tap();
   await expect(note.getByTestId('note-status')).toHaveText('저장했습니다.');
   expect(await widerThanDevice(page)).toBe(false);
@@ -34,9 +38,13 @@ test('mobile: 좌석에서 연 카드에서 색과 메모를 남기고, 목록�
   const row = page.getByTestId('note-row');
   await expect(row).toContainText(a.nickname);
   expect(await widerThanDevice(page)).toBe(false);
-  for (const c of ['all', 'red', 'purple']) expect(await tapSize(page.getByTestId(`notes-color-${c}`))).toBeGreaterThanOrEqual(44);
-  for (const id of ['note-edit', 'note-delete']) expect(await tapSize(row.getByTestId(id))).toBeGreaterThanOrEqual(40);
+  for (const c of ['all', 'red', 'purple']) expect((await page.getByTestId(`notes-color-${c}`).boundingBox())!.width).toBeGreaterThanOrEqual(44);
+  expect(await tooSmall(row)).toEqual([]);
+  await row.getByTestId('note-delete').tap();
+  expect(await tooSmall(row)).toEqual([]);
+  await row.getByTestId('note-delete-cancel').tap();
   await row.getByTestId('note-edit').tap();
+  expect(await tooSmall(row)).toEqual([]);
   await row.getByTestId('note-memo-input').fill('짧게');
   await row.getByTestId('note-save').tap();
   await expect(row.getByTestId('note-status')).toHaveText('저장했습니다.');

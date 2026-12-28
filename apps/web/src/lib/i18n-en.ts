@@ -645,6 +645,7 @@ export const en: Dict = {
   'note.unsaved': 'You have an unsaved memo.',
   'odds.line': 'Pot {pot} · call {call} · pot odds {ratio} · equity needed {need}%',
   'odds.note': 'Pot odds and the equity needed are a plain calculation from the pot and the call at that moment. They ignore what opponents could still do and any later bets.',
+  'err.account_changed': 'Another account is signed in now, so nothing was done.',
   'err.note_conflict': 'The memo changed elsewhere.',
   'me.memberSince': 'Member since {date}',
   'ledger.signup_grant': 'Welcome chips',

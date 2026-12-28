@@ -6,10 +6,10 @@
 import { NOTE_COLORS, PLAYER_MEMO_MAX, type NoteColor, type PlayerNoteDto } from '@jc/types';
 import { Button, createTranslator, cx, PencilIcon, Spinner } from '@jc/ui';
 import { useEffect, useId, useRef, useState } from 'react';
-import { api, ApiError } from '../lib/api';
+import { ApiError } from '../lib/api';
 import { useI18n } from '../lib/i18n';
 import { colorTaken, conflictFound, discardDraft, keptDraft, memoSaved, openNote, revToSend, takeSaved, typed, unsaved, type NoteEdit } from '../lib/noteEdit';
-import { draftOf, inTurn, keepDraft, noteChanged } from '../lib/playerNotes';
+import { draftOf, inTurn, keepDraft, noteChanged, notesApi } from '../lib/playerNotes';
 import { colorName, NoteMark } from './NoteMark';
 
 const ko = {
@@ -81,7 +81,7 @@ export function PlayerNote({ initial, as: Heading = 'h3', ...of }: Of & { initia
     const { signal } = card;
     setNote(null);
     setFailed(false);
-    inTurn(me, id, () => api<PlayerNoteDto>(`/api/me/player-notes/${encodeURIComponent(id)}`, { signal })).then(
+    inTurn(me, id, () => notesApi<PlayerNoteDto>(me, `/${encodeURIComponent(id)}`, { signal })).then(
       (n) => {
         // What a closed card had asked for may be older than what was saved since.
         if (signal.aborted) return;
@@ -154,7 +154,7 @@ export function PlayerNoteEditor({ me, player, note, onSaved, writing: asked = f
     if (live.current) keepDraft(me, player.id, keptDraft(next));
   }
   const send = (body: { color: NoteColor | null } | { memo: string; rev: number }) =>
-    inTurn(me, player.id, () => api<PlayerNoteDto>(`/api/me/player-notes/${encodeURIComponent(player.id)}`, { method: 'PUT', body }));
+    inTurn(me, player.id, () => notesApi<PlayerNoteDto>(me, `/${encodeURIComponent(player.id)}`, { method: 'PUT', body }));
   /** The note as the server has it now, for the seats and the list. Comes after `change`: a list keeps the row of a memo not saved yet. */
   function tell(n: PlayerNoteDto) {
     noteChanged(me, player.id, n);
@@ -263,18 +263,19 @@ export function PlayerNoteEditor({ me, player, note, onSaved, writing: asked = f
             <div className="rounded-lg border border-gold-500/30 bg-gold-500/5 p-3 text-sm" role="alert" data-testid="note-conflict">
               <p className="text-gold-300">{m('conflict')}</p>
               <p className="mt-2 max-h-32 overflow-y-auto whitespace-pre-wrap break-words text-ink-200">{edit.conflict.memo ?? m('noMemo')}</p>
-              <Button size="sm" variant="outline" className="mt-2" onClick={() => change(takeSaved(now.current))} data-testid="note-take-saved">
+              <Button size="sm" variant="outline" className="mt-2 min-h-11" onClick={() => change(takeSaved(now.current))} data-testid="note-take-saved">
                 {m('takeSaved')}
               </Button>
             </div>
           )}
           <div className="flex flex-wrap items-center gap-2">
-            <Button size="sm" onClick={() => void saveMemo()} loading={busy === 'memo'} disabled={!dirty} data-testid="note-save">
+            <Button size="sm" className="min-h-11" onClick={() => void saveMemo()} loading={busy === 'memo'} disabled={!dirty} data-testid="note-save">
               {busy === 'memo' ? m('saving') : m('save')}
             </Button>
             <Button
               size="sm"
               variant="ghost"
+              className="min-h-11"
               disabled={busy === 'memo'}
               onClick={() => {
                 change(discardDraft(now.current));
@@ -290,7 +291,7 @@ export function PlayerNoteEditor({ me, player, note, onSaved, writing: asked = f
         </>
       ) : (
         <div className="flex items-start justify-between gap-3">
-          {edit.memo && <p className="max-h-40 min-w-0 flex-1 overflow-y-auto whitespace-pre-wrap break-words py-1.5 text-sm text-ink-100" data-testid="note-memo">{edit.memo}</p>}
+          {edit.memo && <p className="max-h-40 min-w-0 flex-1 overflow-y-auto whitespace-pre-wrap break-words py-3 text-sm text-ink-100" data-testid="note-memo">{edit.memo}</p>}
           <button
             type="button"
             ref={(el) => {
@@ -303,7 +304,7 @@ export function PlayerNoteEditor({ me, player, note, onSaved, writing: asked = f
               setSaved(false);
               setWriting(true);
             }}
-            className="jc-tap inline-flex min-h-9 shrink-0 items-center gap-1.5 rounded-lg text-sm font-semibold text-gold-300 hover:underline focus-visible:outline-2 focus-visible:outline-gold-400"
+            className="jc-tap inline-flex min-h-11 shrink-0 items-center gap-1.5 rounded-lg text-sm font-semibold text-gold-300 hover:underline focus-visible:outline-2 focus-visible:outline-gold-400"
             data-testid="note-write"
           >
             <PencilIcon className="size-4" />

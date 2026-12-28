@@ -298,7 +298,7 @@ export function PlayerCard({ user, onClose, onReport, newTab, chatMute, hud }: {
           {hud && self && <p className="text-xs text-ink-400" data-testid="hud-self-note">{t('hud.selfNote')}</p>}
           {!self && me && (
             <Suspense fallback={<div className="h-32" />}>
-              <PlayerNote key={user.id} me={me.id} player={user} />
+              <PlayerNote key={`${me.id} ${user.id}`} me={me.id} player={user} />
             </Suspense>
           )}
           {note && <p className="text-sm text-gold-300" role="status">{note}</p>}

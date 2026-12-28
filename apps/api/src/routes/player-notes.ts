@@ -3,7 +3,7 @@
  * the writer's own; nothing written here is counted, logged or audited. An answer is the same whether or not the player
  * is blocked, blocks the member or is suspended.
  */
-import { PlayerNoteInputSchema, PlayerNoteQuerySchema, type PlayerNoteListDto } from '@jc/types';
+import { MEMBER_HEADER, PlayerNoteInputSchema, PlayerNoteQuerySchema, type PlayerNoteListDto } from '@jc/types';
 import { Hono } from 'hono';
 import type { AppEnv } from '../env';
 import { requireUser } from '../lib/auth';
@@ -15,6 +15,11 @@ import { toPublic } from './social';
 
 export const playerNoteRoutes = new Hono<AppEnv>()
   .use('*', requireUser)
+  // For the member whose page asks, not whoever this browser is signed in as by now (MEMBER_HEADER).
+  .use('*', async (c, next) => {
+    if (c.req.header(MEMBER_HEADER) !== c.var.user!.id) fail(409, 'account_changed', 'another member is signed in now');
+    await next();
+  })
   /** The notes, newest change first: a text looked for in name and memo, a colour, and the page after `before`/`beforeId`. */
   .get('/', async (c) => {
     const uid = c.var.user!.id;

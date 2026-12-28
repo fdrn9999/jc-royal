@@ -3,7 +3,7 @@
  * its filters, that nobody but the writer ever gets one (not the player it is about, not an administrator), that an
  * answer never tells of a block or a suspension, and that a withdrawal takes the notes on both sides.
  */
-import type { PlayerMarkDto, PlayerNoteDto, PlayerNoteListDto } from '@jc/types';
+import { MEMBER_HEADER, type PlayerMarkDto, type PlayerNoteDto, type PlayerNoteListDto } from '@jc/types';
 import { beforeAll, describe, expect, it } from 'vitest';
 import { Client, newUser, PASSWORD, sharedAdmin, uniq } from '../support/client';
 import { d1 } from '../support/d1';
@@ -11,6 +11,13 @@ import { d1 } from '../support/d1';
 const NOTES = '/api/me/player-notes';
 const EMPTY = { color: null, memo: null, rev: 0, updatedAt: null };
 type User = Awaited<ReturnType<typeof newUser>>;
+
+/** A member whose client says, like the site, for whom it asks. */
+async function newMember(nickname?: string): Promise<User> {
+  const u = await newUser(nickname);
+  u.client.headers[MEMBER_HEADER] = u.me.id;
+  return u;
+}
 
 const put = (u: { client: Client }, id: string, body: unknown) => u.client.req('PUT', `${NOTES}/${id}`, body);
 const note = async (u: User, id: string) => (await u.client.get<PlayerNoteDto>(`${NOTES}/${id}`)).body;
@@ -21,7 +28,7 @@ let a: User;
 let b: User;
 let c: User;
 beforeAll(async () => {
-  [a, b, c] = await Promise.all([newUser(), newUser(), newUser(`한글${uniq('').slice(-8)}`)]);
+  [a, b, c] = await Promise.all([newMember(), newMember(), newMember(`한글${uniq('').slice(-8)}`)]);
 });
 
 describe('notes about players', () => {
@@ -81,7 +88,7 @@ describe('notes about players', () => {
   });
 
   it('are listed newest change first, with filters and pages', async () => {
-    const me = await newUser();
+    const me = await newMember();
     await put(me, a.me.id, { color: 'red', memo: '리버에서 100% 블러프', rev: 0 });
     await put(me, b.me.id, { memo: 'Tight, folds_to 3bets', rev: 0 });
     await put(me, c.me.id, { color: 'green' });
@@ -107,7 +114,7 @@ describe('notes about players', () => {
 describe('who sees a note', () => {
   it('only its writer: not the player it is about, another member or an administrator', async () => {
     const word = uniq('secret');
-    const me = await newUser();
+    const me = await newMember();
     await put(me, b.me.id, { color: 'purple', memo: `${word} memo`, rev: 0 });
 
     expect(await note(b, b.me.id)).toEqual(EMPTY);
@@ -137,8 +144,30 @@ describe('who sees a note', () => {
     expect((await admin.get(NOTES)).status).toBe(401);
   });
 
+  it('nobody signed in since: a page still showing the member before reads and changes no notes of the next', async () => {
+    const [before, next] = await Promise.all([newMember(), newMember()]);
+    await put(next, b.me.id, { color: 'green', memo: 'of the next', rev: 0 });
+    // The page of the member before, after somebody else signed in with the same browser: their cookie, the old page.
+    const page = new Client();
+    page.cookies = next.client.cookies;
+    for (const named of [before.me.id, null]) {
+      page.headers = named ? { [MEMBER_HEADER]: named } : {};
+      for (const r of [
+        await page.get(NOTES),
+        await page.get(`${NOTES}/marks`),
+        await page.get(`${NOTES}/${b.me.id}`),
+        await put({ client: page }, c.me.id, { color: 'red', memo: 'of the member before', rev: 0 }),
+        await page.req('DELETE', `${NOTES}/${b.me.id}`),
+      ]) {
+        expect(r).toMatchObject({ status: 409, body: { error: { code: 'account_changed' } } });
+        expect(JSON.stringify(r.body)).not.toContain('of the next');
+      }
+    }
+    expect((await list(next)).notes.map((n) => [n.user.id, n.note.memo])).toEqual([[b.me.id, 'of the next']]);
+  });
+
   it('answers alike for a blocked, blocking or suspended player as for any other', async () => {
-    const [me, blocked, blocker, suspended] = await Promise.all([newUser(), newUser(), newUser(), newUser()]);
+    const [me, blocked, blocker, suspended] = await Promise.all([newMember(), newMember(), newMember(), newMember()]);
     expect((await me.client.req('PUT', `/api/blocks/${blocked.me.id}`)).status).toBe(200);
     expect((await blocker.client.req('PUT', `/api/blocks/${me.me.id}`)).status).toBe(200);
     await d1(`UPDATE users SET status = 'suspended' WHERE id = '${suspended.me.id}'`);
@@ -153,7 +182,7 @@ describe('who sees a note', () => {
 
 describe('withdrawal', () => {
   it('takes the notes the member wrote and the notes about them, and no others', async () => {
-    const [gone, x, y] = await Promise.all([newUser(), newUser(), newUser()]);
+    const [gone, x, y] = await Promise.all([newMember(), newMember(), newMember()]);
     await put(gone, x.me.id, { color: 'red', memo: 'by the member', rev: 0 });
     await put(x, gone.me.id, { color: 'blue', memo: 'about the member', rev: 0 });
     await put(x, y.me.id, { color: 'green', memo: 'stays', rev: 0 });
