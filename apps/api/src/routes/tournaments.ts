@@ -32,6 +32,7 @@ import type { AppEnv } from '../env';
 import { requireUser } from '../lib/auth';
 import { sha256 } from '../lib/crypto';
 import { fail, parseBody } from '../lib/http';
+import { errorText } from '../lib/log';
 import { clientNetwork, rateLimit } from '../lib/rate-limit';
 import { outboxToUsers, realtimeOutboxSend, realtimeToUsers } from '../lib/realtime';
 import { refuseNewGamesInMaintenance } from '../lib/service';
@@ -184,7 +185,7 @@ async function register(c: Context<AppEnv>, id: string, codeHash: string | null)
         start = await startTournament(c.env, id, { actorId: null, auto: true, ctx: c.executionCtx });
       } catch (err) {
         // The registration stands; the tournament shows as needing a start (start_stuck) until an operator starts it.
-        console.error('automatic tournament start failed', id, err);
+        console.error('automatic tournament start failed', id, errorText(err));
       }
     }
   }

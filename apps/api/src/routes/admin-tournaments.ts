@@ -33,7 +33,7 @@ import { outboxForEntries } from '@jc/db';
 import { Hono, type Context } from 'hono';
 import { z } from 'zod';
 import type { AppEnv } from '../env';
-import { audit, searchAudit } from '../lib/audit';
+import { audit, recorded, searchAudit } from '../lib/audit';
 import { fail, isPreview, parseBody } from '../lib/http';
 import { queuePush } from '../lib/notify';
 import { pick } from '../lib/pick';
@@ -344,7 +344,8 @@ export const adminTournamentRoutes = new Hono<AppEnv>()
     const id = newTournamentId();
     const now = Date.now();
     const changed = tournamentTold(db, id, now);
-    const [r] = await db.batch([
+    const r = await recorded(
+      c,
       db
         .prepare(
           `INSERT INTO tournaments (id, template_id, name, status, capacity, min_players, start_stack, levels, level_ms, turn_seconds,
@@ -358,15 +359,15 @@ export const adminTournamentRoutes = new Hono<AppEnv>()
               AND (SELECT COUNT(*) FROM tournaments WHERE status IN ('registering', 'closed') AND is_private = 0) < ?7`,
         )
         .bind(id, name, c.var.user!.id, now, tpl.id, tpl.version, TOURNAMENT_OPEN_MAX, body.bgmId ?? DEFAULT_BGM),
-      changed.statement,
-    ]);
-    if (!r?.meta.changes) {
+      { action: 'tournament.create', target: { type: 'tournament', id }, detail: { templateId: tpl.id, templateVersion: tpl.version, name, structure: structureOf(tpl) } },
+      [changed.statement],
+    );
+    if (!r.changed) {
       const again = await loadTemplate(db, body.templateId);
       if (!again || again.status !== 'active' || again.version !== body.templateVersion) fail(409, 'tournament_template_conflict', 'the template changed meanwhile', { template: again });
       fail(409, 'tournament_limit', 'too many tournaments are open', { openMax: TOURNAMENT_OPEN_MAX });
     }
     tournamentChanged(c.env, id, changed.row, c.executionCtx);
-    await audit(c, 'tournament.create', { type: 'tournament', id }, { templateId: tpl.id, templateVersion: tpl.version, name, structure: structureOf(tpl) });
     return c.json({ ok: true, tournament: await loadRow(db, id) });
   })
   /**
@@ -445,7 +446,8 @@ export const adminTournamentRoutes = new Hono<AppEnv>()
           }
         : null,
       ...(row.mtt ? { coordinator: coordinator ? { answered: true, ...coordinator } : { answered: row.status === 'registering' || row.status === 'closed' ? null : false } } : {}),
-      history: history.items,
+      // Who did what and why. The IP stays on the audit page.
+      history: history.items.map(({ ip: _ip, ...h }) => h),
     });
   })
   /** Closes registration (nobody new; unregistering still works) or opens it again. */
@@ -595,15 +597,13 @@ export const adminTournamentRoutes = new Hono<AppEnv>()
     if (preview) return c.json({ preview: true, to: s });
     const id = newTournamentId();
     const now = Date.now();
-    await c.env.DB.prepare(
+    const insert = c.env.DB.prepare(
       `INSERT INTO tournament_templates (id, name, capacity, min_players, start_stack, levels, level_ms, turn_seconds, tb_enabled, tb_initial_ms, tb_max_ms,
               tb_unit_ms, tb_refill_hands, tb_refill_ms, min_hands, require_verified, auto_start, format, table_seats, status, version, created_by, updated_by,
               created_at, updated_at)
        VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10, ?11, ?12, ?13, ?14, ?15, ?16, ?17, ?18, ?19, 'active', 1, ?20, ?20, ?21, ?21)`,
-    )
-      .bind(id, ...structureBinds(s), c.var.user!.id, now)
-      .run();
-    await audit(c, 'tournament_template.create', { type: 'tournament_template', id }, { reason: body.reason, to: s });
+    ).bind(id, ...structureBinds(s), c.var.user!.id, now);
+    await recorded(c, insert, { action: 'tournament_template.create', target: { type: 'tournament_template', id }, detail: { reason: body.reason, to: s } });
     return c.json({ ok: true, template: await loadTemplate(c.env.DB, id) });
   })
   /**
@@ -626,17 +626,20 @@ export const adminTournamentRoutes = new Hono<AppEnv>()
       return c.json({ preview: true, from: structureOf(current), to: s, version: current.version + 1, openTournaments: Number(open?.n ?? 0) });
     }
     const now = Date.now();
-    const r = await db
+    const change = db
       .prepare(
         `UPDATE tournament_templates SET name = ?2, capacity = ?3, min_players = ?4, start_stack = ?5, levels = ?6, level_ms = ?7, turn_seconds = ?8,
                 tb_enabled = ?9, tb_initial_ms = ?10, tb_max_ms = ?11, tb_unit_ms = ?12, tb_refill_hands = ?13, tb_refill_ms = ?14, min_hands = ?15,
                 require_verified = ?16, auto_start = ?17, format = ?18, table_seats = ?19, version = version + 1, updated_by = ?20, updated_at = ?21
           WHERE id = ?1 AND version = ?22`,
       )
-      .bind(id, ...structureBinds(s), c.var.user!.id, now, body.baseVersion)
-      .run();
-    if (!r.meta.changes) fail(409, 'tournament_template_conflict', 'the template changed meanwhile', { template: await loadTemplate(db, id) });
-    await audit(c, 'tournament_template.update', { type: 'tournament_template', id }, { reason: body.reason, from: structureOf(current), to: s, version: current.version + 1 });
+      .bind(id, ...structureBinds(s), c.var.user!.id, now, body.baseVersion);
+    const r = await recorded(c, change, {
+      action: 'tournament_template.update',
+      target: { type: 'tournament_template', id },
+      detail: { reason: body.reason, from: structureOf(current), to: s, version: current.version + 1 },
+    });
+    if (!r.changed) fail(409, 'tournament_template_conflict', 'the template changed meanwhile', { template: await loadTemplate(db, id) });
     return c.json({ ok: true, template: await loadTemplate(db, id) });
   })
   /** Archives a template (no new tournament from it; those opened keep going) or makes it active again. */
@@ -644,17 +647,16 @@ export const adminTournamentRoutes = new Hono<AppEnv>()
     const id = c.req.param('id');
     const { status, baseVersion, reason } = await parseBody(c, TemplateStatus);
     const db = c.env.DB;
-    const r = await db
+    const change = db
       .prepare(`UPDATE tournament_templates SET status = ?2, version = version + 1, updated_by = ?3, updated_at = ?4 WHERE id = ?1 AND version = ?5 AND status != ?2`)
-      .bind(id, status, c.var.user!.id, Date.now(), baseVersion)
-      .run();
-    if (!r.meta.changes) {
+      .bind(id, status, c.var.user!.id, Date.now(), baseVersion);
+    const r = await recorded(c, change, { action: 'tournament_template.status', target: { type: 'tournament_template', id }, detail: { reason, to: status } });
+    if (!r.changed) {
       const current = await loadTemplate(db, id);
       if (!current) fail(404, 'tournament_template_not_found', 'template not found');
       if (current.version !== baseVersion) fail(409, 'tournament_template_conflict', 'the template changed meanwhile', { template: current });
       fail(409, 'tournament_template_state', `the template is already ${status}`, { template: current });
     }
-    await audit(c, 'tournament_template.status', { type: 'tournament_template', id }, { reason, to: status });
     return c.json({ ok: true, template: await loadTemplate(db, id) });
   });
 

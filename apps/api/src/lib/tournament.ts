@@ -28,6 +28,7 @@ import { IF_CHANGED, outboxForEntries, realtimeOutboxForMembers, realtimeOutboxS
 import type { Env } from '../env';
 import { adminTournamentChanged } from './admin-monitor';
 import { fail } from './http';
+import { errorText } from './log';
 import { notices } from './notices';
 import { queuePush } from './notify';
 import { outboxToAll, outboxToUsers, sendOutboxNow } from './realtime';
@@ -215,7 +216,7 @@ export function tournamentNoticeTold(db: D1Database, tournamentId: string, kind:
     statement: realtimeOutboxForMembers(db, row, { sql: 'SELECT user_id FROM messages WHERE id > ? AND id < ? AND created_at = ?', params: [`${prefix}:`, `${prefix};`, now] }),
     send(env: Env, ctx: Pick<ExecutionContext, 'waitUntil'> | undefined, notice: D1Result | undefined) {
       const users = ((notice?.results ?? []) as { userId: string }[]).map((r) => r.userId);
-      if (users.length) ctx?.waitUntil(sendOutboxNow(env, [{ ...row, users }]).catch((err) => console.warn('realtime tournament notice not sent', String(err))));
+      if (users.length) ctx?.waitUntil(sendOutboxNow(env, [{ ...row, users }]).catch((err) => console.warn('realtime tournament notice not sent', errorText(err))));
     },
   };
 }
@@ -344,8 +345,8 @@ export function tournamentTold(db: D1Database, id: string, now: number) {
  * too, with its version (admin.monitor.changed).
  */
 export function tournamentChanged(env: Env, id: string, told: RealtimeOutboxRow, ctx: Pick<ExecutionContext, 'waitUntil'> | undefined) {
-  ctx?.waitUntil(sendOutboxNow(env, [told]).catch((err) => console.warn('realtime tournament change not sent', String(err))));
-  ctx?.waitUntil(adminTournamentChanged(env, id).catch((err) => console.warn('admin monitor tournament publish failed', String(err))));
+  ctx?.waitUntil(sendOutboxNow(env, [told]).catch((err) => console.warn('realtime tournament change not sent', errorText(err))));
+  ctx?.waitUntil(adminTournamentChanged(env, id).catch((err) => console.warn('admin monitor tournament publish failed', errorText(err))));
 }
 
 /** Tries before giving up on a roster that keeps changing (each registration changes it). */

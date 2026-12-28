@@ -19,7 +19,7 @@ import { SETTINGS_RESTORE_MS, SETTINGS_SCHEMA_VERSION, type AdminSettingsDiagDto
 import { Hono, type Context } from 'hono';
 import { z } from 'zod';
 import type { AppEnv } from '../env';
-import { audit } from '../lib/audit';
+import { recorded } from '../lib/audit';
 import { fail, isPreview, parseBody } from '../lib/http';
 import { notices } from '../lib/notices';
 import { can } from '../lib/permissions';
@@ -109,7 +109,8 @@ export const adminSettingsRoutes = new Hono<AppEnv>()
     // The notice written with it: the member's pages read their unread count (the settings themselves on their next read),
     // from an outbox row written only with the notice.
     const told = outboxToUsers([id], { scope: 'user', type: 'message.changed' }, now);
-    const [up] = await db.batch([
+    const up = await recorded<{ rev: number; epoch: number }>(
+      c,
       db
         .prepare(
           `INSERT INTO user_settings (user_id, prefs, fav, rev, epoch, schema_version, created_at, updated_at, reset_at, reset_by, reset_rev, prev, restored_at)
@@ -122,19 +123,21 @@ export const adminSettingsRoutes = new Hono<AppEnv>()
            RETURNING rev, epoch`,
         )
         .bind(id, s.rev, s.epoch, now, admin, kept, SETTINGS_SCHEMA_VERSION),
-      noticeStatement(db, id, 'settingsReset', admin, now, `rev = ${s.rev + 1} AND reset_at = ?7 AND reset_by = ?2`),
-      realtimeOutboxStatement(db, told, IF_CHANGED),
-    ]);
-    const done = (up!.results as { rev: number; epoch: number }[])[0];
-    if (!done) fail(409, 'settings_changed', 'the settings changed while resetting', { settings: (await load(c, id)).diag });
+      {
+        action: 'settings.reset',
+        target: { type: 'user', id },
+        detail: {
+          reason,
+          before: { rev: s.rev, epoch: s.epoch, fields: diag.fields, favourites: diag.favourites },
+          after: { rev: s.rev + 1, epoch: s.epoch + 1, fields: 0, favourites: 0 },
+          restorable: kept !== null,
+        },
+      },
+      [noticeStatement(db, id, 'settingsReset', admin, now, `rev = ${s.rev + 1} AND reset_at = ?7 AND reset_by = ?2`), realtimeOutboxStatement(db, told, IF_CHANGED)],
+    );
+    if (!up.changed) fail(409, 'settings_changed', 'the settings changed while resetting', { settings: (await load(c, id)).diag });
     realtimeOutboxSend(c, [told]);
     await countSettings(db, { ss_reset: 1 }, now);
-    await audit(c, 'settings.reset', { type: 'user', id }, {
-      reason,
-      before: { rev: s.rev, epoch: s.epoch, fields: diag.fields, favourites: diag.favourites },
-      after: { rev: done.rev, epoch: done.epoch, fields: 0, favourites: 0 },
-      restorable: kept !== null,
-    });
     return c.json({ ok: true, settings: (await load(c, id)).diag });
   })
   /**
@@ -159,7 +162,8 @@ export const adminSettingsRoutes = new Hono<AppEnv>()
     const admin = c.var.user!.id;
     const db = c.env.DB;
     const told = outboxToUsers([id], { scope: 'user', type: 'message.changed' }, now);
-    const [up] = await db.batch([
+    const up = await recorded<{ rev: number; epoch: number }>(
+      c,
       db
         .prepare(
           `UPDATE user_settings SET prefs = ?2, fav = ?3, rev = rev + 1, epoch = epoch + 1, updated_at = ?4, reset_rev = NULL, prev = NULL, restored_at = ?4
@@ -168,18 +172,20 @@ export const adminSettingsRoutes = new Hono<AppEnv>()
             RETURNING rev, epoch`,
         )
         .bind(id, JSON.stringify(prefs), JSON.stringify(fav), now, row.rev, row.epoch),
-      noticeStatement(db, id, 'settingsRestored', admin, now, `rev = ${row.rev + 1} AND restored_at = ?7`),
-      realtimeOutboxStatement(db, told, IF_CHANGED),
-    ]);
-    const done = (up!.results as { rev: number; epoch: number }[])[0];
-    if (!done) fail(409, 'settings_changed', 'the settings changed while restoring', { settings: (await load(c, id)).diag });
+      {
+        action: 'settings.restore',
+        target: { type: 'user', id },
+        detail: {
+          reason,
+          resetAt: info.at,
+          before: { rev: row.rev, epoch: row.epoch, fields: 0, favourites: 0 },
+          after: { rev: row.rev + 1, epoch: row.epoch + 1, ...scope },
+        },
+      },
+      [noticeStatement(db, id, 'settingsRestored', admin, now, `rev = ${row.rev + 1} AND restored_at = ?7`), realtimeOutboxStatement(db, told, IF_CHANGED)],
+    );
+    if (!up.changed) fail(409, 'settings_changed', 'the settings changed while restoring', { settings: (await load(c, id)).diag });
     realtimeOutboxSend(c, [told]);
     await countSettings(db, { ss_restore: 1 }, now);
-    await audit(c, 'settings.restore', { type: 'user', id }, {
-      reason,
-      resetAt: info.at,
-      before: { rev: row.rev, epoch: row.epoch, fields: 0, favourites: 0 },
-      after: { rev: done.rev, epoch: done.epoch, ...scope },
-    });
     return c.json({ ok: true, settings: (await load(c, id)).diag });
   });

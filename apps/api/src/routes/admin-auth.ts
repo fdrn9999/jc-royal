@@ -23,6 +23,7 @@ import { audit } from '../lib/audit';
 import { requireAdmin } from '../lib/auth';
 import { dummyHash, sameSecret, verifyPassword } from '../lib/crypto';
 import { fail, parseBody } from '../lib/http';
+import { errorText } from '../lib/log';
 import { clientNetwork, rateLimit } from '../lib/rate-limit';
 import { capabilitiesOf, grantsOf } from '../lib/permissions';
 import { ADMIN_REAUTH_WINDOW, createSession, destroySession } from '../lib/session';
@@ -68,7 +69,7 @@ export const adminAuthRoutes = new Hono<AppEnv>()
       if (u) {
         c.set('user', { ...u });
         // Written after the response so its latency does not reveal whether the account exists.
-        c.executionCtx.waitUntil(audit(c, 'admin.login.failed', { type: 'user', id: u.id }, undefined, 'failed').catch((e) => console.error('failed login not audited', e)));
+        c.executionCtx.waitUntil(audit(c, 'admin.login.failed', { type: 'user', id: u.id }, undefined, 'failed').catch((e) => console.error('failed login not audited', errorText(e))));
       }
       fail(401, 'invalid_credentials', 'invalid credentials');
     }

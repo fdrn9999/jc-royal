@@ -3,6 +3,7 @@ import type { Context } from 'hono';
 import type { AppEnv, Env } from '../env';
 import { INTERNAL_HEADER } from '../routes/tables';
 import { fail } from './http';
+import { errorText } from './log';
 import type { SignOutScope } from './presence';
 
 type RoomAction = 'status' | 'monitor' | 'reload' | 'bot-profiles' | 'close' | 'seat-check' | 'kick' | 'sign-out' | 'role' | 'vip' | 'holdings' | 'timer-recover';
@@ -98,7 +99,7 @@ export function tableSignOut(c: Context<AppEnv>, scope: SignOutScope) {
         const missed = (await Promise.all(asked.map((id) => roomCallEnv(c.env, id, 'sign-out', query)))).filter((r) => !r).length;
         if (missed) console.warn(`sign-out not delivered to ${missed} of ${asked.length} tables`);
       })
-      .catch((e) => console.warn('sign-out not delivered to tables', e instanceof Error ? e.message : String(e))),
+      .catch((e) => console.warn('sign-out not delivered to tables', errorText(e))),
   );
 }
 

@@ -32,6 +32,7 @@ import type { AppEnv } from '../env';
 import { requireUser, requireUserQuiet } from '../lib/auth';
 import { badgesFor, type Badge } from '../lib/badges';
 import { fail, parseBody } from '../lib/http';
+import { errorText } from '../lib/log';
 import { queuePush } from '../lib/notify';
 import { applyMode, hubCall, type HubQuery } from '../lib/presence';
 import { rateLimit } from '../lib/rate-limit';
@@ -366,7 +367,7 @@ export const friendRoutes = new Hono<AppEnv>()
     // A declined request is answered: its item in my bell is read (the friends event tells my other pages).
     await inboxReadStatement(c.env.DB, me, [`friend_request:${other}`], Date.now())
       .run()
-      .catch((e: unknown) => console.warn('inbox read not saved', e instanceof Error ? e.message : String(e)));
+      .catch((e: unknown) => console.warn('inbox read not saved', errorText(e)));
     friendsChanged(c, me, other);
     return c.json({ ok: true });
   });
@@ -577,7 +578,7 @@ export const dmRoutes = new Hono<AppEnv>()
     })
       .run()
       .catch((e: unknown) => {
-        console.warn('inbox read not saved', e instanceof Error ? e.message : String(e));
+        console.warn('inbox read not saved', errorText(e));
         return null;
       });
     // Marked just now: the sender's pages show how far I read (as GET /api/dm/:userId does), mine drop the unread count.

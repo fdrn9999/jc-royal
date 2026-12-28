@@ -19,7 +19,7 @@ import { dayStart, statsDay } from '@jc/db';
 import { Hono, type Context } from 'hono';
 import { z } from 'zod';
 import type { AppEnv } from '../env';
-import { audit } from '../lib/audit';
+import { audit, recorded } from '../lib/audit';
 import { fail, isPreview, parseBody } from '../lib/http';
 import { currentPolicy, policyIssue, policyRow, publicPolicy, REFERRAL_LIMITS, settleReferral, type ReferralPolicyRow } from '../lib/referral';
 
@@ -113,16 +113,15 @@ async function writeSwitch(c: Context<AppEnv>, to: 'pause' | 'resume', reason: s
   if (!current) fail(409, 'referral_no_policy', 'there is no referral policy');
   if (to === 'pause' && current.paused) fail(409, 'referral_already_paused', 'referral payouts are already paused');
   if (to === 'resume' && !current.paused) fail(409, 'referral_not_paused', 'referral payouts are not paused');
-  const r = await c.env.DB.prepare(
+  const waiting = await waitingCount(c.env.DB);
+  const change = c.env.DB.prepare(
     `INSERT INTO referral_policies (version, enabled, paused, referrer_amount, invitee_amount, daily_cap, total_cap, min_hands, burst_limit, change, actor_id, reason, created_at)
      SELECT version + 1, enabled, ?1, referrer_amount, invitee_amount, daily_cap, total_cap, min_hands, burst_limit, ?2, ?3, ?4, ?5 FROM referral_policies
       WHERE version = ?6 AND version = (SELECT MAX(version) FROM referral_policies)
      ON CONFLICT (version) DO NOTHING`,
-  )
-    .bind(to === 'pause' ? 1 : 0, to, c.var.user!.id, reason, now, current.version)
-    .run();
-  if (!r.meta.changes) conflict(await currentPolicy(c.env.DB));
-  await audit(c, `referral.${to}`, undefined, { version: current.version + 1, from: current.version, reason, waiting: await waitingCount(c.env.DB) });
+  ).bind(to === 'pause' ? 1 : 0, to, c.var.user!.id, reason, now, current.version);
+  const r = await recorded(c, change, { action: `referral.${to}`, detail: { version: current.version + 1, from: current.version, reason, waiting } });
+  if (!r.changed) conflict(await currentPolicy(c.env.DB));
   return c.json({ ok: true, policy: adminPolicy({ ...current, version: current.version + 1, paused: to === 'pause' }) });
 }
 
@@ -219,24 +218,20 @@ export const adminReferralRoutes = new Hono<AppEnv>()
     const reason = body.reason!;
     const v = [next.enabled ? 1 : 0, next.referrerAmount, next.inviteeAmount, next.dailyCap, next.totalCap, next.minHands, next.burstLimit, c.var.user!.id, reason, now];
     // From the version the administrator saw, and only while it is still the latest (the primary key stops a race).
-    const r = current
-      ? await c.env.DB.prepare(
+    const change = current
+      ? c.env.DB.prepare(
           `INSERT INTO referral_policies (version, enabled, paused, referrer_amount, invitee_amount, daily_cap, total_cap, min_hands, burst_limit, change, actor_id, reason, created_at)
            SELECT version + 1, ?1, paused, ?2, ?3, ?4, ?5, ?6, ?7, 'policy', ?8, ?9, ?10 FROM referral_policies
             WHERE version = ?11 AND version = (SELECT MAX(version) FROM referral_policies)
            ON CONFLICT (version) DO NOTHING`,
-        )
-          .bind(...v, current.version)
-          .run()
-      : await c.env.DB.prepare(
+        ).bind(...v, current.version)
+      : c.env.DB.prepare(
           `INSERT INTO referral_policies (version, enabled, paused, referrer_amount, invitee_amount, daily_cap, total_cap, min_hands, burst_limit, change, actor_id, reason, created_at)
            SELECT 1, ?1, 0, ?2, ?3, ?4, ?5, ?6, ?7, 'policy', ?8, ?9, ?10 WHERE NOT EXISTS (SELECT 1 FROM referral_policies)
            ON CONFLICT (version) DO NOTHING`,
-        )
-          .bind(...v)
-          .run();
-    if (!r.meta.changes) conflict(await currentPolicy(c.env.DB));
-    await audit(c, 'referral.policy', undefined, { from: current ? adminPolicy(current) : null, to, reason });
+        ).bind(...v);
+    const r = await recorded(c, change, { action: 'referral.policy', detail: { from: current ? adminPolicy(current) : null, to, reason } });
+    if (!r.changed) conflict(await currentPolicy(c.env.DB));
     return c.json({ ok: true, policy: to });
   })
   /** Emergency stop of referral payouts (any administrator with the feature). Signups are still recorded and wait. */

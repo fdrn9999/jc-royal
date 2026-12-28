@@ -52,7 +52,7 @@
 | 브라우저 `localStorage` | `jc.locale`, `jc.settings:<회원 ID>`(로그인한 계정 설정의 이 기기 사본과 아직 저장 못 한 변경, 로그아웃하면 저장된 것은 지움), `jc.settings.last`(이 기기에서 마지막으로 로그인한 회원 ID, 첫 화면 테마용), `jc.prefs`(로그아웃 상태의 설정, 처음 로그인한 계정이 가져가면 지움), 사운드 설정, 최근 테이블, 앱 설치 안내 숨김, 자동 로그인 선택, `jc-push-owner`(이 브라우저에서 푸시를 켠 회원 ID, 로그아웃·계정 전환·끄기에 지움), `jc.mute:<id>`(채팅 음소거), `jc.academy:<id>`(아카데미 진도) | 아카데미 진도와 계정 설정만 서버와 동기화 |
 | 브라우저 IndexedDB `jc-sw` | 서비스 워커가 아는 지금 로그인한 회원 ID 하나(`owner`) | 다른 회원 앞으로 온 푸시를 보이지 않으려고. 로그아웃하면 지운다. 서비스 워커는 페이지·API 응답을 저장하지 않는다(fetch 처리기·캐시 없음) |
 | 푸시 서비스(브라우저 회사) | 우리가 보낸 암호화된 푸시(종류·일반 문구·앱 안 경로·받는 회원 ID·시각, RFC 8291 aes128gcm), 받는 브라우저 주소 | 브라우저를 만든 회사(Google FCM, Mozilla, Apple, Microsoft)가 전달한다. 내용은 그 브라우저만 풀 수 있지만 주소·시각·크기는 그 회사가 안다. 국외 이전 고지는 9절 |
-| Cloudflare Workers 로그 | `observability.enabled`. 요청 메타데이터와 `console.log` 출력 | 보관 기간은 Cloudflare 요금제가 정한다 |
+| Cloudflare Workers 로그 | `observability.enabled`. 요청 메타데이터와 `console.log` 출력. API 워커의 오류 줄은 라우트와 오류 종류·메시지, 실패한 문장의 동사와 테이블만 적고 쿼리에 묶인 값은 적지 않는다(`apps/api/src/lib/log.ts`) | 보관 기간은 Cloudflare 요금제가 정한다 |
 
 쿠키는 `jc_sid`(회원), `jc_asid`(관리자) 두 개뿐이며 광고·분석 도구는 없다. `jc-royal.site` zone에 Cloudflare Web Analytics 자동 삽입이 켜져 있어 HTML에 그 스크립트가 붙지만, CSP(`script-src 'self'`)가 막아 실행되지 않는다(2026-10-15 확인). 켜서 쓰려면 CSP와 함께 처리방침의 분석 도구 문구를 고쳐야 한다(`docs/DEPLOYMENT.md` 4절).
 
