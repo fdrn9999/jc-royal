@@ -2949,10 +2949,12 @@ export class TableRoom extends DurableObject<Env> {
    * Writes the finished hands D1 does not have yet, oldest first; each stays in storage until its write succeeds. The
    * write reads the maintenance window back, so a room the admin's fan-out missed deals no hand after one starts.
    * A hand that was written but not all of whose statistics, achievements and challenges went through stays for
-   * RECOUNTS_MAX more writes; no other hand waits for it.
+   * RECOUNTS_MAX more writes, after the hands D1 does not have: none of those waits for it. A write that fails
+   * altogether, as all do while D1 is away, is not one of them.
    */
   private async retryUnrecorded() {
-    for (const key of [...this.unrecorded.keys()].sort()) {
+    const waiting = [...this.unrecorded].sort(([a, m], [b, n]) => m - n || (a < b ? -1 : 1));
+    for (const [key] of waiting) {
       const u = await this.ctx.storage.get<UnrecordedHand>(key);
       const read = ++this.maintReads;
       let failed: string[] = [];

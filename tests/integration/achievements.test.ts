@@ -100,6 +100,17 @@ describe('achievements', () => {
     expect(badges(db).filter((b) => b.includes('hands_100'))).toEqual(['m3 play:hands_100 10100']);
   });
 
+  it('a hand counted after a member withdrew gives them nothing', () => {
+    const db = fresh();
+    for (const id of ['gone', 'held', 'stays']) user(db, id);
+    db.exec(`UPDATE users SET status = 'deleted' WHERE id = 'gone'; UPDATE users SET status = 'suspended' WHERE id = 'held'`);
+    for (let i = 1; i <= 100; i++)
+      for (const id of ['gone', 'held', 'stays']) row(db, { hand: `h${i}`, user: id, at: 1000 + i, net: 50, potWon: 100, rank: 'full-house', showdown: true, shown: true });
+    forHand(db, 'h100');
+    const all = ['play:first_hand', 'play:first_win', 'play:full_house', 'play:hands_100'];
+    expect(badges(db)).toEqual(['held', 'stays'].flatMap((id) => all.map((b) => `${id} ${b} 1100`)));
+  });
+
   it('a finished tournament gives its winner one; and seven days in a row give one from the first run', () => {
     const db = fresh();
     for (const id of ['w1', 'w2', 's1', 's2', 's3']) user(db, id);

@@ -69,10 +69,13 @@ function events(counts: ChallengeRule['counts'], user: string, from: string, to:
   }
 }
 
-/** Who a statement is for: the human members of a recorded hand (`?1`, its id), or one member (`?1`, their id). */
+/**
+ * Who a statement is for: the human members of a recorded hand (`?1`, its id), or one member (`?1`, their id). Never one
+ * who withdrew, which deleted what they had: a hand may be counted, or counted again, after that.
+ */
 const MEMBERS = {
-  hand: 'SELECT hp.user_id FROM hand_players hp JOIN users u ON u.id = hp.user_id AND u.is_bot = 0 WHERE hp.hand_id = ?1',
-  user: 'SELECT u.id AS user_id FROM users u WHERE u.id = ?1 AND u.is_bot = 0',
+  hand: `SELECT hp.user_id FROM hand_players hp JOIN users u ON u.id = hp.user_id AND u.is_bot = 0 AND u.status != 'deleted' WHERE hp.hand_id = ?1`,
+  user: `SELECT u.id AS user_id FROM users u WHERE u.id = ?1 AND u.is_bot = 0 AND u.status != 'deleted'`,
 } as const;
 export type ChallengeSubject = keyof typeof MEMBERS;
 

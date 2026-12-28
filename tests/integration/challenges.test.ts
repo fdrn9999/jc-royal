@@ -63,6 +63,23 @@ const progress = (db: DatabaseSync, uid: string, period: 'day' | 'week', at: num
 };
 
 describe('challenge statements', () => {
+  it('gives a member who withdrew nothing, neither from a hand counted afterwards nor by their id', () => {
+    const db = fresh();
+    for (const id of ['gone', 'held', 'stays']) user(db, id);
+    db.exec(`UPDATE users SET status = 'deleted' WHERE id = 'gone'; UPDATE users SET status = 'suspended' WHERE id = 'held'`);
+    const t0 = MONDAY + 10 * HOUR;
+    const day = challengeWindows(t0).day.key;
+    // Ten challenges completed long ago, but for the achievement.
+    for (const id of ['gone', 'held', 'stays']) {
+      for (let i = 1; i <= 10; i++) hand(db, `h${i}`, id, t0 + i * 1000);
+      for (let i = 1; i <= 10; i++) db.prepare(`INSERT INTO challenge_completions (user_id, code, period, points, completed_at) VALUES (?1, 'old', ?2, 1, ?2)`).run(id, i);
+    }
+    expect(judge(db, 'hand', 'h10', t0 + 10_000)).toBe(4);
+    expect(judge(db, 'user', 'gone', t0 + 10_000)).toBe(0);
+    expect(done(db).filter((x) => !x.includes(' old '))).toEqual([`held d_hands_10 ${day} ${t0 + 10_000}`, `stays d_hands_10 ${day} ${t0 + 10_000}`]);
+    expect(db.prepare('SELECT user_id AS u, badge AS b FROM user_badges ORDER BY u').all().map((x) => `${x.u} ${x.b}`)).toEqual(['held play:challenges_10', 'stays play:challenges_10']);
+  });
+
   it('a recorded hand completes a challenge at its target, at the hand that reached it, once a day; never for a bot', () => {
     const db = fresh();
     user(db, 'm1');

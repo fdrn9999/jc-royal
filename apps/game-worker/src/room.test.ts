@@ -79,6 +79,51 @@ describe('a recorded hand whose statistics, achievements or challenges D1 refuse
     // The table's latest problem says so.
     expect(h.db.prepare('SELECT last_issue AS s FROM tables').all()[0]!.s).toContain('hand 1 not fully counted: detail stats, achievements, challenges');
   });
+
+  it('holds up no other hand while D1 takes nothing of it either, which costs it no try', async () => {
+    const [a, b] = [await h.seat('a', 0), await h.seat('b', 1)];
+    await h.alarm();
+    const first = a.state.hand!.id;
+    h.d1Refuses = (sql) => LATER.test(sql);
+    await actor(a, b).act('fold');
+    h.d1Refuses = (_sql, params) => params.includes(first);
+    await h.alarm();
+    await actor(a, b).act('fold');
+    expect(hands().map((x) => x.n)).toEqual([1, 2]);
+    expect(counted(hands()[1]!.id)).toEqual([10, 10]);
+    for (let i = 0; i < 6; i++) await h.alarm();
+    expect([waiting().length, counted(first)]).toEqual([1, [null, null]]);
+
+    h.d1Refuses = null;
+    await h.alarm();
+    expect([waiting(), counted(first)]).toEqual([[], [10, 10]]);
+  });
+
+  it('gives nothing back to a member who withdrew in between', async () => {
+    const given = () =>
+      h.db
+        .prepare('SELECT user_id AS u, badge AS what FROM user_badges UNION ALL SELECT user_id, code FROM challenge_completions ORDER BY 1, 2')
+        .all()
+        .map((r) => `${r.u} ${r.what}`);
+    const [a, b] = [await h.seat('a', 0), await h.seat('b', 1)];
+    // The tenth hand of a day completes a challenge.
+    for (let n = 1; n <= 10; n++) {
+      await h.alarm();
+      if (n === 10) h.d1Refuses = (sql) => sql.includes('SET three_bet');
+      await actor(a, b).act('fold');
+    }
+    const before = given();
+    expect(before).toEqual(expect.arrayContaining(['a play:first_hand', 'a d_hands_10', 'b play:first_hand', 'b d_hands_10']));
+
+    // Leaving, then what the withdrawal (POST /api/auth/me/delete) does to these rows.
+    expect(await a.send({ t: 'leave', reqId: 'leave-request-1' })).toMatchObject({ t: 'ack' });
+    h.db.exec(`UPDATE users SET status = 'deleted' WHERE id = 'a'; DELETE FROM user_badges WHERE user_id = 'a'; DELETE FROM challenge_completions WHERE user_id = 'a'`);
+    expect(waiting()).toHaveLength(1);
+    h.d1Refuses = null;
+    await h.alarm(Date.now() + 1_000);
+    expect(waiting()).toEqual([]);
+    expect(given()).toEqual(before.filter((x) => x.startsWith('b ')));
+  });
 });
 
 describe('the turn clock while D1 is slow', () => {
