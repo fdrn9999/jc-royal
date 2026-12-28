@@ -4,7 +4,7 @@
 // SQLite with every migration, the console's routes and the cron are the real ones, and the rooms are stand-ins that
 // answer or do not.
 import { createDb } from '@jc/db';
-import { TOURNAMENT_RECOVERY_CODES, type AdminTournamentRow, type OpsAlertsResponse, type OpsEventsResponse } from '@jc/types';
+import { TOURNAMENT_RECOVERY_CODES, type AdminTournamentRow, type OpsAlertDto, type OpsAlertsResponse, type OpsEventsResponse, type OpsIncidentResponse } from '@jc/types';
 import { Hono } from 'hono';
 import { afterEach, beforeAll, beforeEach, describe, expect, it, vi } from 'vitest';
 import type { AppEnv, AuthUser, Env } from '../env';
@@ -365,6 +365,25 @@ describe('the alert of a tournament that needs an operator', () => {
     await check(NOW + 2 * MIN);
     expect(await alerts()).toEqual([]);
     expect(warned).toHaveBeenCalledOnce();
+  });
+
+  it('has as related alerts those of its own tournament, not of another nor of the whole service, and these have no tournament', async () => {
+    const { db, call, check, alerts } = setup();
+    tournament(db, TN, { room_seen_at: null, paused_at: NOW - 30 * MIN, pause_changed_at: NOW - 5 * MIN });
+    tournament(db, 'tnrecover002', { room_seen_at: null });
+    await check(NOW);
+    const add = db.prepare(
+      `INSERT INTO ops_alerts (id, dedupe_key, code, severity, table_id, summary, detail, first_seen_at, confirmed_at, last_seen_at, seen)
+       VALUES (?1, ?1, ?1, 'warning', NULL, ?1, '{}', ?2, ?2, ?2, 1)`,
+    );
+    for (const code of ['server_errors', 'outbox_backlog']) add.run(code, NOW);
+    const open = await alerts();
+    const named = (a: OpsAlertDto) => (a.detail.tournament ? `${a.detail.tournament} ${a.detail.issue}` : a.code);
+    const related = async (of: string) => (await call<OpsIncidentResponse>(`/monitor/alerts/${open.find((a) => named(a) === of)!.id}`)).body.related.map(named);
+    expect(open.map(named).sort()).toEqual(['outbox_backlog', 'server_errors', `${TN} resume_stuck`, `${TN} room_silent`, 'tnrecover002 room_silent']);
+    expect(await related(`${TN} resume_stuck`)).toEqual([`${TN} room_silent`]);
+    expect(await related('tnrecover002 room_silent')).toEqual([]);
+    expect(await related('server_errors')).toEqual(['outbox_backlog']);
   });
 
   it("names its tournament in the line an administrator's note leaves, as in the others", async () => {

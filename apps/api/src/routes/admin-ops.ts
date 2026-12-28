@@ -206,8 +206,9 @@ export const adminOpsRoutes = new Hono<AppEnv>()
   })
   /**
    * One alert and what acting on it needs, on one screen: the table as D1 has it now, the log around it (its own lines
-   * and the table's from an hour before it opened to its end), the table's other alerts then, and for an alert on the
-   * counters, the counters per minute. The room's live state is the console's rooms read (it asks the room itself).
+   * and the table's from an hour before it opened to its end), the other alerts then of the same table, tournament or
+   * whole service, and for an alert on the counters, the counters per minute. The room's live state is the console's
+   * rooms read (it asks the room itself).
    */
   .get('/monitor/alerts/:id', async (c) => {
     const id = idParam(c.req.param('id'));
@@ -221,7 +222,9 @@ export const adminOpsRoutes = new Hono<AppEnv>()
     const from = alert.openedAt - HOUR;
     const to = Math.min(alert.resolvedAt ?? now, now);
     const metricNames = alert.detail.metric ? alert.detail.metric.split('+').filter((m) => /^[a-z_]{1,32}$/.test(m)) : [];
-    const sameScope = alert.tableId ? 'a.table_id = ?2' : 'a.table_id IS NULL';
+    // An alert without a table is a tournament's (its id is in the detail) or the whole service's.
+    const tournament = alert.detail.tournament ?? null;
+    const sameScope = alert.tableId ? 'a.table_id = ?2' : `a.table_id IS NULL AND json_extract(a.detail, '$.tournament') ${tournament ? '= ?2' : 'IS NULL'}`;
     const [events, related, table, metrics, watch] = await c.env.DB.batch<Record<string, unknown>>([
       c.env.DB.prepare(
         `SELECT id, at, kind, code, severity, table_id, summary, alert_id, correlation_id FROM ops_events
@@ -231,7 +234,7 @@ export const adminOpsRoutes = new Hono<AppEnv>()
         `SELECT ${ALERT_COLUMNS} FROM ops_alerts a LEFT JOIN tables t ON t.id = a.table_id
           WHERE a.id <> ?1 AND ${sameScope} AND a.confirmed_at IS NOT NULL AND a.first_seen_at <= ?4 AND COALESCE(a.resolved_at, ?4) >= ?3
           ORDER BY a.first_seen_at DESC LIMIT 50`,
-      ).bind(id, alert.tableId, from, to),
+      ).bind(id, alert.tableId ?? tournament, from, to),
       alert.tableId
         ? c.env.DB.prepare(
             `SELECT ${MONITOR_COLUMNS},
