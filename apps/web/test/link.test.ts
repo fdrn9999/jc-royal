@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { ACK_LATE_MS, DEADLINE_MS, Heartbeat, Outbox, PONG_WAIT_MS, QUIET_MS } from '../src/game/link';
+import { ACK_LATE_MS, CONNECT_PATIENCE_MS, DEADLINE_MS, endingOf, Heartbeat, Outbox, patienceLeft, PONG_WAIT_MS, QUIET_MS } from '../src/game/link';
 
 /** Pings a heartbeat sends over `ms`, ticking every 2 s, with a server message every `every` ms (0: none). */
 function pingsOver(ms: number, every: number) {
@@ -50,6 +50,52 @@ describe('Heartbeat', () => {
     expect(hb.tick(3_000 + PONG_WAIT_MS)).toBeNull();
     expect(hb.check(4_000)).toBe(true);
     expect(hb.tick(4_000 + PONG_WAIT_MS)).toBe('dead');
+  });
+
+  it('starts the wait over once the network is back: what was asked while it was down could not be answered', () => {
+    const hb = new Heartbeat();
+    hb.reset(0);
+    expect(hb.tick(QUIET_MS)).toBe('ping');
+    // Back a second before the connection would be given up. It may have outlived the outage, so it is asked again and
+    // has the whole wait for its answer.
+    const back = QUIET_MS + PONG_WAIT_MS - 1_000;
+    hb.recheck(back);
+    expect(hb.tick(back + PONG_WAIT_MS - 1)).toBeNull();
+    // One that did not is given up then, not only after the quiet time and a ping of its own.
+    expect(hb.tick(back + PONG_WAIT_MS)).toBe('dead');
+    // An answer settles it.
+    hb.reset(100_000);
+    hb.recheck(101_000);
+    hb.received(101_100);
+    expect(hb.tick(101_000 + PONG_WAIT_MS)).toBeNull();
+  });
+});
+
+describe('a connection attempt under way', () => {
+  it('keeps its time before another replaces it, and none once it hangs', () => {
+    expect(patienceLeft(1_000, 1_000)).toBe(CONNECT_PATIENCE_MS);
+    expect(patienceLeft(1_000, 2_000)).toBe(CONNECT_PATIENCE_MS - 1_000);
+    expect(patienceLeft(1_000, 1_000 + CONNECT_PATIENCE_MS)).toBe(0);
+    expect(patienceLeft(1_000, 60_000)).toBe(0);
+  });
+});
+
+describe('a refused connection', () => {
+  it('is the end at a table that is over, one that never was, and once the sign-in is over', () => {
+    expect(endingOf(200, { status: 'closed', seated: 0 })).toBe('closed');
+    expect(endingOf(404, null)).toBe('missing');
+    expect(endingOf(401, null)).toBe('unauthorized');
+  });
+
+  it('is tried again at an open table, and at a closing one while its last hand is played', () => {
+    expect(endingOf(200, { status: 'open', seated: 0 })).toBeNull();
+    expect(endingOf(200, { status: 'open', seated: 2 })).toBeNull();
+    // Closing reads `closed` in the API as well, but its players still have a hand to finish there.
+    expect(endingOf(200, { status: 'closed', seated: 2 })).toBeNull();
+  });
+
+  it('is tried again while the server is busy, down or unreachable', () => {
+    for (const status of [429, 500, 502, 503]) expect(endingOf(status, null)).toBeNull();
   });
 });
 

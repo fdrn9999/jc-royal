@@ -366,6 +366,7 @@ export function TopUpModal({
   wallet,
   request,
   onCancelQueued,
+  locked = false,
   onDone,
 }: {
   open: boolean;
@@ -374,6 +375,8 @@ export function TopUpModal({
   wallet: number;
   request: TableSocketApi['request'];
   onCancelQueued: () => void;
+  /** Not in step with the room (useTableSocket's `synced`): a cancel would be lost. (A `request` says so itself.) */
+  locked?: boolean;
   /** After a request succeeded (the wallet changed or will change). */
   onDone: () => void;
 }) {
@@ -425,8 +428,9 @@ export function TopUpModal({
       onClose();
     } catch (e) {
       const code = e instanceof RequestError ? e.code : null;
-      // Only an unanswered request (connection lost) may already have been applied; anything else was refused.
-      if (code !== 'internal') pendingReq.current = null;
+      // Only an unanswered request (connection lost) may already have been applied, pressed again without a connection or
+      // not; anything else was refused.
+      if (code !== 'internal' && code !== 'not_connected') pendingReq.current = null;
       setError(err(code));
     } finally {
       setBusy(null);
@@ -470,7 +474,7 @@ export function TopUpModal({
         {state.you.topUpQueued !== null && (
           <div className="flex flex-wrap items-center justify-between gap-2 rounded-lg border border-gold-500/30 bg-gold-500/10 px-3 py-2 text-sm text-gold-300" role="status">
             <span>{t('topup.queuedNote', { amount: fmt(state.you.topUpQueued) })}</span>
-            <Button size="sm" variant="ghost" onClick={onCancelQueued} data-testid="topup-modal-cancel">
+            <Button size="sm" variant="ghost" disabled={locked} onClick={onCancelQueued} data-testid="topup-modal-cancel">
               {t('topup.cancel')}
             </Button>
           </div>
@@ -578,13 +582,17 @@ export function TopUpModal({
 export function ChatPanel({
   chat,
   onSend,
+  locked = false,
   canChat,
   myId,
   onPick,
   hidden,
 }: {
   chat: ChatMessage[];
-  onSend: (text: string) => void;
+  /** Whether the line went out: one that did not stays in the field. */
+  onSend: (text: string) => boolean;
+  /** Not in step with the room (useTableSocket's `synced`): nothing is sent, and what is typed stays. */
+  locked?: boolean;
   canChat: boolean;
   myId?: string;
   onPick?: (m: ChatMessage) => void;
@@ -605,8 +613,7 @@ export function ChatPanel({
     e.preventDefault();
     const v = text.trim();
     if (!v) return;
-    onSend(v);
-    setText('');
+    if (onSend(v)) setText('');
   }
   return (
     <div className="flex h-full min-h-0 flex-col">
@@ -639,7 +646,7 @@ export function ChatPanel({
             data-testid="chat-input"
           />
           <EmojiPicker inputRef={field} value={text} onChange={setText} maxLength={200} small />
-          <Button size="sm" type="submit" className="h-11! sm:h-9!" aria-label={t('table.send')}>
+          <Button size="sm" type="submit" disabled={locked} className="h-11! sm:h-9!" aria-label={t('table.send')}>
             <SendHorizontalIcon />
           </Button>
         </form>

@@ -45,7 +45,7 @@ import { ReactionButton, ReactionTray, useReactionSender, useReactionTray } from
 import { OutcomeNote } from '../game/ResultBanner';
 import { outcomeFor } from '../game/showdown';
 import { wonFrom } from '../game/won';
-import { RecoveryNote } from '../game/RecoveryNote';
+import { EndingNote, RecoveryNote } from '../game/RecoveryNote';
 import { realTableOptions, useShortScreen } from '../game/short';
 import { amountChars, TableScene, useBoxSize, useTableLayout, useTableStatus } from '../game/TableScene';
 import { RequestError, useTableSocket } from '../game/useTableSocket';
@@ -171,6 +171,8 @@ export function TablePage() {
   const sock = useTableSocket(id);
   const { reopen } = sock;
   const s = sock.state;
+  // This page's connection ended for good: whatever view it still shows, nobody plays from here (until it is taken over).
+  const ended = sock.status === 'replaced' || sock.status === 'closed' || sock.status === 'missing' ? sock.status : null;
   // A multi-table tournament moved me to another table (between hands; docs/TOURNAMENT_MTT.md): the page follows.
   const movedTo = s?.tournament?.mtt?.movedTo ?? null;
   useEffect(() => {
@@ -180,12 +182,16 @@ export function TablePage() {
   // longer lets anyone in), and so can the table I sat at while my connection was down: its socket is refused. The
   // tournament's record of my table (written as each move completes) says where to go, and a table I pass through says
   // where next. Asked now and every 5 seconds while this table does not answer, whether or not it answered before, or
-  // once it said it closed; no longer once I am not playing in the tournament.
+  // once it is closed or not found; no longer once I am not playing in the tournament. A table not found that is mine
+  // by that record is tried again as often: where I play is never given up for a refusal.
   const mttId = /^mtt-(.+)-\d+$/.exec(id)?.[1] ?? null;
-  const stranded = !!mttId && (sock.status === 'reconnecting' || sock.status === 'closed');
+  const stranded = !!mttId && (sock.status === 'reconnecting' || sock.status === 'closed' || sock.status === 'missing');
+  const notFound = useRef(false);
+  notFound.current = sock.status === 'missing';
   useEffect(() => {
     if (!stranded || !mttId) return;
     const ctl = new AbortController();
+    let mine = false;
     const look = () =>
       void api<TournamentDetailDto>(`/api/tournaments/${encodeURIComponent(mttId)}`, { signal: ctl.signal })
         .then((d) => {
@@ -193,16 +199,17 @@ export function TablePage() {
             clearInterval(timer);
             return;
           }
+          mine = d.me.tableId === id;
           if (d.me.tableId && d.me.tableId !== id) nav(`/table/${d.me.tableId}`, { replace: true });
         })
         .catch(() => undefined);
-    const timer = setInterval(look, 5_000);
+    const timer = setInterval(() => (mine && notFound.current ? reopen() : look()), 5_000);
     look();
     return () => {
       ctl.abort();
       clearInterval(timer);
     };
-  }, [stranded, mttId, id, nav]);
+  }, [stranded, mttId, id, nav, reopen]);
   // Table amounts in the player's unit; the wallet balance and the blinds in the header stay in chips.
   const amt = useAmounts(s?.table.bigBlind ?? 0);
   const [codeOpen, setCodeOpen] = useState(false);
@@ -445,7 +452,8 @@ export function TablePage() {
   if (coaching) coachBand.current = true;
   else if (academy.coach.off) coachBand.current = false;
   const hand = s?.hand ?? null;
-  const myTurn = !!s && !!hand && s.you.seatIndex !== null && hand.actorSeat === s.you.seatIndex && s.you.legal.length > 0;
+  // (Not in the last view of a connection that ended: nothing would answer it, nor ever take the turn off the page.)
+  const myTurn = !ended && !!s && !!hand && s.you.seatIndex !== null && hand.actorSeat === s.you.seatIndex && s.you.legal.length > 0;
   // My seat is at the bottom, laid out as mine whether I sit in it yet or not (the room above it for the show-card
   // buttons, unless the screen is short), so sitting down turns the seats to mine and changes no size. Standing up keeps
   // the seat I had there, so the table does not turn under me either.
@@ -536,21 +544,20 @@ export function TablePage() {
     }
   }
 
-  // The line over the table. A recovery's steps are not in it but in the header (RecoveryNote): what it says of the view
-  // kept meanwhile stays, so the line neither comes nor goes with a drop.
+  // The line over the table. A recovery's steps are not in it but in the header (RecoveryNote), and so is a connection's
+  // end while its last view shows (EndingNote): what it says of the view kept meanwhile stays, so the line neither comes
+  // nor goes with either.
   const banner =
     sock.status === 'locked'
       ? t('table.locked')
       : sock.status === 'kicked'
         ? t('table.kicked')
-        : sock.status === 'replaced'
-          ? t('table.replaced')
-          : sock.status === 'closed'
-            ? t('table.closed')
             : !s
-              ? sock.status === 'reconnecting'
-                ? t('table.reconnecting')
-                : t('table.connecting')
+              ? ended
+                ? t(`table.${ended}`)
+                : sock.status === 'reconnecting'
+                  ? t('table.reconnecting')
+                  : t('table.connecting')
               : s.status === 'closing' || s.status === 'closed'
                   ? null
                   : s.maintenance?.active
@@ -567,9 +574,12 @@ export function TablePage() {
 
   const mySeat = s?.you.seatIndex ?? null;
   const seated = mySeat !== null;
+  // The seat is this page's to pause or to give up: not from a view whose connection ended (another page plays it, or it
+  // is gone with its table).
+  const sits = seated && !ended;
   // The reaction button is in the status line; on my turn the action bar replaces that line, and the same button (with
   // its tray) shows at the table's lower corner instead, so it is there whoever's turn it is.
-  const reactTray = useReactionTray(!seated || !reactOn);
+  const reactTray = useReactionTray(!seated || !reactOn, !sock.synced);
   const phone = usePhone();
   // A phone's tray on my turn lies over the time bank's line: it makes way as the turn runs short (when the bank's
   // button starts to pulse), so reaching for more time never lands on a reaction.
@@ -597,7 +607,7 @@ export function TablePage() {
   // so I am asked first. Folded, all in (I stand up once it is settled) or between hands, it folds nothing.
   const myState = mySeat !== null ? s?.seats[mySeat]?.state : undefined;
   const liveHand = !!hand && hand.stage !== 'settled';
-  const leaveFolds = !tn && liveHand && myState === 'active' && !s?.you.leaving;
+  const leaveFolds = sits && !tn && liveHand && myState === 'active' && !s?.you.leaving;
   useEffect(() => {
     if (!leaveFolds) setLeaveAsk(false);
   }, [leaveFolds]);
@@ -619,8 +629,8 @@ export function TablePage() {
     };
   }, [leaveAsk]);
   useEffect(() => {
-    if (!seated) setLobbyAsk(false);
-  }, [seated]);
+    if (!sits) setLobbyAsk(false);
+  }, [sits]);
   useEffect(() => {
     if (!lobbyAsk) return;
     const away = (e: PointerEvent) => {
@@ -706,7 +716,7 @@ export function TablePage() {
             className="block"
             onClick={(e) => {
               // Nothing changes at the table on the way out: no fold, no sitting out, no cash-out, the clock as it was.
-              if (!seated || tn || lobbyNoteSeen()) return;
+              if (!sits || tn || lobbyNoteSeen()) return;
               e.preventDefault();
               markLobbyNote();
               setLobbyAsk(true);
@@ -757,8 +767,14 @@ export function TablePage() {
             </>
           );
           // The host opens the room's settings from its name, so the header needs no extra button on a phone. While the
-          // connection recovers, the name steps aside for its note (the room's settings wait, as the turn does).
-          const away = sock.recovery ? 'invisible' : '';
+          // connection recovers, the name steps aside for its note (the room's settings wait, as the turn does), and for
+          // good once the connection ended.
+          const note = sock.recovery ? (
+            <RecoveryNote recovery={sock.recovery} onRetry={sock.status === 'reconnecting' ? sock.reconnect : undefined} />
+          ) : ended && s ? (
+            <EndingNote end={ended} onTakeOver={reopen} />
+          ) : null;
+          const away = note && 'invisible';
           return (
             <div className="@container relative flex min-w-0 flex-1 items-center self-stretch">
               {isHost ? (
@@ -768,7 +784,7 @@ export function TablePage() {
               ) : (
                 <div className={cx('min-w-0', away)}>{title}</div>
               )}
-              {sock.recovery && <RecoveryNote recovery={sock.recovery} onRetry={sock.status === 'reconnecting' ? sock.reconnect : undefined} />}
+              {note}
             </div>
           );
         })()}
@@ -785,8 +801,8 @@ export function TablePage() {
               )}
             </span>
           )}
-          {seated && (
-            <Button size="icon" variant="subtle" onClick={() => sock.send({ t: s!.you.sittingOut ? 'sitIn' : 'sitOut' })} data-testid="sitout-toggle" aria-label={s!.you.sittingOut ? t('table.sitIn') : t('table.sitOut')}>
+          {sits && (
+            <Button size="icon" variant="subtle" disabled={!sock.synced} onClick={() => sock.send({ t: s!.you.sittingOut ? 'sitIn' : 'sitOut' })} data-testid="sitout-toggle" aria-label={s!.you.sittingOut ? t('table.sitIn') : t('table.sitOut')}>
               {/* What a tap does: play (come back) while away, pause (step away) while playing. */}
               {s!.you.sittingOut ? <PlayIcon className="size-5 sm:hidden" /> : <PauseIcon className="size-5 sm:hidden" />}
               <span className="hidden sm:inline">{s!.you.sittingOut ? t('table.sitIn') : t('table.sitOut')}</span>
@@ -820,14 +836,15 @@ export function TablePage() {
                 size="icon"
                 variant="outline"
                 loading={leaveBusy}
-                onClick={seated ? (leaveFolds ? () => setLeaveAsk((o) => !o) : leave) : () => nav(lobbyHref())}
+                disabled={sits && !sock.synced}
+                onClick={sits ? (leaveFolds ? () => setLeaveAsk((o) => !o) : leave) : () => nav(lobbyHref())}
                 data-testid="leave"
-                aria-label={seated ? t('table.standUp') : t('table.leave')}
+                aria-label={sits ? t('table.standUp') : t('table.leave')}
                 aria-expanded={leaveFolds ? leaveAsk : undefined}
               >
                 {/* Standing up (rising from the seat, staying to watch) is not leaving the table (out the door). */}
-                {seated ? <ArrowUpFromLineIcon className="size-5 sm:hidden" /> : <LogOutIcon className="size-5 sm:hidden" />}
-                <span className="hidden sm:inline">{seated ? t('table.standUp') : t('table.leave')}</span>
+                {sits ? <ArrowUpFromLineIcon className="size-5 sm:hidden" /> : <LogOutIcon className="size-5 sm:hidden" />}
+                <span className="hidden sm:inline">{sits ? t('table.standUp') : t('table.leave')}</span>
               </Button>
               {leaveAsk && (
                 // Not a dialog: the hand goes on beside it, and it closes on a tap elsewhere or Esc.
@@ -848,7 +865,7 @@ export function TablePage() {
                     >
                       {t('common.cancel')}
                     </Button>
-                    <Button size="sm" className="min-h-10" onClick={leave} data-testid="leave-fold">
+                    <Button size="sm" className="min-h-10" disabled={!sock.synced} onClick={leave} data-testid="leave-fold">
                       {t('table.foldAndLeave')}
                     </Button>
                   </div>
@@ -885,6 +902,16 @@ export function TablePage() {
               {t('nav.lobby')}
             </Link>
           )}
+          {!s && ended === 'replaced' && (
+            <button className="jc-tap rounded-full border border-gold-500/40 px-3 py-1 text-xs font-semibold hover:bg-gold-500/15" onClick={reopen} data-testid="take-over">
+              {t('table.takeOver')}
+            </button>
+          )}
+          {!s && ended && ended !== 'replaced' && (
+            <Link to={lobbyHref()} className="jc-tap rounded-full border border-gold-500/40 px-3 py-1 text-xs font-semibold hover:bg-gold-500/15" data-testid="ended-lobby">
+              {t('nav.lobby')}
+            </Link>
+          )}
         </div>
       )}
       <div className="flex min-h-0 flex-1">
@@ -914,7 +941,7 @@ export function TablePage() {
                 s={s}
                 layout={layout}
                 mySeat={mySeat}
-                canSit={!seated && s.you.canSit}
+                canSit={!seated && !ended && s.you.canSit}
                 onSit={setBuySeat}
                 onSeatClick={onSeatClick}
                 pickSelf
@@ -923,6 +950,7 @@ export function TablePage() {
                 onHunt={sock.hunt}
                 onShow={onShow}
                 showOnCards={short}
+                showLocked={!sock.synced}
                 reactions={reactions}
                 chats={chats}
                 nextIn={nextIn}
@@ -1070,7 +1098,7 @@ export function TablePage() {
             )}
             {/* Leaving, my next turn is a fold (the room plays it whatever was picked), so nothing is offered for it; the
                 reaction tray takes its line while open. */}
-            {s && !myTurn && seated && !s.you.leaving && !reactTray.open && <PreActions s={s} onPick={sock.preAct} column={short} />}
+            {s && !myTurn && seated && !s.you.leaving && !reactTray.open && <PreActions s={s} onPick={sock.preAct} column={short} locked={!sock.synced} />}
             {/* A line of its own right above its button, in the band kept for it: it covers nothing and moves nothing. */}
             {s && reactTray.open && !myTurn && <ReactionTray state={reactTray} sender={reactSender} column={short} />}
             {s && !myTurn && (
@@ -1206,7 +1234,7 @@ export function TablePage() {
                 )}
                 {!seated && s.reservation && <span className="text-gold-300">{t('table.reserved', { name: s.reservation.nickname })}</span>}
                 {!tn && !seated && !s.you.canSit && !s.you.needsCode && !s.maintenance?.active && (!s.seats.some(isFree) || seatHeld(s, true)) && (
-                  <Button size="sm" variant="outline" onClick={() => sock.send({ t: 'waitlist', join: !s.you.inWaitlist })}>
+                  <Button size="sm" variant="outline" disabled={!sock.synced} onClick={() => sock.send({ t: 'waitlist', join: !s.you.inWaitlist })}>
                     {s.you.inWaitlist ? t('table.leaveWaitlist') : t('table.joinWaitlist')} ({s.waitlist.length})
                   </Button>
                 )}
@@ -1232,7 +1260,7 @@ export function TablePage() {
                 {seated && !tn && s.you.topUpQueued !== null && (
                   <span className="flex items-center gap-1 rounded-full border border-gold-500/35 bg-gold-500/10 py-0.5 pl-2.5 pr-1 text-xs text-gold-300" data-testid="topup-queued">
                     {t('topup.queued', { amount: amt.exact(s.you.topUpQueued) })}
-                    <button type="button" className="jc-tap grid size-6 place-items-center rounded-full hover:bg-gold-500/20" onClick={() => sock.send({ t: 'cancelTopUp' })} aria-label={t('topup.cancel')} data-testid="topup-cancel">
+                    <button type="button" className="jc-tap grid size-6 place-items-center rounded-full hover:bg-gold-500/20 disabled:opacity-60" disabled={!sock.synced} onClick={() => sock.send({ t: 'cancelTopUp' })} aria-label={t('topup.cancel')} data-testid="topup-cancel">
                       <XIcon className="size-3.5" />
                     </button>
                   </span>
@@ -1243,7 +1271,7 @@ export function TablePage() {
                   </span>
                 )}
                 {seated && !tn && !s.you.leaving && s.status !== 'closing' && (
-                  <Button size="sm" variant="outline" onClick={() => setTopUpOpen(true)} data-testid="topup-open">
+                  <Button size="sm" variant="outline" disabled={!sock.synced} onClick={() => setTopUpOpen(true)} data-testid="topup-open">
                     {t('topup.open')}
                   </Button>
                 )}
@@ -1295,6 +1323,7 @@ export function TablePage() {
             <ChatPanel
               chat={sock.chat}
               onSend={(text) => sock.send({ t: 'chat', text })}
+              locked={!sock.synced}
               canChat={canChat}
               myId={me?.id}
               hidden={hiddenChat}
@@ -1339,6 +1368,7 @@ export function TablePage() {
           wallet={me?.balance ?? 0}
           request={sock.request}
           onCancelQueued={() => sock.send({ t: 'cancelTopUp' })}
+          locked={!sock.synced}
           onDone={() => void refresh()}
         />
       )}
