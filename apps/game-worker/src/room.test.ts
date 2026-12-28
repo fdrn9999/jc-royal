@@ -356,6 +356,33 @@ describe('a room woken in the middle of a hand', () => {
   });
 });
 
+describe('a finished hand D1 does not take', () => {
+  it('is reported by the room and in its table row after the players left and the table closed, until D1 has it', async () => {
+    const [a, b] = [await h.seat('a', 0), await h.seat('b', 1)];
+    await h.alarm();
+    h.db.exec(`CREATE TRIGGER no_hands BEFORE INSERT ON hands BEGIN SELECT RAISE(ABORT, 'refused'); END`);
+    await actor(a, b).act('fold');
+    for (const p of [a, b]) expect(await p.send({ t: 'leave', reqId: `leave-request-${p.userId}` })).toMatchObject({ t: 'ack' });
+    h.db.exec(`UPDATE tables SET status = 'closing' WHERE id = 't-1'`);
+    await h.internal('close');
+    const monitor = async () => (await (await h.internal('monitor')).json()) as { status: string; issues: string[] };
+    for (let i = 0; i < 5; i++) await h.alarm();
+    expect(await monitor()).toMatchObject({ status: 'closed', issues: ['unrecorded_hands'] });
+
+    // The minute check (apps/api ops-watch.ts) asks the rooms whose row names a recent failure, its time first.
+    const [row] = h.db.prepare(`SELECT status, live_seated, last_issue FROM tables WHERE id = 't-1'`).all();
+    expect(row).toMatchObject({ status: 'closed', live_seated: 0 });
+    expect(String(row!.last_issue)).toMatch(/^2026-11-30T12:\d\d:\d\d\.\d{3}Z recordHand failed/);
+    expect(Date.now() - Date.parse(String(row!.last_issue).slice(0, 24))).toBeLessThan(60_000);
+    expect(h.db.prepare(`SELECT SUM(n) AS n FROM ops_metrics WHERE metric = 'room_error'`).all()[0]!.n).toBeGreaterThan(1);
+
+    h.db.exec('DROP TRIGGER no_hands');
+    await h.alarm();
+    expect(h.db.prepare('SELECT COUNT(*) AS n FROM hands').all()[0]!.n).toBe(1);
+    expect(await monitor()).toMatchObject({ status: 'closed', issues: [] });
+  });
+});
+
 describe('what a command costs the table', () => {
   it('one that changes nothing is answered, and neither stored nor sent to everybody', async () => {
     const [a, b] = [await h.seat('a', 0), await h.seat('b', 1)];

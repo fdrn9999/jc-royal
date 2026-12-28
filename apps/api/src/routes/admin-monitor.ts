@@ -12,11 +12,10 @@ import type { AppEnv } from '../env';
 import { MONITOR_COLUMNS, monitorTable, monitorTotals, type MonitorRow } from '../lib/admin-monitor';
 import { fail, parseBody } from '../lib/http';
 import { roomCall } from '../lib/room';
+import { containsSql } from '../lib/search';
 
 /** `active`: open and closing tables (the default); `closed`: the most recently closed ones. */
 const scopeOf = (v: string | undefined) => (v === 'closed' ? 'closed' : 'active');
-
-const likeOf = (q: string) => `%${q.replace(/[\\%_]/g, (m) => `\\${m}`)}%`;
 
 /**
  * `follow`: the page has these tables open and wants their changes on its socket too (each room pushes its summary to
@@ -40,8 +39,8 @@ export const adminMonitorRoutes = new Hono<AppEnv>()
     const where = [scope === 'closed' ? `t.status = 'closed'` : `t.status IN ('open', 'closing')`];
     const binds: unknown[] = [];
     if (q) {
-      binds.push(likeOf(q), q);
-      where.push(`(t.name LIKE ?${binds.length - 1} ESCAPE '\\' OR t.id = ?${binds.length})`);
+      binds.push(q);
+      where.push(`(${containsSql('t.name', `?${binds.length}`)} OR t.id = ?${binds.length})`);
     }
     if (member) {
       binds.push(member);

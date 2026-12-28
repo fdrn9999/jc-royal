@@ -1,12 +1,13 @@
 import { schema } from '@jc/db';
 import { MessageSendSchema } from '@jc/types';
-import { and, eq, inArray, like, sql } from 'drizzle-orm';
+import { and, eq, inArray, sql } from 'drizzle-orm';
 import { Hono } from 'hono';
 import { z } from 'zod';
 import type { AppEnv } from '../env';
 import { sendMessages } from '../lib/community';
 import { fail, parseBody } from '../lib/http';
 import { realtimeOutboxSend } from '../lib/realtime';
+import { contains } from '../lib/search';
 import { audit } from './admin-auth';
 import { listItems, postDetail, recountComments } from './board';
 
@@ -27,7 +28,7 @@ export const adminCommunityRoutes = new Hono<AppEnv>()
     const q = paged ? (c.req.query('q') ?? '').trim().slice(0, 100) : '';
     const where = and(
       status === 'visible' || status === 'hidden' || status === 'deleted' ? eq(schema.posts.status, status) : undefined,
-      q ? like(schema.posts.title, `%${q}%`) : undefined,
+      q ? contains(schema.posts.title, q) : undefined,
     );
     const limit = paged ? Math.min(Math.max(Number(c.req.query('limit') ?? 50) || 50, 1), 100) : 100;
     const offset = paged ? Math.max(Number(c.req.query('offset') ?? 0) || 0, 0) : 0;

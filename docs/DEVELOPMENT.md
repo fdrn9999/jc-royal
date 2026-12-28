@@ -38,7 +38,7 @@ curl -X POST http://localhost:5174/api/admin/auth/bootstrap -H "Origin: http://l
 | `pnpm typecheck` | 전체 타입 검사 |
 | `pnpm test` | 엔진 규칙 24 + 속성 2(4,000핸드) + 저장 크기 1 |
 | `pnpm test:integration` | 실제 workerd를 포트 8799에 띄워 REST·WS·DO·관리자·커뮤니티 42건 실행(재시작 테스트는 8811) |
-| `pnpm test:e2e` | Playwright(포트 8798, 관리자 5174). Playwright Chromium이 없으면 `PW_CHANNEL=chrome` |
+| `pnpm test:e2e` | Playwright(포트 8798, 관리자 5174). Playwright Chromium이 없으면 `PW_CHANNEL=chrome`. CI는 세 부분으로 나눠 돌린다(`ci.yml`): `E2E_PART=tables`는 `table-*.spec.ts`만, `E2E_PART=rest`는 나머지. 값이 없으면 전부 |
 | `node tests/visual/capture.mjs` | 실행 중인 개발 서버를 실제 Chrome으로 캡처(`tests/visual/out`) |
 
 ## DB 변경

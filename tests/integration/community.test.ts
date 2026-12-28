@@ -141,6 +141,12 @@ describe('board', () => {
     expect((await u.client.get('/api/board/posts?page=2')).body.notices).toEqual([]);
   });
 
+  it.each(['1e300', '1.5', '-3', 'x'])('a page number of %s answers with a page', async (page) => {
+    const r = await (await newUser()).client.get(`/api/board/posts?page=${page}`);
+    expect(r.status, JSON.stringify(r.body)).toBe(200);
+    expect(Number.isInteger(r.body.page)).toBe(true);
+  });
+
   it('admins can hide posts and comments (moderation is audited)', async () => {
     const u = await newUser();
     const p = (await u.client.post('/api/board/posts', { title: '문제 글', body: '...' })).body.id;

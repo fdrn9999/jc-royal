@@ -235,6 +235,50 @@ describe('alerts from the rooms', () => {
     expect(open()).toEqual([]);
   });
 
+  // What the room writes to its table's row each time it fails to record a hand (TableRoom.fault), every 15 seconds.
+  const recordFails = (db: SqliteDb, id: string, at: number) => {
+    metric(db, at, 'room_error', 4);
+    db.prepare(`UPDATE tables SET last_issue = ?2 WHERE id = ?1`).run(id, `${new Date(at).toISOString()} recordHand failed; will retry: D1_ERROR`);
+  };
+  const closedRoom = (...issues: string[]) => ({ ...room(...issues), status: 'closed' }) as MonitorRoom;
+
+  it('finds hands a room cannot record also when nobody is at the table any more', async () => {
+    const { db, check, open } = setup();
+    table(db, 'tleft0000001');
+    for (const at of [NOW, NOW + MIN]) {
+      recordFails(db, 'tleft0000001', at);
+      await check(at, { tleft0000001: room('unrecorded_hands') });
+    }
+    expect(open()).toMatchObject([{ code: 'room_issue', severity: 'error', table_id: 'tleft0000001' }]);
+    expect(JSON.parse(open()[0]!.detail)).toEqual({ issue: 'unrecorded_hands' });
+    // It is not one of the tables in play the check had no room for.
+    expect(db.prepare(`SELECT rooms, skipped FROM ops_watch`).all()).toEqual([{ rooms: 1, skipped: 0 }]);
+  });
+
+  it('keeps the alert for unrecorded hands while the closed room still has them, and ends it once they are recorded', async () => {
+    const { db, check, open, asked } = setup();
+    table(db, 'tplay0000001', { playing: true, members: 2 });
+    await check(NOW, { tplay0000001: room('unrecorded_hands') });
+    await check(NOW + MIN, { tplay0000001: room('unrecorded_hands') });
+    expect(open()).toHaveLength(1);
+    // The players left and the table closed. The room says nothing new to D1, however long ago its last failure was.
+    db.prepare(`UPDATE tables SET status = 'closed', live_playing = 0, live_seated = 0`).run();
+    expect(await check(NOW + 20 * MIN, { tplay0000001: closedRoom('unrecorded_hands') })).toMatchObject({ resolved: 0 });
+    expect(asked).toEqual(['tplay0000001']);
+    expect(open()).toMatchObject([{ code: 'room_issue', table_id: 'tplay0000001', seen: 3 }]);
+    expect(await check(NOW + 21 * MIN, { tplay0000001: closedRoom() })).toMatchObject({ resolved: 1 });
+    expect(open()).toEqual([]);
+  });
+
+  it('does not ask a table nobody is at for a failure of long ago', async () => {
+    const { db, check, asked } = setup();
+    table(db, 'tleft0000001');
+    recordFails(db, 'tleft0000001', NOW - 10 * MIN);
+    metric(db, NOW, 'room_error', 1);
+    await check(NOW);
+    expect(asked).toEqual([]);
+  });
+
   it(`asks at most ${OPS_WATCH_ROOMS_MAX} rooms, tables with an open alert first, and leaves the alerts of the rest as they are`, async () => {
     const { db, check, open, asked } = setup();
     for (let i = 0; i < OPS_WATCH_ROOMS_MAX + 5; i++) table(db, `tmany${String(i).padStart(7, '0')}`, { members: 1 });
@@ -249,6 +293,21 @@ describe('alerts from the rooms', () => {
     expect(asked).toContain('tmany0000044');
     expect(db.prepare(`SELECT rooms, unanswered, skipped FROM ops_watch`).all()).toEqual([{ rooms: OPS_WATCH_ROOMS_MAX, unanswered: 0, skipped: 5 }]);
     expect(open().map((a) => a.table_id)).toEqual(['tmany0000044']);
+  });
+
+  it('asks a room that failed lately before the rest, and counts only tables in play as left out', async () => {
+    const { db, check, asked } = setup();
+    for (let i = 0; i < OPS_WATCH_ROOMS_MAX + 5; i++) table(db, `tmany${String(i).padStart(7, '0')}`, { members: 1 });
+    table(db, 'tleft0000001');
+    // Both sort after the tables the check has room for: one in play, one nobody is at.
+    db.prepare(`UPDATE tables SET live_updated_at = CASE id WHEN 'tmany0000044' THEN 1 ELSE 2 END`).run();
+    recordFails(db, 'tmany0000044', NOW);
+    recordFails(db, 'tleft0000001', NOW);
+    await check(NOW);
+    expect(asked).toHaveLength(OPS_WATCH_ROOMS_MAX);
+    expect(asked).toEqual(expect.arrayContaining(['tmany0000044', 'tleft0000001']));
+    // 45 tables in play, 39 of them asked.
+    expect(db.prepare(`SELECT rooms, skipped FROM ops_watch`).all()).toEqual([{ rooms: OPS_WATCH_ROOMS_MAX, skipped: 6 }]);
   });
 });
 

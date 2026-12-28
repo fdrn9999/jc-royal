@@ -3,7 +3,7 @@ import type { Handler } from 'hono';
 import type { AppEnv, Env } from '../env';
 import { fail } from '../lib/http';
 import { grantsOf, hasGrant } from '../lib/permissions';
-import { clientIp, rateLimit } from '../lib/rate-limit';
+import { clientNetwork, rateLimit } from '../lib/rate-limit';
 import { resolveSession } from '../lib/session';
 import { IDENTITY_HEADER, INTERNAL_HEADER } from './tables';
 
@@ -28,7 +28,7 @@ export const adminMonitorSocket: Handler<AppEnv> = async (c) => {
   if (resolved.user.role !== 'admin' && resolved.user.role !== 'super_admin') fail(403, 'forbidden', 'not an administrator');
   if (!(await hasGrant(c, 'tables'))) fail(403, 'permission_off', 'table duty is switched off for this administrator');
   const authAt = Date.now();
-  await rateLimit(c, `adm-ws:${resolved.user.id}:${clientIp(c)}`, 30, 60 * 1000);
+  await rateLimit(c, `adm-ws:${resolved.user.id}:${clientNetwork(c)}`, 30, 60 * 1000);
   const identity = { userId: resolved.user.id, sessionId: resolved.session.id, authAt, expiresAt: resolved.session.expiresAt };
   const headers = hubHeaders(c.req.raw.headers, c.env, identity, await grantsOf(c));
   const stub = c.env.ADMIN_MONITOR.get(c.env.ADMIN_MONITOR.idFromName(ADMIN_MONITOR_HUB));
