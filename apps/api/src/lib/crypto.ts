@@ -51,6 +51,12 @@ function timingSafeEqual(a: Uint8Array, b: Uint8Array): boolean {
   return diff === 0;
 }
 
+/** Whether a secret sent is the expected one. Their digests are compared, so the time tells neither where they differ nor how long the expected one is. */
+export async function sameSecret(sent: string, expected: string): Promise<boolean> {
+  const [a, b] = await Promise.all([sent, expected].map((s) => crypto.subtle.digest('SHA-256', enc.encode(s))));
+  return timingSafeEqual(new Uint8Array(a!), new Uint8Array(b!));
+}
+
 async function pbkdf2(password: string, salt: Uint8Array, iterations: number): Promise<Uint8Array> {
   const key = await crypto.subtle.importKey('raw', enc.encode(password), 'PBKDF2', false, ['deriveBits']);
   const bits = await crypto.subtle.deriveBits({ name: 'PBKDF2', hash: 'SHA-256', salt, iterations }, key, 256);
@@ -73,5 +79,5 @@ export async function verifyPassword(password: string, stored: string): Promise<
   return timingSafeEqual(actual, fromB64url(hashStr));
 }
 
-/** Hash computed for unknown users so login timing does not reveal account existence. */
-export const DUMMY_HASH = 'pbkdf2$sha256$1000$AAAAAAAAAAAAAAAAAAAAAA$AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA';
+/** Checked for unknown users so login timing does not reveal account existence. `iterations`: what a new password is hashed with. */
+export const dummyHash = (iterations: number) => `pbkdf2$sha256$${iterations}$AAAAAAAAAAAAAAAAAAAAAA$AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA`;
