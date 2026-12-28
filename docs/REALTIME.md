@@ -40,7 +40,7 @@
 3. **세션 쿠키**를 `resolveSession(c, 'user', { touch: false })`로 확인한다. 없거나 만료됐거나, 계정이 활성이 아니면 401.
    - 관리자 콘솔 세션(`kind = 'admin'`)으로는 열리지 않는다.
    - `touch: false`: 열린 페이지가 세션 만료를 늦추지 않는다.
-4. 회원·IP마다 1분에 30회까지(`rt-ws:<user>:<ip>`).
+4. 회원·IP마다 1분에 30회까지(`rt-ws:<user>:<ip>`, IPv6는 /64마다).
 5. API가 확인한 `{ userId, sessionId, authAt, expiresAt }`를 내부 헤더(`x-jc-identity`)에 넣고, `x-jc-internal`(INTERNAL_SECRET)과 함께 허브로 넘긴다. **페이지는 자기가 누구인지 말하지 않는다.** 브라우저가 보낸 같은 이름의 헤더는 덮어쓰이고, 허브는 내부 비밀값이 없는 요청을 403으로 거절한다.
 
 허브(`open`):

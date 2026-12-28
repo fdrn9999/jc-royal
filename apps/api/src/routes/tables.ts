@@ -7,7 +7,7 @@ import { requireUser } from '../lib/auth';
 import { badgesFor, type Badge } from '../lib/badges';
 import { sha256 } from '../lib/crypto';
 import { fail, parseBody } from '../lib/http';
-import { clientIp, rateLimit } from '../lib/rate-limit';
+import { clientNetwork, rateLimit } from '../lib/rate-limit';
 import { sendToAll } from '../lib/realtime';
 import { roomCall } from '../lib/room';
 import { hasRoomAccess, issueRoomAccess } from '../lib/room-access';
@@ -222,9 +222,9 @@ export const tableRoutes = new Hono<AppEnv>()
   .post('/:id/access', async (c) => {
     const body = await parseBody(c, TableAccessSchema);
     const me = c.var.user!;
-    // Every attempt counts, per account and per address, so codes cannot be guessed by trying.
+    // Every attempt counts, per account and per network, so codes cannot be guessed by trying.
     await rateLimit(c, `join-code:${me.id}`, 10, 10 * 60_000);
-    await rateLimit(c, `join-code-ip:${clientIp(c)}`, 30, 10 * 60_000, { perIp: true });
+    await rateLimit(c, `join-code-ip:${clientNetwork(c)}`, 30, 10 * 60_000, { perIp: true });
     const t = await c.var.db.query.tables.findFirst({ where: and(eq(schema.tables.id, c.req.param('id')), ne(schema.tables.status, 'closed')) });
     if (!t) fail(404, 'not_found', 'table not found');
     if (!t.isPrivate || (t.roomType === 'member' && t.createdBy === me.id)) return c.json({ ok: true });
@@ -246,7 +246,7 @@ export const tableSocket: Handler<AppEnv> = async (c) => {
   const resolved = await resolveSession(c, 'user');
   if (!resolved) fail(401, 'unauthorized', 'login required');
   const authAt = Date.now();
-  await rateLimit(c, `ws:${resolved.user.id}:${clientIp(c)}`, 60, 60 * 1000);
+  await rateLimit(c, `ws:${resolved.user.id}:${clientNetwork(c)}`, 60, 60 * 1000);
   const tableId = c.req.param('id')!;
   const t = await c.var.db.query.tables.findFirst({ where: and(eq(schema.tables.id, tableId), ne(schema.tables.status, 'closed')) });
   if (!t) fail(404, 'not_found', 'table not found');

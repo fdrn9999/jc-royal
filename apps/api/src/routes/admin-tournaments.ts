@@ -38,6 +38,7 @@ import { fail, isPreview, parseBody } from '../lib/http';
 import { queuePush } from '../lib/notify';
 import { pick } from '../lib/pick';
 import { roomCall } from '../lib/room';
+import { containsSql } from '../lib/search';
 import {
   cancelTournament,
   coordinatorCall,
@@ -296,8 +297,8 @@ export const adminTournamentRoutes = new Hono<AppEnv>()
       binds.push(status);
     }
     if (q) {
-      where.push(`(tn.name LIKE ? ESCAPE '\\' OR tn.id = ?)`);
-      binds.push(`%${q.replace(/[\\%_]/g, (m) => `\\${m}`)}%`, q);
+      where.push(`(${containsSql('tn.name')} OR tn.id = ?)`);
+      binds.push(q, q);
     }
     if (c.req.query('recovery') === '1') {
       where.push(RECOVERY_SQL);

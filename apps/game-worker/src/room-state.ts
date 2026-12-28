@@ -255,6 +255,8 @@ export interface UnrecordedHand {
   botStats?: BotStatsFlush[];
   /** A tournament's hand: its tournament and what it was dealt under (absent: a cash hand). */
   tournament?: { id: string; meta: TournamentHandMeta };
+  /** D1 has the hand, but not all that is counted from it: which extra write for that comes next, from 1 (absent: not recorded yet). */
+  recounts?: number;
 }
 
 export class CommandError extends Error {

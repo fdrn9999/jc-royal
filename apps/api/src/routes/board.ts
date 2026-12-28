@@ -1,6 +1,6 @@
 import { schema } from '@jc/db';
 import { CommentCreateSchema, CommentInputSchema, PostInputSchema, publicRole, shownVip, type AuthorDto, type CommentDto, type MyCommentDto, type PostDetailDto, type PostListItemDto, type PostPageDto } from '@jc/types';
-import { and, count, desc, eq, inArray, like, or, sql } from 'drizzle-orm';
+import { and, count, desc, eq, inArray, or, sql } from 'drizzle-orm';
 import { alias } from 'drizzle-orm/sqlite-core';
 import { Hono, type Context } from 'hono';
 import type { AppEnv } from '../env';
@@ -9,6 +9,7 @@ import { badgesFor, type Badge } from '../lib/badges';
 import { handReviews } from '../lib/community';
 import { fail, parseBody } from '../lib/http';
 import { rateLimit } from '../lib/rate-limit';
+import { contains } from '../lib/search';
 import { refusePostingInMaintenance } from '../lib/service';
 
 const PAGE_SIZE = 20;
@@ -141,9 +142,9 @@ export async function recountComments(c: Context<AppEnv>, postId: string) {
 export const boardRoutes = new Hono<AppEnv>()
   .use('*', requireUser)
   .get('/posts', async (c) => {
-    const page = Math.max(1, Number(c.req.query('page') ?? 1) || 1);
+    const page = Math.min(Math.max(Math.floor(Number(c.req.query('page') ?? 1)) || 1, 1), 100_000);
     const q = (c.req.query('q') ?? '').trim().slice(0, 50);
-    const search = q ? or(like(schema.posts.title, `%${q}%`), like(schema.posts.body, `%${q}%`)) : undefined;
+    const search = q ? or(contains(schema.posts.title, q), contains(schema.posts.body, q)) : undefined;
     const regular = and(eq(schema.posts.status, 'visible'), eq(schema.posts.isNotice, false), search);
     const [notices, posts, total] = await Promise.all([
       page === 1 ? listItems(c, and(eq(schema.posts.status, 'visible'), eq(schema.posts.isNotice, true)), 10, 0) : Promise.resolve([]),

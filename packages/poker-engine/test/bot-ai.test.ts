@@ -11,6 +11,7 @@ import { decideLegacy } from '../sim/legacy-bot';
 import { seeded } from '../sim/rng';
 import { personaOf } from '../src/ai/persona';
 import {
+  addCounters,
   BOT_AUTO_STYLES,
   BOT_LEVELS,
   BOT_STYLES,
@@ -440,6 +441,214 @@ describe('Bot AI 2.0: big opens, all-ins and overbets', () => {
   }, 120_000);
 });
 
+describe('Bot AI 2.2: only the chips that can be won or lost', () => {
+  const raised = (v: BotView, level: BotLevel, opts?: Parameters<typeof bot>[1]) => spotMix(v, bot(level, opts));
+
+  // The big blind (seat 2) has 20BB and so has everybody but the button, who puts `x` chips in: all of a stack that size,
+  // or a raise from a stack that keeps something behind.
+  const shortBb = (x: number, keeps = 0, sb: 'fold' | 'allin' = 'fold') => (hole: string) =>
+    viewAt(2, 6, { 2: hole }, [...FOLD_TO_BTN, keeps ? [0, 'raise', x] : [0, 'allin'], [1, sb]], { stacks: [x + keeps, 200, 200, 200, 200, 200] });
+
+  it('answers a shove by the stack it can lose, not by the one behind the shove', async () => {
+    for (const level of BOT_LEVELS) {
+      const own = await rangeMix(shortBb(200), bot(level));
+      const covered: Mix[] = [];
+      for (const x of [1000, 4000]) covered.push(await rangeMix(shortBb(x), bot(level)));
+      console.log(`${level}: a 20BB big blind defends ${pct(own.defend)} against a 20BB shove, ${covered.map((m) => pct(m.defend)).join(' and ')} against 100BB and 400BB`);
+      // The same 190 chips for the same 215 in the middle: 46.9% is needed, and seven-deuce has 35% even against any two.
+      expect(covered.map((m) => m.fold)).toEqual([own.fold, own.fold]);
+      expect(raised(await shortBb(4000)('7c 2d'), level).fold).toBeGreaterThan(0.97);
+    }
+  }, 120_000);
+
+  it('takes a raise that puts everybody else all in for the shove it is', async () => {
+    for (const level of BOT_LEVELS) {
+      const shove = await rangeMix(shortBb(200), bot(level));
+      const raise = await rangeMix(shortBb(250, 3750), bot(level));
+      console.log(`${level}: a 20BB big blind defends ${pct(raise.defend)} against a raise to 25BB from a 400BB stack`);
+      expect(raise.fold).toBe(shove.fold);
+      // A small blind who puts its 20BB in as well has called an all-in, not an open.
+      expect((await rangeMix(shortBb(250, 3750, 'allin'), bot(level), 1)).fold).toBe((await rangeMix(shortBb(200, 0, 'allin'), bot(level), 1)).fold);
+    }
+  }, 120_000);
+
+  it('gives a 400BB shove over 100BB stacks the answer a 100BB shove gets, with a record of the shover and without', async () => {
+    // Under the gun (seat 3) shoves; the next player has 100BB like the rest of the table.
+    const next = (x: number) => (hole: string) => viewAt(4, 6, { 4: hole }, [[3, 'allin']], { stacks: [1000, 1000, 1000, x, 1000, 1000] });
+    const record = { stats: { 3: counters({ hands: 400, vpipOpp: 400, vpip: 24, pfr: 24, opens: 24, jams: 24 }) } };
+    for (const level of BOT_LEVELS) {
+      for (const opts of [undefined, record]) {
+        const own = await rangeMix(next(1000), bot(level, opts));
+        const covered = await rangeMix(next(4000), bot(level, opts));
+        console.log(`${level}${opts ? ', with a record' : ''}: calls ${pct(own.defend)} of hands against a 100BB shove, ${pct(covered.defend)} against 400BB`);
+        expect(covered.fold).toBe(own.fold);
+      }
+    }
+  }, 120_000);
+
+  it('goes by the stacks still in the hand: a deep small blind who folded to the shove changes nothing', async () => {
+    const throughDeep = (hole: string) =>
+      viewAt(2, 6, { 2: hole }, [...FOLD_TO_BTN, [0, 'allin'], [1, 'fold']], { stacks: [4000, 4000, 200, 200, 200, 200] });
+    for (const level of BOT_LEVELS) expect((await rangeMix(throughDeep, bot(level))).fold).toBe((await rangeMix(shortBb(4000), bot(level))).fold);
+  }, 120_000);
+
+  it('reads an ordinary raise as one, also when it happens to put the last player left all in', async () => {
+    // Under the gun opens to 3BB with 100BB behind it; everybody folds to a big blind that has 3BB in all, or 100BB.
+    const open = async (bb: number) => {
+      const v = await viewAt(
+        2,
+        6,
+        { 2: 'Ks 8d' },
+        [
+          [3, 'raise', 30],
+          [4, 'fold'],
+          [5, 'fold'],
+          [0, 'fold'],
+          [1, 'fold'],
+        ],
+        { stacks: [1000, 1000, bb, 1000, 1000, 1000] },
+      );
+      const s = readSpot('expert', v, seeded(1));
+      return equityOf(s, s.opps);
+    };
+    expect(await open(30)).toBe(await open(1000));
+  });
+
+  it('prices a shove after the flop by its own stack as well', async () => {
+    // Heads-up, a 3BB open called; the big blind has 17BB left on the flop, checks, and the button shoves.
+    const board = 'Kd 8c 3h 2s Jh';
+    const flop = (x: number) => (hole: string) =>
+      viewAt(1, 2, { 1: hole }, [[0, 'raise', 30], [1, 'call'], [1, 'check'], [0, 'allin']], { stacks: [x, 200], board });
+    // The same with a small blind as short who calls the shove first; 13BB into 21BB is a bet of about half the pot to both.
+    const flopCalled = (x: number) => (hole: string) =>
+      viewAt(2, 3, { 2: hole }, [[0, 'raise', 70], [1, 'call'], [2, 'call'], [1, 'check'], [2, 'check'], [0, 'allin'], [1, 'allin']], { stacks: [x, 200, 200], board });
+    for (const level of BOT_LEVELS) {
+      const own = await rangeMix(flop(200), bot(level), 3, board);
+      const covered = await rangeMix(flop(2000), bot(level), 3, board);
+      console.log(`${level}: 17BB behind on K83 defends ${pct(own.defend)} against 17BB, ${pct(covered.defend)} against 197BB`);
+      expect(covered.fold).toBe(own.fold);
+      expect(raised(await flop(2000)('9s 4d'), level).fold).toBeGreaterThan(0.97);
+      expect((await rangeMix(flopCalled(2000), bot(level), 1, board)).fold).toBe((await rangeMix(flopCalled(200), bot(level), 1, board)).fold);
+    }
+  }, 120_000);
+
+  // 40BB all round: the cutoff opens to 2.5BB, the button calls and a blind shoves.
+  const squeezed = (hole: string, blinds: Step[], stacks = [400, 400, 400, 400, 400, 400]) =>
+    viewAt(5, 6, { 5: hole }, [[3, 'fold'], [4, 'fold'], [5, 'raise', 25], [0, 'call'], ...blinds], { stacks });
+
+  it('counts a caller of the open against an all-in only once that player has called the all-in', async () => {
+    const oneShove: Step[] = [
+      [1, 'fold'],
+      [2, 'allin'],
+    ];
+    const andCall: Step[] = [
+      [1, 'allin'],
+      [2, 'call'],
+    ];
+    for (const level of ['normal', 'hard', 'expert'] as const) {
+      // 375 to win 455 needs 45.2%; jacks have about 52% against the shover, 41% when the button is counted as well.
+      const jacks = raised(await squeezed('Jh Jd', oneShove), level);
+      const tens = raised(await squeezed('Th Td', oneShove), level);
+      const tensThreeWay = raised(await squeezed('Th Td', andCall), level);
+      const air = raised(await squeezed('8h 7d', oneShove), level);
+      // The same between two 200BB stacks: the raise to 45BB puts only the opener all in.
+      const pinned = raised(await squeezed('Jh Jd', [[1, 'fold'], [2, 'raise', 450]], [2000, 400, 2000, 400, 400, 400]), level);
+      console.log(`${level}: opener facing a 40BB squeeze: JJ ${show(jacks)} | TT ${show(tens)} | TT with a caller of the shove ${show(tensThreeWay)} | JJ all in alone ${show(pinned)}`);
+      expect(jacks.call).toBeGreaterThan(0.8);
+      expect(readSpot(level, await squeezed('Jh Jd', oneShove), seeded(1)).behind).toBe(1);
+      expect(pinned.fold).toBeLessThan(0.2);
+      expect(tensThreeWay.call).toBeLessThan(tens.call - 0.2);
+      expect(air.fold).toBeGreaterThan(0.97);
+    }
+  }, 60_000);
+
+  it('counts a player who still has a flop shove to answer among those behind, not among the callers', async () => {
+    // The cutoff opens to 3BB, the button and a 12.5BB big blind call; on K83 the big blind shoves a pot-sized 9.5BB.
+    const flop = (seat: number, hole: string, more: Step[]) =>
+      viewAt(seat, 6, { [seat]: hole }, [[3, 'fold'], [4, 'fold'], [5, 'raise', 30], [0, 'call'], [1, 'fold'], [2, 'call'], [2, 'allin'], ...more], {
+        stacks: [1000, 1000, 125, 1000, 1000, 1000],
+        board: 'Kd 8c 3h 2s Jh',
+      });
+    for (const level of ['normal', 'hard', 'expert'] as const) {
+      // 95 to win 190 needs 33.3%; eights with an ace have 38% against the shover, 27% when the button is counted as well.
+      const toAct = raised(await flop(5, 'As 8s', []), level);
+      // On the button, after the cutoff has called: only 25% is needed now, and still it calls less often.
+      const called = raised(await flop(0, 'As 8s', [[5, 'call']]), level);
+      const air = raised(await flop(5, 'Qc Tc', []), level);
+      console.log(`${level}: A8 on K83 against a big blind shove: the button still to act ${show(toAct)} | on the button after a call ${show(called)}`);
+      expect(toAct.call).toBeGreaterThan(0.25);
+      expect(called.call).toBeLessThan(toAct.call - 0.1);
+      expect(air.fold).toBeGreaterThan(0.95);
+    }
+  }, 60_000);
+
+  // Under the gun has 12BB and shoves, the next player calls; everybody else has 100BB.
+  const overShove = (hole: string, hijack: Step, stacks = [1000, 1000, 1000, 120, 1000, 1000]) =>
+    viewAt(2, 6, { 2: hole }, [[3, 'allin'], hijack, [5, 'fold'], [0, 'fold'], [1, 'fold']], { stacks });
+
+  it('raises over an all-in while another player can call more, and never when nobody can', async () => {
+    for (const level of BOT_LEVELS) {
+      const caller = raised(await overShove('Ah Ad', [4, 'call']), level);
+      const alone = raised(await overShove('Ah Ad', [4, 'fold']), level);
+      const callerAllIn = raised(await overShove('Ah Ad', [4, 'call'], [1000, 1000, 1000, 120, 120, 1000]), level);
+      console.log(`${level}: aces over a 12BB all-in: with a 100BB caller ${show(caller)} | alone ${show(alone)} | caller all in too ${show(callerAllIn)}`);
+      expect(caller.raise).toBeGreaterThan(0.9);
+      expect(alone.call).toBe(1);
+      expect(callerAllIn.call).toBe(1);
+    }
+  }, 60_000);
+
+  it('thinks of an all-in player as staying with everything when it raises, and of the other as folding the weak part', async () => {
+    // The cutoff opens to 3BB, the button and a 12.5BB big blind call; on K83 the big blind shoves, the button still to act.
+    const v = await viewAt(5, 6, { 5: 'Ah Kh' }, [[3, 'fold'], [4, 'fold'], [5, 'raise', 30], [0, 'call'], [1, 'fold'], [2, 'call'], [2, 'allin']], {
+      stacks: [1000, 1000, 125, 1000, 1000, 1000],
+      board: 'Kd 8c 3h 2s Jh',
+    });
+    const s = readSpot('expert', v, seeded(1));
+    const now = (seat: number) => equityOf({ ...s, rand: seeded(2) }, s.opps.filter((o) => o.seat === seat));
+    const raising = (seat: number) => equityIfRaised({ ...s, rand: seeded(2), opps: s.opps.filter((o) => o.seat === seat) });
+    expect(raising(2)).toBe(now(2));
+    expect(raising(0)).toBeLessThan(now(0) - 0.03);
+  });
+
+  it('never raises an all-in player as a bluff', async () => {
+    // Under the gun shoves 4BB: a size the big blind would 3-bet as a bluff now and then if the raiser could still fold.
+    const small = (hole: string) => overShove(hole, [4, 'call'], [1000, 1000, 1000, 40, 1000, 1000]);
+    for (const level of BOT_LEVELS)
+      for (const hole of ['Th 9h', '9h 8h', '8h 7h', '7h 6h', '6h 5h', '5h 4h']) expect(raised(await small(hole), level, { style: 'lag' }).raise, `${level} ${hole}`).toBeLessThan(0.05);
+  }, 60_000);
+
+  it('raises the nuts over an all-in on the river when the caller has chips left', async () => {
+    // Three to the river for 3BB each; under the gun shoves its last 17BB, the next player calls with 80BB behind.
+    const river = (hole: string, stacks: number[]) =>
+      viewAt(
+        2,
+        6,
+        { 2: hole },
+        [
+          [3, 'raise', 30],
+          [4, 'call'],
+          [5, 'fold'],
+          [0, 'fold'],
+          [1, 'fold'],
+          [2, 'call'],
+          ...([2, 3, 4, 2, 3, 4, 2] as const).map((seat): Step => [seat, 'check']),
+          [3, 'allin'],
+          [4, 'call'],
+        ],
+        { stacks, board: 'Ah Kh Qh 7c 2d' },
+      );
+    for (const level of BOT_LEVELS) {
+      const nuts = raised(await river('Jh Th', [1000, 1000, 1000, 200, 1000, 1000]), level);
+      const nobody = raised(await river('Jh Th', [1000, 1000, 1000, 200, 200, 1000]), level);
+      console.log(`${level}: a royal flush over a river all-in: caller with 80BB behind ${show(nuts)} | caller all in too ${show(nobody)}`);
+      expect(nuts.raise).toBeGreaterThan(0.5);
+      expect(nuts.fold).toBe(0);
+      expect(nobody.call).toBe(1);
+    }
+  }, 60_000);
+});
+
 describe('Bot AI 2.0: 4-bets and reads before the flop', () => {
   // Six seats: under the gun (seat 3) opens 2.5BB, the button (seat 0) 3-bets to 8BB, the blinds fold.
   const utgVs3Bet = (hole: string, stacks?: number[]) =>
@@ -710,6 +919,39 @@ describe('Bot AI 2.0: public statistics', () => {
     expect(b.get(0)).toMatchObject({ opens: 0, postBetOpp: 1, postBets: 1, overbets: 1, sawFlop: 1 });
     expect(b.get(1)).toMatchObject({ postBetOpp: 2, foldToOverbetOpp: 1, foldToOverbet: 1, sawFlop: 1 });
   });
+
+  it('counts a raise that puts everybody else all in as the shove it is', async () => {
+    // Under the gun (seat 3) puts `to` in, the others have 100BB unless the big blind gets more, and everybody folds.
+    const stacks = (own: number, bbStack = 1000) => [1000, 1000, bbStack, own, 1000, 1000];
+    const step = (own: number, to: number): Step => (to < own ? [3, 'raise', to] : [3, 'allin']);
+    const hand = async (own: number, to: number, bbStack?: number) => {
+      const h = deal(6, {}, { stacks: stacks(own, bbStack) });
+      await play(h, [step(own, to), ...[4, 5, 0, 1, 2].map((seat): Step => [seat, 'fold'])]);
+      return handCounters(facts(h, stacks(own, bbStack))).get(3)!;
+    };
+    expect([(await hand(4000, 990)).jams, (await hand(4000, 1000)).jams, (await hand(4000, 1010)).jams]).toEqual([0, 1, 1]);
+    // While another deep stack can still answer, it is a raise like any other. Once that player has folded, it is a shove.
+    expect((await hand(4000, 1010, 4000)).jams).toBe(0);
+    const deep = deal(6, {}, { stacks: [4000, 1000, 1000, 4000, 1000, 1000] });
+    await play(deep, [[3, 'fold'], [4, 'fold'], [5, 'fold'], [0, 'raise', 1010], [1, 'fold'], [2, 'fold']]);
+    expect(handCounters(facts(deep, [4000, 1000, 1000, 4000, 1000, 1000])).get(0)!.jams).toBe(1);
+    // A posted blind is part of the stack that can call: 99.5BB does not cover the big blind's 99 + 1.
+    const blind = deal(3, {}, { stacks: [1000, 4000, 1000] });
+    await play(blind, [[0, 'fold'], [1, 'raise', 995], [2, 'fold']]);
+    expect(handCounters(facts(blind, [1000, 4000, 1000])).get(1)!.jams).toBe(0);
+    // Whoever does it every hand is called as wide as somebody who goes all in with 100BB every hand.
+    const calls = async (level: BotLevel, own: number, to: number, hands: number) => {
+      const stats = { 3: emptyCounters() };
+      for (let i = 0; i < hands; i++) addCounters(stats[3], await hand(own, to));
+      return (await rangeMix((hole) => viewAt(4, 6, { 4: hole }, [step(own, to)], { stacks: stacks(own) }), bot(level, { stats }), 1)).defend;
+    };
+    for (const level of ['normal', 'hard', 'expert'] as const) {
+      const [unknown, known, shover] = [await calls(level, 4000, 1010, 0), await calls(level, 4000, 1010, 60), await calls(level, 1000, 1000, 60)];
+      console.log(`${level}: calls a raise to 101BB from 400BB with ${pct(unknown)} of hands, ${pct(known)} after 60 of them in a row (all-ins with 100BB: ${pct(shover)})`);
+      expect(known, level).toBe(shover);
+      expect(known, level).toBeGreaterThan(unknown + 0.1);
+    }
+  }, 60_000);
 
   it('counts a chance to 3-bet only when the player could have raised', async () => {
     // Heads-up, equal stacks: the button moves all in and the big blind can only call or fold.
@@ -1080,6 +1322,10 @@ describe('Bot AI 2.0: fairness and safety', () => {
             const seat = h.seatOf(actor)!;
             const req = decideBot(t.levels[seat]!, v, rand, { style: t.styles[seat], stats });
             if (req.type === 'fold') expect(v.legal.some((o) => o.type === 'check')).toBe(false);
+            // More than the bet goes in only while somebody can still call it.
+            const bet = Math.max(...v.seats!.map((s) => s.streetBet));
+            const to = req.type === 'allin' ? v.stack + v.streetBet : (req.amount ?? 0);
+            if (to > bet) expect(v.seats!.some((s) => s.seat !== seat && s.inHand && !s.folded && s.stack + s.streetBet > bet), JSON.stringify({ req, seats: v.seats })).toBe(true);
             const r = await h.act(actor, req, `f${step}`, 10 + step);
             expect(r.ok, JSON.stringify({ req, legal: v.legal })).toBe(true);
             expect(h.totalChips()).toBe(total);
@@ -1095,6 +1341,48 @@ describe('Bot AI 2.0: fairness and safety', () => {
     expect(actions).toBeGreaterThan(200);
   }, 300_000);
 
+  it('never reads a card it cannot see: with the other hands and the rest of the deck dealt anew, every view and decision stays', async () => {
+    const shuffled = (deck: readonly Card[], seed: number, keep: readonly Card[] = []) => {
+      const rand = seeded(seed);
+      const at = deck.flatMap((x, i) => (keep.includes(x) ? [] : [i]));
+      const out = [...deck];
+      for (let i = at.length - 1; i > 0; i--) {
+        const j = Math.floor(rand() * (i + 1));
+        [out[at[i]!], out[at[j]!]] = [out[at[j]!]!, out[at[i]!]!];
+      }
+      return out;
+    };
+    let decisions = 0;
+    await fc.assert(
+      fc.asyncProperty(tableArb, async (t) => {
+        const stats = new Map(t.stats.map((a, seat) => [seat, unpackCounters(a)]));
+        const seats = t.players.map((seatIndex, i) => ({ playerId: `b${seatIndex}`, seatIndex, stack: t.stacks[i]!, displayName: `B${seatIndex}` }));
+        const done: [actor: string, req: ActionRequest][] = [];
+        // Who acts after the decisions made so far, and what that player sees; null when nobody has one left.
+        const next = async (deck: readonly Card[]) => {
+          const h = HandEngine.start({ handId: 'unseen', rules: { maxSeats: t.maxSeats, smallBlind: 5, bigBlind: 10, turnMs: 20_000 }, seats, buttonSeat: t.button, now: 1, deck });
+          for (const [i, [actor, req]] of done.entries()) expect((await h.act(actor, req, `u${i}`, 10 + i)).ok).toBe(true);
+          const actor = h.isSettled || h.isStalled() ? null : h.actorId();
+          return actor && { actor, seat: h.seatOf(actor)!, v: botView(h, actor, 10)! };
+        };
+        const deck = shuffled(standardDeck(), t.seed);
+        for (let now = await next(deck); now; now = await next(deck)) {
+          const { actor, seat, v } = now;
+          const again = await next(shuffled(deck, t.seed + 1 + done.length, [...v.hole, ...v.board]));
+          expect(again).toEqual(now);
+          const decide = (view: BotView) => decideBot(t.levels[seat]!, view, seeded(t.seed + done.length), { style: t.styles[seat], stats });
+          const req = decide(v);
+          expect(decide((again as typeof now).v)).toEqual(req);
+          done.push([actor, req]);
+          decisions++;
+        }
+      }),
+      { numRuns: 150 },
+    );
+    console.log(`unseen cards dealt anew: ${decisions} decisions`);
+    expect(decisions).toBeGreaterThan(200);
+  }, 300_000);
+
   it('keeps working on broken statistics, and names its strategy and styles stably', async () => {
     const v = await viewAt(2, 6, { 2: 'Jh Td' }, [...FOLD_TO_BTN, [0, 'raise', 25], [1, 'fold']]);
     const broken = { ...emptyCounters(), hands: Number.NaN, vpipOpp: -5, vpip: Number.POSITIVE_INFINITY, postBetOpp: -1, overbets: 9e9 } as Counters;
@@ -1102,7 +1390,7 @@ describe('Bot AI 2.0: fairness and safety', () => {
       const r = decideBot(level, v, seeded(1), { stats: { 0: broken } });
       expect(['fold', 'call', 'raise', 'allin']).toContain(r.type);
     }
-    expect(STRATEGY_VERSION).toBe('bot-ai-2.1');
+    expect(STRATEGY_VERSION).toBe('bot-ai-2.2');
     const styles = new Set(Array.from({ length: 100 }, (_, i) => styleFor(`bot-${i}`)));
     // Only the auto styles, the hash as it was before 'casual' (an account set to no style keeps the one it had).
     expect([...styles].sort()).toEqual([...BOT_AUTO_STYLES].sort());

@@ -18,7 +18,7 @@
 | `sessions` | 토큰 SHA-256 해시, IP(`cf-connecting-ip`), User-Agent(300자), 생성·마지막 사용·만료 시각, 자동 로그인 여부 | 회원·관리자 세션 공용 |
 | `email_verifications` | 이메일, 인증번호 해시(`sha256(email:code)`), 만료 시각 | 가입 전 단계 |
 | `password_resets` | 토큰 해시, 회원 ID, 만료 시각(30분) | |
-| `rate_limits` | 키에 IP·이메일·회원 ID가 들어간다(`login-acct:<email>`, `verify-ip:<ip>` 등), 집계 시작 시각, 횟수 | 가장 긴 집계 창은 1시간 |
+| `rate_limits` | 키에 IP·이메일·회원 ID가 들어간다(`login-acct:<email>`, `login-acct-net:<email>:<ip>`, `verify-ip:<ip>` 등, IPv6는 /64까지만, `login-acct-net`·`admin-login-net`은 /48까지만), 집계 시작 시각, 횟수 | 가장 긴 집계 창은 1시간 |
 | `chip_ledger`, `hands`, `hand_players`, `table_sessions` | 회원 ID, 칩 증감, 핸드 기록, 좌석 기록 | 칩 보존 검증의 근거. 핸드 기록은 계속 남으므로 플레이어를 회원 ID로만 적는다(엔진 로그에서도 닉네임을 뺀다, `apps/game-worker/src/settlement.ts`). 그전에 저장된 핸드는 3절 |
 | `tables`, `tournaments`, `tournament_entries`, `refill_claims`, `reconciliation_events` | 방·토너먼트를 만든 회원 ID와 그 이름, 토너먼트 참가자·우승자 회원 ID와 순위, 무료 칩을 받은 회원 ID·시각·금액, 정합성 이벤트가 가리키는 회원 ID | 웹이 방 이름으로 `<닉네임>님의 방`을 제안하므로 이름에 닉네임이 들어 있는 일이 많다. 탈퇴 때 바꾼다(3절) |
 | `posts`, `comments`, `post_hands` | 작성자 ID, 본문 | 회원이 지우면 `status='deleted'`로 숨김(행은 남음) |

@@ -24,14 +24,14 @@ import type { AppEnv, AuthUser, Env } from '../env';
 import { adminMonitorTableChanged } from '../lib/admin-monitor';
 import { requireUser } from '../lib/auth';
 import { sendMessages } from '../lib/community';
-import { DUMMY_HASH, hashPassword, randomToken, sha256, verifyPassword } from '../lib/crypto';
+import { dummyHash, hashPassword, randomToken, sha256, verifyPassword } from '../lib/crypto';
 import { fail, parseBody } from '../lib/http';
 import { mailEnabled, passwordResetMail, sendMail, verificationCodeMail } from '../lib/mail';
 import { inboxSignIn } from '../lib/inbox';
 import { notices } from '../lib/notices';
 import { saveSignupConsent } from '../lib/notification-settings';
 import { setPassword } from '../lib/password';
-import { clientIp, rateLimit } from '../lib/rate-limit';
+import { clientIp, clientNetwork, rateLimit } from '../lib/rate-limit';
 import { realtimeOutboxSend, realtimeToUsers } from '../lib/realtime';
 import { checkReferralCode, findReferrer, recordReferral, settleReferral } from '../lib/referral';
 import { refuseSignInInMaintenance } from '../lib/service';
@@ -105,7 +105,7 @@ export const authRoutes = new Hono<AppEnv>()
   .post('/email-verification/request', async (c) => {
     const body = await parseBody(c, EmailVerificationRequestSchema);
     if (!emailVerificationOn(c.env)) fail(400, 'verification_off', 'email verification is not enabled');
-    await rateLimit(c, `verify-ip:${clientIp(c)}`, 20, HOUR, { perIp: true });
+    await rateLimit(c, `verify-ip:${clientNetwork(c)}`, 20, HOUR, { perIp: true });
     // Per-address cap so nobody can flood an inbox.
     await rateLimit(c, `verify-email:${body.email}`, 5, HOUR);
     const db = c.var.db;
@@ -147,7 +147,7 @@ export const authRoutes = new Hono<AppEnv>()
   })
   .post('/email-verification/confirm', async (c) => {
     const body = await parseBody(c, EmailVerificationConfirmSchema);
-    await rateLimit(c, `verify-confirm:${clientIp(c)}`, 60, HOUR, { perIp: true });
+    await rateLimit(c, `verify-confirm:${clientNetwork(c)}`, 60, HOUR, { perIp: true });
     const db = c.var.db;
     const ev = schema.emailVerifications;
     const now = Date.now();
@@ -172,7 +172,7 @@ export const authRoutes = new Hono<AppEnv>()
     return c.json({ verificationToken: token, expiresInMinutes: PROOF_MINUTES });
   })
   .post('/register', async (c) => {
-    await rateLimit(c, `register:${clientIp(c)}`, 10, HOUR, { perIp: true });
+    await rateLimit(c, `register:${clientNetwork(c)}`, 10, HOUR, { perIp: true });
     const body = await parseBody(c, RegisterSchema);
     await refuseSignInInMaintenance(c);
     if (ageOn(body.birthDate, isoDate()) < MIN_SIGNUP_AGE) fail(400, 'underage', `members must be ${MIN_SIGNUP_AGE} or older`);
@@ -265,16 +265,20 @@ export const authRoutes = new Hono<AppEnv>()
   })
   /** The signup form's check of a referral code (lib/referral.ts): whose it is and what it gives now. */
   .get('/referral/:code', async (c) => {
-    await rateLimit(c, `referral-code:${clientIp(c)}`, 30, 60_000, { perIp: true });
+    await rateLimit(c, `referral-code:${clientNetwork(c)}`, 30, 60_000, { perIp: true });
     return c.json(await checkReferralCode(c.env.DB, c.req.param('code').slice(0, 40)));
   })
   .post('/login', async (c) => {
     const body = await parseBody(c, LoginSchema);
-    await rateLimit(c, `login-ip:${clientIp(c)}`, 30, 15 * 60 * 1000, { perIp: true });
-    await rateLimit(c, `login-acct:${body.email}`, 10, 15 * 60 * 1000);
+    await rateLimit(c, `login-ip:${clientNetwork(c)}`, 30, 15 * 60 * 1000, { perIp: true });
+    // Per address and network, so the wrong passwords of a stranger who knows an address do not keep its owner out.
+    // By /48, because one IPv6 line has many /64 networks: ten of them, counted one by one, would reach the next limit.
+    await rateLimit(c, `login-acct-net:${body.email}:${clientNetwork(c, 48)}`, 10, 15 * 60 * 1000);
+    // Per address from everywhere, so guessing from many networks ends as well. A try refused above is not counted here: keeping the owner out takes ten networks.
+    await rateLimit(c, `login-acct:${body.email}`, 100, 15 * 60 * 1000);
     const u = await c.var.db.query.users.findFirst({ where: eq(schema.users.email, body.email) });
     // A table bot's account has no password: it is refused like an unknown address.
-    const ok = await verifyPassword(body.password, u && !u.isBot ? u.passwordHash : DUMMY_HASH);
+    const ok = await verifyPassword(body.password, u && !u.isBot ? u.passwordHash : dummyHash(Number(c.env.PBKDF2_ITERATIONS)));
     if (!u || u.isBot || !ok || u.status === 'deleted') fail(401, 'invalid_credentials', 'email or password is incorrect');
     if (u.status === 'suspended') fail(403, 'suspended', u.suspendedReason ?? 'account suspended');
     // After the password check, so the refusal tells nothing to someone who does not know it.
@@ -291,7 +295,7 @@ export const authRoutes = new Hono<AppEnv>()
   })
   .post('/password-reset/request', async (c) => {
     const body = await parseBody(c, ResetRequestSchema);
-    await rateLimit(c, `reset:${clientIp(c)}`, 5, 60 * 60 * 1000, { perIp: true });
+    await rateLimit(c, `reset:${clientNetwork(c)}`, 5, 60 * 60 * 1000, { perIp: true });
     // Per-address cap, applied whether or not the account exists, so nobody can flood an inbox.
     await rateLimit(c, `reset-email:${body.email}`, 3, 60 * 60 * 1000);
     const u = await c.var.db.query.users.findFirst({ where: and(eq(schema.users.email, body.email), eq(schema.users.status, 'active'), eq(schema.users.isBot, false)) });
@@ -314,7 +318,7 @@ export const authRoutes = new Hono<AppEnv>()
   })
   .post('/password-reset/confirm', async (c) => {
     const body = await parseBody(c, ResetConfirmSchema);
-    await rateLimit(c, `reset-confirm:${clientIp(c)}`, 10, 60 * 60 * 1000, { perIp: true });
+    await rateLimit(c, `reset-confirm:${clientNetwork(c)}`, 10, 60 * 60 * 1000, { perIp: true });
     const hash = await sha256(body.token);
     const db = c.var.db;
     const row = await db.query.passwordResets.findFirst({
@@ -363,7 +367,7 @@ export const authRoutes = new Hono<AppEnv>()
   })
   .get('/nickname-available', async (c) => {
     const nick = c.req.query('nickname') ?? '';
-    await rateLimit(c, `nick:${clientIp(c)}`, 60, 60 * 1000, { perIp: true });
+    await rateLimit(c, `nick:${clientNetwork(c)}`, 60, 60 * 1000, { perIp: true });
     const u = await c.var.db.query.users.findFirst({ where: sql`lower(${schema.users.nickname}) = lower(${nick})`, columns: { id: true } });
     return c.json({ available: !u });
   })

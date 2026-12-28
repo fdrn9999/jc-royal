@@ -15,6 +15,7 @@ import { adminMonitorRevoke } from '../lib/admin-monitor';
 import { audit, searchAudit } from '../lib/audit';
 import { fail, isPreview, parseBody } from '../lib/http';
 import { CAPABILITIES, FEATURES, GRANT_OF, GRANTS, ROUTE_RULES, can, capabilitiesOf, effectiveFeatures, grantsOf, parseGrants, type Grant } from '../lib/permissions';
+import { containsSql } from '../lib/search';
 import { ADMIN_ABSOLUTE_TTL, ADMIN_REAUTH_WINDOW } from '../lib/session';
 
 type SessionRow = {
@@ -168,8 +169,8 @@ export const adminSecurityRoutes = new Hono<AppEnv>()
     const where = [`u.role != 'user'`, `u.status != 'deleted'`, `u.is_bot = 0`];
     const binds: unknown[] = [];
     if (q) {
-      where.push(`(u.nickname LIKE ? ESCAPE '\\' OR u.id = ?)`);
-      binds.push(`%${q.replace(/[\\%_]/g, (m) => `\\${m}`)}%`, q);
+      where.push(`(${containsSql('u.nickname')} OR u.id = ?)`);
+      binds.push(q, q);
     }
     if (role === 'admin' || role === 'super_admin') {
       where.push('u.role = ?');

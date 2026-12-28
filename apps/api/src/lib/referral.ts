@@ -14,6 +14,7 @@ import type { Env } from '../env';
 import { sendMessages } from './community';
 import { hmacSign } from './crypto';
 import { notices } from './notices';
+import { networkOf } from './rate-limit';
 import { outboxToUsers, sendOutboxNow } from './realtime';
 
 /**
@@ -139,20 +140,6 @@ export function normalizeEmail(email: string): string {
   let local = e.slice(0, at).split('+')[0]!;
   if (domain === 'gmail.com') local = local.replace(/\./g, '');
   return `${local}@${domain}`;
-}
-
-/** The network an address belongs to: the address itself for IPv4, its /64 for IPv6 (one home's devices). */
-export function networkOf(ip: string): string {
-  if (!ip.includes(':')) return ip;
-  const lower = ip.toLowerCase();
-  const [head = '', tail] = lower.split('::');
-  const h = head ? head.split(':') : [];
-  const t = tail ? tail.split(':') : [];
-  const groups = tail === undefined ? h : [...h, ...Array<string>(Math.max(0, 8 - h.length - t.length)).fill('0'), ...t];
-  return `${groups
-    .slice(0, 4)
-    .map((g) => g.replace(/^0+(?=.)/, ''))
-    .join(':')}::/64`;
 }
 
 /** Keyed, so a stored value cannot be matched against a list of addresses without the server's secret. */

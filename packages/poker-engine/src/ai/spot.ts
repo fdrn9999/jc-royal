@@ -17,7 +17,7 @@ import { bucketOf, strengthTable } from './strength';
 import { find, type LegalSpot } from './act';
 import { comboWeights, equityVsRanges } from './equity';
 import { clamp, CONTINUE_VS_RAISE, likelihoods, openWidth, polarRange, preflopRoles, villainWeights, type Logged, type Role } from './villain';
-import { seating, walk, type ActEvent, type Pos, type PubAction, type WalkState } from './walk';
+import { coversAll, seating, walk, type ActEvent, type Pos, type PubAction, type WalkState } from './walk';
 
 /** A seat as everyone at the table sees it. */
 export interface PubSeat {
@@ -68,6 +68,7 @@ export interface Opp {
 }
 
 export interface Spot {
+  /** The bot's view, without the options that put in more than any opponent still in could call. */
   v: ViewLike;
   level: BotLevel;
   lp: LevelParams;
@@ -81,6 +82,8 @@ export interface Spot {
   pct: number;
   /** Chips to call (the whole stack when calling would put the bot all in). */
   toCall: number;
+  /** What the bot can win: the pot without the part of a bigger bet that its own chips cannot match. */
+  pot: number;
   /** Highest bet on this street. */
   bet: number;
   /** Raises on this street so far (blinds not counted). */
@@ -90,6 +93,11 @@ export interface Spot {
   pos?: Pos;
   /** Opponents still in the hand (all in included). */
   opps: Opp[];
+  /**
+   * Those of them a call is weighed against: everybody, but facing a shove only the players who have answered it. The
+   * others, callers of an earlier bet too, fold to it most of the time and count as `behind`.
+   */
+  against: Opp[];
   /** Players still to act after the bot on this street who can still put chips in. */
   behind: number;
   /** Players left to act behind the bot before the flop when nobody has opened (for opening ranges). */
@@ -100,7 +108,7 @@ export interface Spot {
   ipVsRaiser: boolean;
   /** The bet faced came from a player who is now all in. */
   facingAllIn: boolean;
-  /** The bet faced, as a share of the pot before it (0 when facing none). */
+  /** The bet faced (as much of it as could be called), as a share of the pot before it (0 when facing none). */
   facingSize: number;
   /** Seat that made the bet faced, or null. */
   aggressor: number | null;
@@ -173,6 +181,19 @@ export function readSpot(level: BotLevel, v: ViewLike, rand: () => number, opts:
 
 type Base = Pick<Spot, 'v' | 'level' | 'lp' | 'persona' | 'rand' | 'hole' | 'board' | 'bb' | 'cls' | 'pct' | 'toCall'>;
 
+/**
+ * A raise by what can be called of it: chips above the deepest stack among the players still in come back uncalled, so
+ * they say nothing about the hand and are left out of the raise's size. One that covered everybody when it was made is
+ * an all-in, whatever the raiser keeps behind.
+ */
+function callable(e: ActEvent, s: WalkState, seats: ReadonlyMap<number, { folded: boolean }>): ActEvent {
+  let most = s.bet;
+  for (const [seat, chips] of s.stack) {
+    if (seat !== e.seat && !seats.get(seat)?.folded) most = Math.max(most, chips + (s.put.get(seat) ?? 0));
+  }
+  return e.to < most ? e : { ...e, to: most, size: e.size * ((most - s.bet) / (e.to - s.bet)), allIn: e.allIn || coversAll(e, s) };
+}
+
 function fullSpot(base: Base, v: ViewLike, tendOf: (seat: number) => Tendencies | undefined): Spot {
   const me = v.seat!;
   const seats = v.seats!.filter((s) => s.inHand);
@@ -190,7 +211,11 @@ function fullSpot(base: Base, v: ViewLike, tendOf: (seat: number) => Tendencies 
   const streetAggressor: Partial<Record<HandStage, number | null>> = {};
   let opener: number | null = null;
   let openTo = 0;
-  const st: WalkState = walk(start, v.actions!, (e, s) => {
+  let faced: ActEvent | undefined;
+  const st: WalkState = walk(start, v.actions!, (act, s) => {
+    let e = act;
+    if (act.kind === 'raise') faced = e = callable(act, s, bySeat);
+    else if (act.toCall > 0 && faced?.stage === act.stage) e = { ...act, facingSize: faced.size, facingAllIn: act.facingAllIn || faced.allIn };
     log.push({ e, betBefore: s.bet, limpers: s.limpers.length, callers: s.callers.length });
     if (e.seat === me) mine.push(e);
     if (e.kind === 'raise') streetAggressor[e.stage] = e.seat;
@@ -211,6 +236,11 @@ function fullSpot(base: Base, v: ViewLike, tendOf: (seat: number) => Tendencies 
     const reads = base.lp.reads ? log : [];
     return { seat: s.seat, role, t, allIn: s.allIn, total: s.stack + s.streetBet, weights: villainWeights(role, s.seat, reads, base.board, dead, t) };
   });
+  const facing = sameStreet && base.toCall > 0 ? log.filter((l) => l.e.stage === v.stage && l.e.kind === 'raise').at(-1) : undefined;
+  const aggressor = facing?.e.seat ?? null;
+  const facingAllIn = aggressor !== null && (bySeat.get(aggressor)?.allIn ?? false);
+  const shoved = facingAllIn || base.toCall >= v.stack;
+  const against = shoved ? opps.filter((o) => o.allIn || st.actedAt.get(o.seat) === st.bet) : opps;
   // Who still acts after the bot on this street.
   const order = v.stage === 'preflop' ? seat0.preflop : seat0.postflop;
   const acted = new Set(log.filter((l) => l.e.stage === v.stage).map((l) => l.e.seat));
@@ -220,6 +250,7 @@ function fullSpot(base: Base, v: ViewLike, tendOf: (seat: number) => Tendencies 
     const s = bySeat.get(order[i]!);
     if (s && !s.folded && !s.allIn && !acted.has(s.seat)) behind++;
   }
+  if (shoved) behind = opps.length - against.length;
   // The blinds have posted but not acted: before the flop they still count as behind.
   const behindPreflop = Math.max(0, seat0.preflop.length - 1 - seat0.preflop.indexOf(me));
   const able = seat0.postflop.filter((s) => s !== me && bySeat.get(s) && !bySeat.get(s)!.folded && !bySeat.get(s)!.allIn);
@@ -227,22 +258,24 @@ function fullSpot(base: Base, v: ViewLike, tendOf: (seat: number) => Tendencies 
   const ip = able.every((s) => seat0.postflop.indexOf(s) < myPost);
   const raiser = facingRaiser(log, v.stage, base.toCall);
   const ipVsRaiser = raiser === null || seat0.postflop.indexOf(raiser) < myPost;
-  const facing = sameStreet && base.toCall > 0 ? log.filter((l) => l.e.stage === v.stage && l.e.kind === 'raise').at(-1) : undefined;
-  const aggressor = facing?.e.seat ?? null;
   const myTotal = v.stack + v.streetBet;
   const biggest = Math.max(0, ...opps.map((o) => o.total));
+  const unmatched = seats.reduce((sum, s) => sum + Math.max(0, s.streetBet - myTotal), 0);
   return {
     ...base,
+    v: biggest > bet ? v : { ...v, legal: v.legal.filter((o) => o.type !== 'bet' && o.type !== 'raise' && (o.type !== 'allin' || o.amount <= bet)) },
+    pot: v.pot - unmatched,
     bet,
     raises: level,
     dealt: seats.length,
     pos: seat0.pos.get(me),
     opps,
+    against,
     behind,
     behindPreflop,
     ip,
     ipVsRaiser,
-    facingAllIn: aggressor !== null && (bySeat.get(aggressor)?.allIn ?? false),
+    facingAllIn,
     facingSize: facing ? facing.e.size : 0,
     aggressor,
     eff: Math.min(myTotal, biggest),
@@ -301,11 +334,13 @@ function inferredSpot(base: Base, v: ViewLike): Spot {
   }
   return {
     ...base,
+    pot: v.pot - Math.max(0, v.toCall - v.stack),
     bet,
     raises: level,
     dealt,
     pos,
     opps,
+    against: opps,
     behind: preflop && !raised ? behind : 0,
     behindPreflop: behind,
     ip: v.position >= 0.99,
@@ -356,13 +391,14 @@ export function equityOf(s: Spot, opps: readonly Opp[]): number {
 
 /**
  * The bot's share against only the hands that would go on if it raised now. A bluff-catcher does well against a range
- * full of bluffs, but a raise folds those bluffs and is called by the hands that beat it.
+ * full of bluffs, but a raise folds those bluffs and is called by the hands that beat it. A player who is all in stays
+ * with everything.
  */
 export function equityIfRaised(s: Spot): number {
   if (s.board.length < 3) return equityOf(s, s.opps);
   return equityOf(
     s,
-    s.opps.map((o) => ({ ...o, weights: reweight(o.weights, s.board, CONTINUE_VS_RAISE) })),
+    s.opps.map((o) => (o.allIn ? o : { ...o, weights: reweight(o.weights, s.board, CONTINUE_VS_RAISE) })),
   );
 }
 

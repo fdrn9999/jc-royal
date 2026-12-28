@@ -5,6 +5,7 @@ import { HttpError, isPreview } from './http';
 import { controlEvent } from './ops-watch';
 import { matchedRoute } from './permissions';
 import { clientIp } from './rate-limit';
+import { containsSql } from './search';
 
 /**
  * One admin_audit_log row (its id is returned). `failed`: an attempt that was refused or broke off. A table control is
@@ -99,7 +100,7 @@ export async function searchAudit(DB: D1Database, f: AuditQuery) {
   if (f.targetId) add('a.target_id = ?', f.targetId);
   if (f.from) add('a.created_at >= ?', f.from);
   if (f.to) add('a.created_at < ?', f.to);
-  if (f.q) add(`(a.detail LIKE ? ESCAPE '\\' OR a.target_id = ?)`, `%${f.q.replace(/[\\%_]/g, (m) => `\\${m}`)}%`, f.q);
+  if (f.q) add(`(${containsSql('a.detail')} OR a.target_id = ?)`, f.q, f.q);
   const filtered = where.length ? `WHERE ${where.join(' AND ')}` : '';
   const page = f.before !== undefined ? '(a.created_at < ? OR (a.created_at = ? AND a.id < ?))' : null;
   const pageWhere = page ? (filtered ? `${filtered} AND ${page}` : `WHERE ${page}`) : filtered;
