@@ -487,6 +487,17 @@ describe("a private tournament's table", () => {
   });
 });
 
+describe('a friend who sits down', () => {
+  it('is at the table as it is called now, whatever the room still calls it', async () => {
+    const a = h.member('a');
+    h.member('b');
+    h.db.exec(`INSERT INTO friendships (user_a, user_b, requester_id, status) VALUES ('a', 'b', 'a', 'accepted'); UPDATE tables SET name = 'renamed'`);
+    expect(await a.send({ t: 'sit', seatIndex: 0, buyIn: 500, reqId: 'sit-request-a' })).toMatchObject({ t: 'ack' });
+    await flush();
+    expect(h.db.prepare('SELECT user_id AS u, params FROM notifications').all()).toEqual([{ u: 'b', params: '{"name":"renamed"}' }]);
+  });
+});
+
 describe("a multi-table tournament's table woken by its coordinator", () => {
   it('asks again by itself when the coordinator did not answer, also after the room was evicted', async () => {
     const state = h.storage.map.get('room') as Record<string, unknown>;

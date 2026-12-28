@@ -67,7 +67,8 @@ export const roomRoutes = new Hono<AppEnv>()
     if (isPrivate && !joinCodeHash) fail(400, 'bad_request', 'private rooms need a join code');
     await c.var.db
       .update(schema.tables)
-      .set({ name: body.name ?? t.name, isPrivate, joinCodeHash: isPrivate ? joinCodeHash : null, allowSpectators: body.allowSpectators ?? t.allowSpectators, updatedAt: Date.now() })
+      // (A name that was not sent is not written: the one read above may have changed since.)
+      .set({ name: body.name, isPrivate, joinCodeHash: isPrivate ? joinCodeHash : null, allowSpectators: body.allowSpectators ?? t.allowSpectators, updatedAt: Date.now() })
       .where(eq(schema.tables.id, t.id));
     lobbyTableChanged(c, t.id);
     adminMonitorTableChanged(c, t.id);

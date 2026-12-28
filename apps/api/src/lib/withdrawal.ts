@@ -53,10 +53,13 @@ export async function takeNickname(db: Db, u: { id: string; nickname: string; lo
         ),
       ),
   ]);
-  /** Those of them named after the member, as one bound value however many there are. */
-  const named = (all: { id: string; name: string }[]) => sql`(SELECT value FROM json_each(${JSON.stringify(all.filter((r) => namesMember(r.name, u.nickname)).map((r) => r.id))}))`;
-  const rooms = named(made);
-  const cups = named(hosted);
+  /** Those of them named after the member that still have the name just read, as one bound value however many there are. */
+  const named = (table: typeof schema.tables | typeof schema.tournaments, all: { id: string; name: string }[]) => {
+    const read = Object.fromEntries(all.filter((r) => namesMember(r.name, u.nickname)).map((r) => [r.id, r.name]));
+    return sql`(SELECT r.id FROM json_each(${JSON.stringify(read)}) j CROSS JOIN ${table} r ON r.id = j.key AND r.name = j.value)`;
+  };
+  const rooms = named(schema.tables, made);
+  const cups = named(schema.tournaments, hosted);
   const ownRooms = sql`(SELECT id FROM tables WHERE created_by = ${u.id} AND room_type = 'member')`;
   const name = notices(u.locale).withdrawnRoom;
 
@@ -79,7 +82,11 @@ export async function takeNickname(db: Db, u: { id: string; nickname: string; lo
               FROM tournament_entries e, json_each('["started","cancelled","aborted"]') k WHERE e.tournament_id IN ${cups})`,
           ),
         ),
-      db.update(schema.tournaments).set({ name }).where(ifGone(sql`${schema.tournaments.id} IN ${cups}`)),
+      // The version moves too: whoever read the old name (a start, an operator) reads again before they write it anywhere.
+      db
+        .update(schema.tournaments)
+        .set({ name, version: sql`version + 1`, updatedAt: Date.now() })
+        .where(ifGone(sql`${schema.tournaments.id} IN ${cups}`)),
       // Invitations and inbox items keep what a room was called when they were written: all of the member's rooms, as one
       // renamed since may still have the nickname there. They read what the room is called now.
       ...(made.length
@@ -108,7 +115,7 @@ export async function takeNickname(db: Db, u: { id: string; nickname: string; lo
           ),
         ),
       // To whoever invited the member, among notices about others they invited: by its id (notify in lib/referral.ts), or
-      // by the nickname where it was sent before notices had one.
+      // by the nickname where it was sent before notices had one (with another's id it names somebody called the same).
       db
         .update(schema.messages)
         .set({ body: unnamed('referrer') })
@@ -119,7 +126,10 @@ export async function takeNickname(db: Db, u: { id: string; nickname: string; lo
               isNull(schema.messages.senderId),
               or(
                 sql`${schema.messages.id} = (SELECT 'rf:' || r.id || ':referrer' FROM referrals r WHERE r.invitee_id = ${u.id})`,
-                ...LOCALES.map((l) => sql`instr(body, ${`${toldLine(l, 'referrer', u.nickname)}\n`}) = 1`),
+                and(
+                  sql`substr(${schema.messages.id}, 1, 3) <> 'rf:'`,
+                  or(...LOCALES.map((l) => sql`instr(body, ${`${toldLine(l, 'referrer', u.nickname)}\n`}) = 1`)),
+                ),
               ),
             ),
           ),

@@ -7,6 +7,7 @@ import type { Env } from '../env';
 import worker from '../index';
 import { hashPassword, sha256, verifyPassword } from '../lib/crypto';
 import { notices } from '../lib/notices';
+import { settleReferral } from '../lib/referral';
 import { d1Of, loadSqlite, migratedDb, type SqliteDb } from '../lib/test-sqlite';
 import { tournamentNotice } from '../lib/tournament';
 
@@ -20,7 +21,7 @@ const LINKS = ['link-one-', 'link-two-'].map((s) => s.padEnd(43, 'x')) as [strin
 
 let db: SqliteDb;
 let d1: D1Database;
-/** Run once, right after the next query the pattern matches was read. */
+/** Run once, right after the next query (or batch with one) the pattern matches was answered. */
 let after: { query: RegExp; act: () => Promise<unknown> } | null;
 /** The rooms asked to read D1 again, whether rooms answer at all, and the cards every lobby was sent (id: name). */
 let reloaded: string[];
@@ -29,24 +30,35 @@ let lobby: Record<string, string>;
 
 /** The D1 a request sees: a drizzle select reads `raw`. */
 function stoppable(inner: D1Database): D1Database {
+  const answered = async (sql: string) => {
+    const stop = after?.query.test(sql) ? after : null;
+    if (stop) after = null;
+    await stop?.act();
+  };
   const of = (sql: string, s: D1PreparedStatement): D1PreparedStatement =>
     new Proxy(s, {
       get(target, key) {
         if (key === 'bind') return (...params: unknown[]) => of(sql, target.bind(...params));
-        if (key !== 'raw' && key !== 'all') return Reflect.get(target, key) as unknown;
+        if (key !== 'raw' && key !== 'all' && key !== 'first') return Reflect.get(target, key) as unknown;
         return async () => {
-          const rows: unknown = await target[key]();
-          const stop = after?.query.test(sql) ? after : null;
-          if (stop) after = null;
-          await stop?.act();
+          const rows = await (target[key] as () => Promise<unknown>).call(target);
+          await answered(sql);
           return rows;
         };
       },
     });
-  return { ...inner, prepare: (sql: string) => of(sql, inner.prepare(sql)) } as D1Database;
+  return {
+    ...inner,
+    prepare: (sql: string) => of(sql, inner.prepare(sql)),
+    batch: async (all: D1PreparedStatement[]) => {
+      const rows = await inner.batch(all);
+      await answered(all.map((s) => (s as unknown as { sql: string }).sql).join(';'));
+      return rows;
+    },
+  } as D1Database;
 }
 
-async function post(path: string, body: unknown, session?: string): Promise<{ status: number; code?: string }> {
+function envNow(): Env {
   const hubOf = (took: (url: string, body: unknown) => void) => ({
     idFromName: (name: string) => name,
     get: () => ({
@@ -66,16 +78,19 @@ async function post(path: string, body: unknown, session?: string): Promise<{ st
     const { event } = JSON.parse(sent as string) as { event?: { type: string; resourceId: string; payload: { name: string } } };
     if (event?.type === 'lobby.table.updated') lobby[event.resourceId] = event.payload.name;
   });
-  const env = { DB: stoppable(d1), TABLES: rooms, PRESENCE: hub, REALTIME: pages, ADMIN_MONITOR: hub, ENVIRONMENT: 'test', ALLOWED_ORIGINS: ORIGIN, ADMIN_ORIGIN: ORIGIN, PBKDF2_ITERATIONS: '1000', INTERNAL_SECRET: 'test-secret' };
+  return { DB: stoppable(d1), TABLES: rooms, PRESENCE: hub, REALTIME: pages, ADMIN_MONITOR: hub, ENVIRONMENT: 'test', ALLOWED_ORIGINS: ORIGIN, ADMIN_ORIGIN: ORIGIN, PBKDF2_ITERATIONS: '1000', INTERNAL_SECRET: 'test-secret' } as unknown as Env;
+}
+
+async function post(path: string, body: unknown, session?: string, method = 'POST'): Promise<{ status: number; code?: string }> {
   const later: Promise<unknown>[] = [];
   const ctx = { waitUntil: (p: Promise<unknown>) => void later.push(p), passThroughOnException: () => undefined, props: {} };
   const r = await worker.fetch(
     new Request(`${ORIGIN}/api${path}`, {
-      method: 'POST',
-      headers: { origin: ORIGIN, 'content-type': 'application/json', ...(session ? { cookie: `jc_sid=${session}` } : {}) },
+      method,
+      headers: { origin: ORIGIN, 'content-type': 'application/json', ...(session ? { cookie: `${path.startsWith('/admin/') ? 'jc_asid' : 'jc_sid'}=${session}` } : {}) },
       body: JSON.stringify(body),
     }),
-    env as unknown as Env,
+    envNow(),
     ctx as unknown as ExecutionContext,
   );
   const code = ((await r.json()) as { error?: { code: string } }).error?.code;
@@ -92,9 +107,9 @@ async function link(token: string, expiresAt = Date.now() + 60_000) {
   db.prepare('INSERT INTO password_resets (token_hash, user_id, expires_at) VALUES (?1, ?2, ?3)').run(await sha256(token), 'me', expiresAt);
 }
 
-async function device(token: string) {
+async function device(token: string, user = 'me', kind = 'user') {
   const now = Date.now();
-  db.prepare('INSERT INTO sessions (id, user_id, token_hash, kind, created_at, last_seen_at, expires_at) VALUES (?1, ?2, ?3, ?4, ?5, ?5, ?6)').run(`s-${token}`, 'me', await sha256(token), 'user', now, now + 60_000_000);
+  db.prepare('INSERT INTO sessions (id, user_id, token_hash, kind, created_at, last_seen_at, expires_at) VALUES (?1, ?2, ?3, ?4, ?5, ?5, ?6)').run(`s-${token}`, user, await sha256(token), kind, now, now + 60_000_000);
 }
 
 /** The one password that opens the account. */
@@ -273,6 +288,7 @@ describe('a withdrawal', () => {
       member('f');
       member('g', 'g', 'en');
       member('x', 'me2');
+      member('y');
       room('mine', 'me님의 방', { status: 'open' });
       room('theirs', 'me님의 방', { by: 'f', status: 'open' });
       room('site', 'me & friends', { type: 'official' });
@@ -288,7 +304,7 @@ describe('a withdrawal', () => {
         const n = notices(locale).referralPaid(side, 1000, other);
         db.prepare(`INSERT INTO messages (id, user_id, category, title, body) VALUES (?1, ?2, 'system', ?3, ?4)`).run(id, to, n.title, n.body);
       };
-      for (const [referrer, invitee] of [['f', 'me'], ['f', 'x'], ['me', 'g'], ['x', 'f']]) {
+      for (const [referrer, invitee] of [['f', 'me'], ['f', 'x'], ['f', 'y'], ['me', 'g'], ['x', 'f']]) {
         db.prepare(
           `INSERT INTO referrals (id, code, referrer_id, invitee_id, status, referrer_status, invitee_status, policy_version, referrer_amount, invitee_amount, min_hands, email_hash)
            VALUES (?1 || '-' || ?2, 'code', ?1, ?2, 'settled', 'paid', 'paid', 1, 1000, 1000, 0, ?2)`,
@@ -296,6 +312,9 @@ describe('a withdrawal', () => {
       }
       paid('f of me', 'f', 'referrer', 'me', 'ko');
       paid('f of x', 'f', 'referrer', 'me2', 'ko');
+      // By its id, whatever the member was called then; so not one about y, who had that nickname before the member.
+      paid('rf:f-me:referrer', 'f', 'referrer', 'was', 'ko');
+      paid('rf:f-y:referrer', 'f', 'referrer', 'me', 'ko');
       paid('g of me', 'g', 'invitee', 'was', 'en');
       paid('f by x', 'f', 'invitee', 'me2', 'ko');
       paid('g of another', 'g', 'referrer', 'was', 'en');
@@ -328,6 +347,7 @@ describe('a withdrawal', () => {
         'invite mine': JSON.stringify({ table: ROOM }),
         'friend mine': JSON.stringify({ name: ROOM }),
         'f of me': notices('ko').referralPaid('referrer', 1000, null).body,
+        'rf:f-me:referrer': notices('ko').referralPaid('referrer', 1000, null).body,
         'g of me': notices('en').referralPaid('invitee', 1000, null).body,
         'cup mine': undefined,
         'tournament cup000000001': ROOM,
@@ -341,6 +361,100 @@ describe('a withdrawal', () => {
       after = { query: /from "users"/i, act: () => reset(LINKS[0], FIRST) };
       expect(await remove('phone', OLD)).toEqual({ status: 400, code: 'invalid_credentials' });
       expect([texts(), reloaded, lobby]).toEqual([before, [], {}]);
+    });
+  });
+
+  describe('while somebody else is at it', () => {
+    const CUP = "me's cup";
+    /** The withdrawal, as soon as the other request has read what `query` matches. */
+    const withdrawAt = (query: RegExp) => {
+      after = { query, act: async () => expect(await remove('phone', OLD)).toEqual({ status: 200 }) };
+    };
+    const all = (sql: string) => db.prepare(sql).all().map((r) => Object.values(r)[0]);
+    const cupIs = () => db.prepare('SELECT name, status FROM tournaments').all()[0];
+    const told = () => all(`SELECT body FROM messages WHERE category = 'system' ORDER BY user_id`);
+    const friends = (a: string, b: string) => db.prepare(`INSERT INTO friendships (user_a, user_b, requester_id, status) VALUES (?1, ?2, ?1, 'accepted')`).run(a, b);
+
+    beforeEach(async () => {
+      member('f');
+      member('g');
+      await device('f-phone', 'f');
+      member('op');
+      db.exec(`UPDATE users SET role = 'super_admin' WHERE id = 'op'`);
+      await device('console', 'op', 'admin');
+      db.prepare(`UPDATE sessions SET reauth_at = ?1 WHERE user_id = 'op'`).run(Date.now());
+      await cup('cup000000001', CUP, 'me', 'f');
+      db.exec(`DELETE FROM messages`);
+    });
+    /** The same tournament before its start, with two entrants. */
+    const registering = () =>
+      db.exec(`UPDATE tournaments SET status = 'registering', table_id = NULL, min_players = 2, min_hands = 0, require_verified = 0, roster = 2;
+        DELETE FROM tables;
+        INSERT INTO tournament_entries (tournament_id, user_id, status, registered_at) VALUES ('cup000000001', 'g', 'registered', 2);
+        UPDATE tournament_entries SET status = 'registered'`);
+
+    it('a tournament that starts is called by its new name, at its table and in the notices', async () => {
+      registering();
+      withdrawAt(/FROM tournament_entries e JOIN users u/);
+      expect(await post('/tournaments/cup000000001/start', {}, 'laptop')).toEqual({ status: 200 });
+      expect([cupIs(), names()]).toEqual([{ name: ROOM, status: 'running' }, { 'sng-cup000000001': ROOM }]);
+      expect(told()).toEqual([notices('ko').tournamentStarted(ROOM).body, notices('ko').tournamentStarted(ROOM).body]);
+    });
+
+    it('a tournament its host was cancelling stays, and nobody is told', async () => {
+      registering();
+      withdrawAt(/t\.host_id AS hostId/);
+      expect(await post('/tournaments/cup000000001/cancel', {}, 'laptop')).toEqual({ status: 409, code: 'tournament_state' });
+      expect([cupIs(), told()]).toEqual([{ name: ROOM, status: 'registering' }, []]);
+    });
+
+    it.each(['cancel', 'abort'])('an operator who saw the old name looks again before the %s', async (action) => {
+      if (action === 'cancel') registering();
+      const { version, status } = db.prepare('SELECT version, status FROM tournaments').all()[0]!;
+      withdrawAt(/ AS privateHost/);
+      expect(await post(`/admin/tournaments/cup000000001/${action}`, { baseVersion: version, reason: 'called off', confirmName: CUP }, 'console')).toEqual({ status: 409, code: 'tournament_conflict' });
+      expect([cupIs(), told()]).toEqual([{ name: ROOM, status }, []]);
+    });
+
+    it('a room an operator renamed meanwhile keeps that name, there and in the invitations', async () => {
+      room('open', 'me님의 방', { status: 'open' });
+      room('other', "me's room", { status: 'open' });
+      db.exec(`INSERT INTO direct_messages (id, pair_key, sender_id, recipient_id, body, kind, table_id, seq) VALUES ('i', 'f:g', 'f', 'g', 'me님의 방', 'invite', 'open', 1)`);
+      after = { query: /from "tables"/, act: async () => db.exec(`UPDATE tables SET name = '목요 홀덤', updated_at = 2 WHERE id = 'open'`) };
+      expect(await remove('phone', OLD)).toEqual({ status: 200 });
+      expect(names()).toEqual({ open: '목요 홀덤', other: ROOM, 'sng-cup000000001': ROOM });
+      expect(all('SELECT body FROM direct_messages')).toEqual(['목요 홀덤']);
+      expect(reloaded).not.toContain('open');
+    });
+
+    it('settings of a room saved from another device do not bring its name back', async () => {
+      room('open', 'me님의 방', { status: 'open' });
+      withdrawAt(/from "tables"/);
+      expect(await post('/rooms/open', { allowSpectators: false }, 'laptop', 'PATCH')).toEqual({ status: 200 });
+      expect(names().open).toBe(ROOM);
+    });
+
+    it('an invitation to the room says what the room is called when it is sent', async () => {
+      room('open', 'me님의 방', { status: 'open' });
+      friends('f', 'g');
+      withdrawAt(/SELECT id, name FROM tables/);
+      expect(await post('/friends/g/invite', { tableId: 'open' }, 'f-phone')).toEqual({ status: 201 });
+      expect(all('SELECT body FROM direct_messages')).toEqual([ROOM]);
+      expect(all(`SELECT params FROM notifications WHERE user_id = 'g'`)).toEqual([JSON.stringify({ table: ROOM })]);
+    });
+
+    it.each([
+      { side: 'referrer', to: 'f', referrer: 'f', invitee: 'me', query: /SET referrer_status = 'paid'/ },
+      { side: 'invitee', to: 'g', referrer: 'me', invitee: 'g', query: /SELECT u\.id, u\.nickname, u\.status, u\.locale FROM referrals/ },
+    ] as const)('a reward paid to the $side is told without the name', async ({ side, to, referrer, invitee, query }) => {
+      db.exec('UPDATE referral_policies SET enabled = 1');
+      db.prepare(
+        `INSERT INTO referrals (id, code, referrer_id, invitee_id, status, referrer_status, invitee_status, policy_version, referrer_amount, invitee_amount, min_hands, email_hash)
+          VALUES ('r', 'code', ?1, ?2, 'pending', 'pending', 'pending', 1, 1000, 1000, 0, 'hash')`,
+      ).run(referrer, invitee);
+      withdrawAt(query);
+      expect((await settleReferral(envNow(), 'r')).paid[side]).toBe(1000);
+      expect(db.prepare('SELECT body FROM messages WHERE user_id = ?1').all(to)).toEqual([{ body: notices('ko').referralPaid(side, 1000, null).body }]);
     });
   });
 });
