@@ -306,13 +306,13 @@ const cryptoRand: Rand = (n) => {
 };
 
 export interface StartOptions {
-  /** The operator who started it (null: the automatic start when the last seat was taken). */
+  /** The operator who started it (null: the automatic start). */
   actorId: string | null;
-  /** The automatic start: never refuses (it reports why it did not start) and starts only with every seat taken. */
+  /** The automatic start: never refuses (it reports why it did not start) and starts only an open registration with every seat taken. */
   auto: boolean;
   /** The version the operator was looking at: a change meanwhile is a conflict. */
   baseVersion?: number;
-  /** The request's, to send the start's pushes in the background (without it the minute cron sends them). */
+  /** The request's or the cron run's, to send the start's pushes in the background (without it the minute cron sends them). */
   ctx?: Pick<ExecutionContext, 'waitUntil'>;
 }
 
@@ -399,7 +399,8 @@ export async function startTournament(env: Env, id: string, opts: StartOptions):
       if (opts.auto) return no('not_found');
       fail(404, 'tournament_not_found', 'tournament not found');
     }
-    if (t.status !== 'registering' && t.status !== 'closed') {
+    // One whose registration an operator closed is theirs to start.
+    if (t.status !== 'registering' && (opts.auto || t.status !== 'closed')) {
       if (opts.auto) return no('state');
       if (t.status === 'cancelled') fail(409, 'tournament_state', 'the tournament was cancelled', { status: t.status });
       fail(409, 'tournament_started', 'the tournament has already started', { status: t.status });

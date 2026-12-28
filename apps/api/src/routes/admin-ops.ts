@@ -267,19 +267,21 @@ export const adminOpsRoutes = new Hono<AppEnv>()
     const id = idParam(c.req.param('id'));
     const { handling } = await parseBody(c, OpsHandlingBodySchema);
     const row = id
-      ? await c.env.DB.prepare(`SELECT code, severity, table_id, handling FROM ops_alerts WHERE id = ?1 AND confirmed_at IS NOT NULL`)
+      ? await c.env.DB.prepare(`SELECT code, severity, table_id, json_extract(detail, '$.tournament') AS tournament, handling FROM ops_alerts WHERE id = ?1 AND confirmed_at IS NOT NULL`)
           .bind(id)
-          .first<{ code: string; severity: string; table_id: string | null; handling: string }>()
+          .first<{ code: string; severity: string; table_id: string | null; tournament: string | null; handling: string }>()
       : null;
     if (!id || !row) fail(404, 'not_found', 'alert not found');
     if (row.handling === handling) return c.json({ ok: true, changed: false });
     const now = Date.now();
-    const auditId = await audit(c, 'monitor.alert_handling', undefined, { alert: id, code: row.code, table: row.table_id, from: row.handling, to: handling });
+    const auditId = await audit(c, 'monitor.alert_handling', undefined, { alert: id, code: row.code, table: row.table_id, ...(row.tournament ? { tournament: row.tournament } : {}), from: row.handling, to: handling });
+    // A line has a column for a table only: its tournament is named in its words, as in the check's own lines.
+    const summary = `${row.tournament ? `tournament ${row.tournament}: ` : ''}handling ${row.handling} -> ${handling}`;
     await c.env.DB.batch([
       c.env.DB.prepare(`UPDATE ops_alerts SET handling = ?2, handled_at = ?3 WHERE id = ?1`).bind(id, handling, now),
       c.env.DB.prepare(
         `INSERT INTO ops_events (id, at, kind, code, severity, table_id, summary, alert_id, correlation_id) VALUES (?1, ?2, 'alert_handled', ?3, ?4, ?5, ?6, ?7, ?8)`,
-      ).bind(crypto.randomUUID(), now, row.code, row.severity, row.table_id, `handling ${row.handling} -> ${handling}`, id, auditId),
+      ).bind(crypto.randomUUID(), now, row.code, row.severity, row.table_id, summary, id, auditId),
     ]);
     c.executionCtx.waitUntil(sendToAdmins(c.env, { type: 'admin.monitor.changed', kind: 'ops', resourceId: 'alerts', revision: now }).catch(() => {}));
     return c.json({ ok: true, changed: true });

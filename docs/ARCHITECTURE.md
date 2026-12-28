@@ -110,7 +110,7 @@
 
 **놓치면 안 되는 이벤트와 알림함**: 칩·VIP·계정 상태·친구·1:1·쪽지·토너먼트·공지·점검의 실시간 이벤트는 그 변경과 같은 D1 batch에 `realtime_outbox` 행으로 쓰고, 커밋 뒤 `RealtimeHub`로 보내며, 못 보낸 것은 매분 크론이 다시 보낸다(최소 한 번 전달, 페이지는 이벤트 id로 중복을 버리고 영역별 버전으로 늦게 온 응답을 버린다. `docs/REALTIME.md` 7절). 알림함(`notifications`)은 회원이 나중에 다시 보는 기록으로, 같은 batch에 쓰고 읽음은 탭 사이에 `notification.changed`로 맞춘다(`docs/API.md` 알림함).
 
-**지속 운영 경고**: 매분 크론이 열린 테이블 룸에 상태를 묻고(`ops_watch`), 규칙에 맞는 상황을 `ops_alerts`(같은 상황은 `dedupe_key`로 한 행, 정상이 되면 해소)와 `ops_events`(발생·해소·관리자 조치의 기록)에 쓴다. 회원 개인정보와 비공개 카드는 쓰지 않는다. 자동 조치는 없다(`docs/CONTROL_CENTER.md`).
+**지속 운영 경고**: 매분 크론이 열린 테이블 룸에 상태를 묻고(`ops_watch`), 운영자가 필요한 토너먼트를 D1에서 찾아, 규칙에 맞는 상황을 `ops_alerts`(같은 상황은 `dedupe_key`로 한 행, 정상이 되면 해소)와 `ops_events`(발생·해소·관리자 조치의 기록)에 쓴다. 회원 개인정보와 비공개 카드는 쓰지 않는다. 자동 조치는 없다(`docs/CONTROL_CENTER.md`).
 
 **업적·도전과제·친구 테이블 알림**: 플레이 업적은 게임 워커가 핸드·토너먼트 기록 직후, 연속 접속은 매일 정리 작업이 `packages/db/src/achievementsSql.ts`의 SQL로 `user_badges`에 `INSERT OR IGNORE`한다(기록된 결과만 읽고, 머크한 패는 세지 않는다). 실패해도 핸드 기록은 그대로다. 도전과제는 같은 자리에서 `packages/db/src/challengesSql.ts`의 SQL로 그 핸드가 끝난 하루·주를, 회원이 과제를 열 때(`GET /api/me/challenges`) 오늘·이번 주를 다시 판정해 `challenge_completions`에 `INSERT OR IGNORE`한다(칩·원장과 무관, `docs/CHALLENGES.md`). 한국 시간 날짜 계산은 `packages/db/src/days.ts` 하나를 통계와 함께 쓴다. 공개 테이블에 앉으면 룸이 바이인 커밋 뒤 친구에게 알림함 항목을 쓴다(`apps/game-worker/src/friend-table.ts`, 비공개·토너먼트 테이블은 쓰지 않음). 공개 범위는 `docs/SOCIAL.md`.
 
