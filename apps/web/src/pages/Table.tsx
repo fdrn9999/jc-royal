@@ -52,6 +52,7 @@ import { RequestError, useTableSocket } from '../game/useTableSocket';
 import { api, ApiError } from '../lib/api';
 import { useAuth } from '../lib/auth';
 import { useHiddenChat } from '../lib/safety';
+import { usePlayerMarks } from '../lib/playerNotes';
 import { useI18n, type MsgKey } from '../lib/i18n';
 import { arrivalOf, lobbyNoteSeen, markLobbyNote, rememberVisit, resumeOf, seatHeld, type Arrival } from '../lib/lobby';
 import { lobbyHref } from '../lib/lobbyReturn';
@@ -221,6 +222,8 @@ export function TablePage() {
   if (picked || pickedBot || reporting) social.current = true;
   // Table chat from players I muted on this device or blocked; it hides their lines for me only.
   const hiddenChat = useHiddenChat(me?.id);
+  // My own notes about players: read apart from the table's view, which goes to everyone alike.
+  const notes = usePlayerMarks(me?.id);
   // Quick reactions: off in the settings or by the social policy (`reactions: null`), none show and none can be sent;
   // muted or blocked players' are not shown.
   const reactRules = s?.reactions;
@@ -925,6 +928,7 @@ export function TablePage() {
                 showOnCards={short}
                 reactions={reactions}
                 chats={chats}
+                notes={notes}
                 nextIn={nextIn}
                 cues={sock.cues}
                 consumeCues={sock.consumeCues}

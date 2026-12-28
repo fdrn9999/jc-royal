@@ -598,6 +598,7 @@ const ko = {
   'me.none': '아직 기록이 없습니다.',
   'me.viewHand': '상세',
   'me.allHands': '전체 기록',
+  'me.playerNotes': '플레이어 메모',
   'hands.title': '내 핸드 기록',
   'hands.filters': '필터',
   'hands.period': '기간',

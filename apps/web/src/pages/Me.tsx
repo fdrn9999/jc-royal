@@ -355,7 +355,12 @@ export function MePage() {
           )}
         </Panel>
 
-        <Panel title={t('me.recent')} actions={<Link to="/me/hands" className={panelLink} data-testid="me-all-hands">{t('me.allHands')} →</Link>}>
+        <Panel title={t('me.recent')} actions={(
+          <div className="flex flex-wrap justify-end gap-x-4">
+            <Link to="/me/players" className={panelLink} data-testid="me-player-notes">{t('me.playerNotes')} →</Link>
+            <Link to="/me/hands" className={panelLink} data-testid="me-all-hands">{t('me.allHands')} →</Link>
+          </div>
+        )}>
           {hands.data && hands.data.length === 0 && <Empty>{t('me.none')}</Empty>}
           <Failed x={hands} />
           <ul className="divide-y divide-white/5">

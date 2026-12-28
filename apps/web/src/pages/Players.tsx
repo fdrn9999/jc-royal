@@ -19,8 +19,10 @@ import { useEffect, useState } from 'react';
 import { Link, useNavigate, useParams } from 'react-router';
 import { isGone, LoadFailed, Loading } from '../components/Loading';
 import { MemberName } from '../components/MemberName';
+import { PlayerNote } from '../components/PlayerNote';
 import { Avatar } from '../components/Social';
 import { api } from '../lib/api';
+import { useAuth } from '../lib/auth';
 import { useI18n } from '../lib/i18n';
 
 const ko = {
@@ -163,6 +165,7 @@ function OnlyMe({ text }: { text: string }) {
 export function PlayerCardPage() {
   const { id = '' } = useParams();
   const { tr, locale } = useText();
+  const { me } = useAuth();
   const [card, setCard] = useState<PlayerCardDto | null>(null);
   const [failed, setFailed] = useState<'gone' | 'error' | null>(null);
   const [attempt, setAttempt] = useState(0);
@@ -219,6 +222,12 @@ export function PlayerCardPage() {
             </div>
             {card.self && <p className="mt-3 text-xs text-ink-400">{tr('selfNote')}</p>}
           </Panel>
+
+          {!card.self && me && (
+            <Panel>
+              <PlayerNote key={card.user.id} me={me.id} player={card.user} as="h2" />
+            </Panel>
+          )}
 
           <Panel
             title={card.achievements ? tr('achievementsCount', { n: card.achievements.length, of: ACHIEVEMENTS.length }) : tr('achievements')}

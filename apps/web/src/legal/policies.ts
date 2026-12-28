@@ -21,7 +21,7 @@ export interface PolicyDoc {
 }
 
 /** Date this draft was written. The effective date is set only after legal review. */
-export const POLICY_DRAFT_DATE = '2026-10-19';
+export const POLICY_DRAFT_DATE = '2026-12-29';
 const [y, m, d] = POLICY_DRAFT_DATE.split('-').map(Number);
 
 export const LEGAL_DRAFT: Record<'ko' | 'en', string> = {
@@ -42,7 +42,7 @@ export const PRIVACY_POLICY: Record<'ko' | 'en', PolicyDoc> = {
           '이메일 인증과 비밀번호 재설정: 인증번호와 재설정 링크(원문은 저장하지 않고 일방향 암호화(해시) 값만 저장), 요청·만료 일시',
           '로그인: 로그인 세션(토큰의 해시 값, 접속 IP 주소, 브라우저·기기 정보(User-Agent), 생성·만료 일시)',
           '게임: 테이블 참여·좌석 기록, 핸드 기록(받은 카드, 베팅, 결과), 가상 칩 원장, 테이블 채팅',
-          '커뮤니티: 게시글·댓글, 운영자가 보낸 쪽지와 읽음 여부, 친구와 친구 요청, 1:1 대화 내용과 보낸 시각, 차단 목록, 친구 요청·알림 설정',
+          '커뮤니티: 게시글·댓글, 운영자가 보낸 쪽지와 읽음 여부, 친구와 친구 요청, 1:1 대화 내용과 보낸 시각, 차단 목록, 다른 회원에 대해 남긴 메모와 색(쓴 회원에게만 보입니다), 친구 요청·알림 설정',
           '신고: 신고한 회원, 신고 대상, 사유와 상세 내용, 신고 시점에 서버가 복사해 둔 증거(5항)',
           '아카데미: 학습 진도와 배지',
           '남용 방지: 요청 횟수를 세기 위한 기록(IP 주소, 이메일 주소 또는 회원 번호를 키로 사용)',
@@ -73,6 +73,7 @@ export const PRIVACY_POLICY: Record<'ko' | 'en', PolicyDoc> = {
           '인증번호, 비밀번호 재설정 링크, 요청 횟수 기록: 만료(또는 집계 기간이 끝난) 1일 뒤 같은 정리 작업에서 삭제합니다.',
           '1:1 대화: 따로 정한 보관 기한 없이 보관하며, 대화한 두 사람 중 한 명이라도 탈퇴하면 두 사람이 주고받은 메시지를 모두 삭제합니다.',
           '친구·친구 요청·차단: 해제하면 즉시 삭제하고, 탈퇴하면 회원이 맺거나 받은 관계를 모두 삭제합니다.',
+          '다른 회원에 대한 메모와 색: 쓴 회원이 지우면 즉시 삭제하고, 쓴 회원이나 그 대상인 회원이 탈퇴하면 삭제합니다.',
           '운영자 쪽지와 아카데미 진도·배지: 탈퇴하면 삭제합니다.',
           '테이블 채팅: 게임 서버가 테이블마다 최근 50줄만 보관하고, 테이블이 닫힌 뒤 24시간(플레이어 신고 가능 기간)이 지나면 삭제합니다.',
           '게시글·댓글: 직접 삭제하면 바로 화면에서 숨기지만, 신고와 분쟁 대응을 위해 데이터베이스에는 남습니다.',
@@ -88,7 +89,7 @@ export const PRIVACY_POLICY: Record<'ko' | 'en', PolicyDoc> = {
       {
         heading: '4. 회원 탈퇴 시 처리',
         items: [
-          '바로 삭제: 로그인 세션, 친구·친구 요청·차단, 보내거나 받은 1:1 대화 전부(상대방 화면에서도 사라집니다), 운영자 쪽지함, 아카데미 진도와 배지, 쓰지 않은 비밀번호 재설정 링크, 추천 코드, 알림 설정, 푸시 알림을 켠 브라우저 등록, 알림 처리 기록',
+          '바로 삭제: 로그인 세션, 친구·친구 요청·차단, 다른 회원에 대해 남긴 메모와 다른 회원이 나에 대해 남긴 메모, 보내거나 받은 1:1 대화 전부(상대방 화면에서도 사라집니다), 운영자 쪽지함, 아카데미 진도와 배지, 쓰지 않은 비밀번호 재설정 링크, 추천 코드, 알림 설정, 푸시 알림을 켠 브라우저 등록, 알림 처리 기록',
           '복구할 수 없게 바꾸는 정보: 이메일 주소, 닉네임, 생년월일, 프로필 이미지, 비밀번호',
           '남는 정보: 게시글·댓글(작성자를 "탈퇴한 회원"으로 표시), 가상 칩 원장, 핸드·좌석 기록, 회원이 했거나 받은 신고와 그 증거, 추천 기록(아직 지급하지 않은 보상은 지급하지 않고 닫음), 알림 동의·철회 이력. 이 기록은 회원 번호(무작위 값)로만 남습니다. 다른 회원의 핸드 기록에는 탈퇴한 회원이 "deleted-…" 형태의 이름으로 보입니다.',
           '남은 가상 칩은 소멸하며 복구할 수 없습니다.',
@@ -191,7 +192,7 @@ export const PRIVACY_POLICY: Record<'ko' | 'en', PolicyDoc> = {
           'Email verification and password reset: codes and reset links (only a one-way hash is stored, never the original), request and expiry times',
           'Sign-in: sign-in sessions (a hash of the token, IP address, browser and device information (User-Agent), creation and expiry times)',
           'Games: table and seat records, hand records (cards dealt, bets, results), virtual chip ledger, table chat',
-          'Community: posts and comments, operator messages and whether you read them, friends and friend requests, 1:1 message text and send time, block list, friend request and notification settings',
+          'Community: posts and comments, operator messages and whether you read them, friends and friend requests, 1:1 message text and send time, block list, notes and colours you keep about other members (only you can see them), friend request and notification settings',
           'Reports: who reported, the target, reason and details, and evidence the server copied at the time of the report (section 5)',
           'Academy: learning progress and badges',
           'Abuse prevention: request counters keyed by IP address, email address or member ID',
@@ -222,6 +223,7 @@ export const PRIVACY_POLICY: Record<'ko' | 'en', PolicyDoc> = {
           'Verification codes, password reset links and request counters: deleted by the same job one day after they expire (or their counting window ends).',
           '1:1 messages: kept with no fixed retention period. When either person in a conversation deletes their account, every message between the two is deleted.',
           'Friends, friend requests and blocks: deleted immediately when removed, and all of them (made by or about you) are deleted when you delete your account.',
+          'Notes and colours about other members: deleted immediately when you remove them, and when either you or the member they are about deletes their account.',
           'Operator messages and Academy progress and badges: deleted when you delete your account.',
           'Table chat: the game server keeps only the latest 50 lines per table and deletes them 24 hours after the table closes (the window for reporting a player).',
           'Posts and comments: when you delete one it is hidden at once, but it stays in the database for reports and disputes.',
@@ -237,7 +239,7 @@ export const PRIVACY_POLICY: Record<'ko' | 'en', PolicyDoc> = {
       {
         heading: '4. When you delete your account',
         items: [
-          'Deleted at once: sign-in sessions, friends, friend requests and blocks, every 1:1 message you sent or received (it also disappears for the other person), your operator inbox, Academy progress and badges, unused password reset links, your referral code, notification settings, browsers registered for push notifications, and the notification processing record',
+          'Deleted at once: sign-in sessions, friends, friend requests and blocks, notes you kept about other members and notes other members kept about you, every 1:1 message you sent or received (it also disappears for the other person), your operator inbox, Academy progress and badges, unused password reset links, your referral code, notification settings, browsers registered for push notifications, and the notification processing record',
           'Replaced so it cannot be restored: email address, nickname, date of birth, profile image and password',
           'What remains: posts and comments (the author is shown as "Withdrawn member"), the virtual chip ledger, hand and seat records, reports you made or received with their evidence, referral records (rewards not yet paid are closed unpaid), and the notification consent history. These remain only under your member ID (a random value). In other players\' hand history you appear under a name like "deleted-…".',
           'Remaining virtual chips are forfeited and cannot be restored.',

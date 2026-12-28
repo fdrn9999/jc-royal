@@ -1,0 +1,127 @@
+// The member's own player notes on the client (src/lib/playerNotes.ts): the marks the seats show follow every save at
+// once, never show another account's, and a memo not saved yet is kept while its card is closed.
+import { NOTE_COLORS } from '@jc/types';
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
+import { draftOf, keepDraft, loadMarks, marksOf, noteChanged } from '../src/lib/playerNotes';
+import { NOTE_SHAPES } from '../src/lib/noteShapes';
+
+/** Answers of the marks endpoint, given by hand and in any order. */
+let asked: { resolve: (marks: { id: string; color: string | null }[]) => void; reject: () => void }[] = [];
+const answer = (marks: { id: string; color: string | null }[]) => new Response(JSON.stringify({ marks }), { status: 200 });
+
+beforeEach(() => {
+  asked = [];
+  vi.stubGlobal('fetch', (path: string) => {
+    expect(path).toBe('/api/me/player-notes/marks');
+    return new Promise<Response>((resolve, reject) => {
+      asked.push({ resolve: (m) => resolve(answer(m)), reject: () => reject(new TypeError('offline')) });
+    });
+  });
+});
+afterEach(() => vi.unstubAllGlobals());
+
+let n = 0;
+const member = () => `member-${++n}`;
+const note = (color: (typeof NOTE_COLORS)[number] | null, memo: string | null) => ({ color, memo, rev: 1, updatedAt: 1 });
+
+describe('the marks on the seats', () => {
+  it('shows what the server has, for the member who asked only', async () => {
+    const me = member();
+    const load = loadMarks(me);
+    asked[0]!.resolve([{ id: 'a', color: 'red' }, { id: 'b', color: null }]);
+    await load;
+    expect([...marksOf(me)]).toEqual([['a', 'red'], ['b', null]]);
+    expect(marksOf(member()).size).toBe(0);
+    expect(marksOf(undefined).size).toBe(0);
+  });
+
+  it('follows a save at once: another colour, a memo alone, and a note that is gone', async () => {
+    const me = member();
+    const load = loadMarks(me);
+    asked[0]!.resolve([{ id: 'a', color: 'red' }]);
+    await load;
+    noteChanged(me, 'a', note('blue', 'x'));
+    noteChanged(me, 'b', note(null, 'only text'));
+    expect([...marksOf(me)]).toEqual([['a', 'blue'], ['b', null]]);
+    noteChanged(me, 'a', note(null, null));
+    expect([...marksOf(me)]).toEqual([['b', null]]);
+  });
+
+  it('keeps the same object while nothing changed, so no seat is drawn again', async () => {
+    const me = member();
+    const load = loadMarks(me);
+    asked[0]!.resolve([{ id: 'a', color: 'red' }]);
+    await load;
+    const before = marksOf(me);
+    noteChanged(me, 'a', note('red', 'a longer memo'));
+    expect(marksOf(me)).toBe(before);
+    const again = loadMarks(me);
+    asked[1]!.resolve([{ id: 'a', color: 'red' }]);
+    await again;
+    expect(marksOf(me)).toBe(before);
+  });
+
+  it('keeps a save made while the marks were being read', async () => {
+    const me = member();
+    const load = loadMarks(me);
+    noteChanged(me, 'a', note('green', null));
+    noteChanged(me, 'b', note(null, null));
+    // Read by the server before the two saves.
+    asked[0]!.resolve([{ id: 'a', color: 'red' }, { id: 'b', color: 'yellow' }, { id: 'c', color: 'purple' }]);
+    await load;
+    expect(new Map(marksOf(me))).toEqual(new Map([['a', 'green'], ['c', 'purple']]));
+  });
+
+  it('drops an answer that comes after another member signed in, and an older one after a newer', async () => {
+    const first = member();
+    const second = member();
+    const slow = loadMarks(first);
+    const next = loadMarks(second);
+    asked[1]!.resolve([{ id: 'x', color: 'blue' }]);
+    await next;
+    asked[0]!.resolve([{ id: 'a', color: 'red' }]);
+    await slow;
+    expect([...marksOf(second)]).toEqual([['x', 'blue']]);
+    expect(marksOf(first).size).toBe(0);
+
+    const older = loadMarks(second);
+    const newer = loadMarks(second);
+    asked[3]!.resolve([{ id: 'x', color: 'green' }]);
+    await newer;
+    asked[2]!.resolve([{ id: 'x', color: 'blue' }]);
+    await older;
+    expect([...marksOf(second)]).toEqual([['x', 'green']]);
+  });
+
+  it('keeps the marks it has when a read fails, and says so to the caller', async () => {
+    const me = member();
+    const load = loadMarks(me);
+    asked[0]!.resolve([{ id: 'a', color: 'red' }]);
+    await load;
+    const failed = loadMarks(me);
+    asked[1]!.reject();
+    await expect(failed).rejects.toThrow();
+    expect([...marksOf(me)]).toEqual([['a', 'red']]);
+  });
+});
+
+describe('a memo not saved yet', () => {
+  it('is kept per member and player until it is saved or thrown away', () => {
+    const me = member();
+    const other = member();
+    keepDraft(me, 'a', { text: 'half a thought', rev: 3 });
+    expect(draftOf(me, 'a')).toEqual({ text: 'half a thought', rev: 3 });
+    expect(draftOf(me, 'b')).toBeNull();
+    expect(draftOf(other, 'a')).toBeNull();
+    keepDraft(me, 'a', null);
+    expect(draftOf(me, 'a')).toBeNull();
+  });
+});
+
+describe('the colours', () => {
+  it('each have a shape of their own, so none is told by colour alone', () => {
+    const shapes = NOTE_COLORS.map((c) => NOTE_SHAPES[c]);
+    expect(shapes.every(Boolean)).toBe(true);
+    expect(new Set(shapes).size).toBe(NOTE_COLORS.length);
+  });
+});

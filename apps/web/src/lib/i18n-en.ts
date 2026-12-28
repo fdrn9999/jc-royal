@@ -598,6 +598,7 @@ export const en: Dict = {
   'me.none': 'Nothing here yet.',
   'me.viewHand': 'Details',
   'me.allHands': 'All hands',
+  'me.playerNotes': 'Player notes',
   'hands.title': 'My hands',
   'hands.filters': 'Filters',
   'hands.period': 'Period',

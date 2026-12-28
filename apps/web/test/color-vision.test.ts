@@ -5,7 +5,7 @@
 // here that a person with that colour vision has checked it.
 import { readFileSync } from 'node:fs';
 import { fileURLToPath } from 'node:url';
-import { SETTINGS_COLOR_VISIONS, VIP_COLORS, type ColorVision } from '@jc/types';
+import { NOTE_COLORS, SETTINGS_COLOR_VISIONS, VIP_COLORS, type ColorVision } from '@jc/types';
 import { describe, expect, it } from 'vitest';
 
 const css = readFileSync(fileURLToPath(new URL('../../../packages/ui/src/styles.css', import.meta.url)), 'utf8');
@@ -222,6 +222,20 @@ describe.each(SETTINGS_COLOR_VISIONS)('colour vision mode %s', (mode) => {
     for (const k of VIP_COLORS)
       for (const s of ['online', 'away', 'offline'])
         expect(apart(c(`--vip-${k}`), c(`--color-presence-${s}`), vision), `${k}/${s}`).toBeGreaterThanOrEqual(SHOULD_DIFFER);
+  });
+
+  it('a player note’s mark is seen on every panel as this colour vision sees it, and with every cone the six stay apart (each also has its own shape)', () => {
+    const seen = (a: string, b: string) => {
+      const lum = (x: Rgb) => 0.2126 * x[0] + 0.7152 * x[1] + 0.0722 * x[2];
+      const [hi, lo] = [lum(simulate(a, vision)), lum(simulate(b, vision))].sort((x, y) => y - x) as [number, number];
+      return (hi + 0.05) / (lo + 0.05);
+    };
+    for (const k of NOTE_COLORS) for (const bg of panels) expect(seen(c(`--note-${k}`), bg), `${k} on ${bg}`).toBeGreaterThanOrEqual(mode === 'highContrast' ? 4.5 : NON_TEXT);
+    // Six colours cannot all stay apart for dichromats: there the shape tells them. With every cone they do.
+    if (vision === 'normal')
+      for (let i = 0; i < NOTE_COLORS.length; i++)
+        for (let j = i + 1; j < NOTE_COLORS.length; j++)
+          expect(apart(c(`--note-${NOTE_COLORS[i]}`), c(`--note-${NOTE_COLORS[j]}`), vision), `${NOTE_COLORS[i]}/${NOTE_COLORS[j]}`).toBeGreaterThanOrEqual(SUITS_DIFFER);
   });
 
   it('secondary text reads on the panels', () => {

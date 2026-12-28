@@ -1,0 +1,104 @@
+import type { NoteColor, PlayerMarkDto, PlayerNoteDto } from '@jc/types';
+import { useEffect, useSyncExternalStore } from 'react';
+import { api } from './api';
+
+/**
+ * The member's own player notes on this device (docs/SOCIAL.md "플레이어 메모"): the marks the seats show, and memos being
+ * written. The notes themselves live on the server and are read when a card opens; nothing here is kept on the device.
+ */
+
+/** Player id → the note's colour; null: a memo without a colour. */
+export type PlayerMarks = ReadonlyMap<string, NoteColor | null>;
+const NONE: PlayerMarks = new Map();
+
+const subs = new Set<() => void>();
+const subscribe = (cb: () => void) => {
+  subs.add(cb);
+  return () => subs.delete(cb);
+};
+
+let marks: PlayerMarks = NONE;
+let owner: string | null = null;
+/** Counts the reads, so an answer older than the one shown is dropped. */
+let asked = 0;
+let shown = 0;
+/** Saves made since the oldest read still under way was asked: its answer may be from before them. */
+let since = new Map<string, NoteColor | null | undefined>();
+let reading = 0;
+
+const same = (a: PlayerMarks, b: PlayerMarks) => a.size === b.size && [...a].every(([id, c]) => b.has(id) && b.get(id) === c);
+
+function show(next: PlayerMarks) {
+  // The same marks stay the same object: no seat is drawn again for them.
+  if (same(marks, next)) return;
+  marks = next;
+  subs.forEach((f) => f());
+}
+
+function belongTo(me: string) {
+  if (owner === me) return;
+  owner = me;
+  since = new Map();
+  show(NONE);
+}
+
+export const marksOf = (me: string | undefined): PlayerMarks => (me && me === owner ? marks : NONE);
+
+/** Reads the marks. A failed read leaves the ones shown and is the caller's to report. */
+export async function loadMarks(me: string): Promise<void> {
+  belongTo(me);
+  const mine = ++asked;
+  reading++;
+  try {
+    const r = await api<{ marks: PlayerMarkDto[] }>('/api/me/player-notes/marks');
+    if (owner !== me || mine < shown) return;
+    shown = mine;
+    const next = new Map(r.marks.map((m) => [m.id, m.color]));
+    for (const [id, color] of since) {
+      if (color === undefined) next.delete(id);
+      else next.set(id, color);
+    }
+    show(next);
+  } finally {
+    if (--reading === 0) since = new Map();
+  }
+}
+
+/** A note as the server just saved or read it: its mark follows at once. */
+export function noteChanged(me: string, userId: string, note: PlayerNoteDto) {
+  belongTo(me);
+  const color = note.color ?? (note.memo ? null : undefined);
+  if (reading > 0) since.set(userId, color);
+  if (color === undefined ? !marks.has(userId) : marks.has(userId) && marks.get(userId) === color) return;
+  const next = new Map(marks);
+  if (color === undefined) next.delete(userId);
+  else next.set(userId, color);
+  show(next);
+}
+
+/** The marks for a table's seats, read once per visit. Without them (a failed read) the seats show none; the cards still open the notes. */
+export function usePlayerMarks(me: string | undefined): PlayerMarks {
+  useEffect(() => {
+    if (me) loadMarks(me).catch((x: unknown) => console.warn('player marks not loaded', x));
+  }, [me]);
+  return useSyncExternalStore(subscribe, () => marksOf(me));
+}
+
+/** What a seat or a name shows: the colour, 'memo' for a memo without one, null for none (a primitive: memo'd parts compare it). */
+export function markOf(of: PlayerMarks | undefined, userId: string | undefined): NoteColor | 'memo' | null {
+  const color = userId ? of?.get(userId) : undefined;
+  return color === undefined ? null : (color ?? 'memo');
+}
+
+/** A memo being written and the revision it is written over, kept while its card is closed (until the page is left). */
+export interface MemoDraft {
+  text: string;
+  rev: number;
+}
+const drafts = new Map<string, MemoDraft>();
+const draftKey = (me: string, userId: string) => `${me} ${userId}`;
+export const draftOf = (me: string, userId: string): MemoDraft | null => drafts.get(draftKey(me, userId)) ?? null;
+export function keepDraft(me: string, userId: string, draft: MemoDraft | null) {
+  if (draft) drafts.set(draftKey(me, userId), draft);
+  else drafts.delete(draftKey(me, userId));
+}
