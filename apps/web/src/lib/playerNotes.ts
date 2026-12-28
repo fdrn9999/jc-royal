@@ -71,9 +71,12 @@ export async function loadMarks(me: string): Promise<void> {
   }
 }
 
-/** A note as the server just saved or read it: its mark follows at once. */
+/**
+ * A note as the server just saved or read it: its mark follows at once. Only reading the marks says whose they are: a
+ * late answer to the member before changes nothing here, and without marks read there are none to follow it.
+ */
 export function noteChanged(me: string, userId: string, note: PlayerNoteDto) {
-  belongTo(me);
+  if (owner !== me) return;
   const color = note.color ?? (note.memo ? null : undefined);
   if (reading > 0) since.set(userId, color);
   if (color === undefined ? !marks.has(userId) : marks.has(userId) && marks.get(userId) === color) return;

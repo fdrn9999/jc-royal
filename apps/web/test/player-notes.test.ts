@@ -94,6 +94,27 @@ describe('the marks on the seats', () => {
     expect([...marksOf(second)]).toEqual([['x', 'green']]);
   });
 
+  it('leaves the marks of the member signed in now alone when a save of the member before is answered late', async () => {
+    const before = member();
+    const now = member();
+    const old = loadMarks(before);
+    asked[0]!.resolve([]);
+    await old;
+    const load = loadMarks(now);
+    asked[1]!.resolve([{ id: 'x', color: 'blue' }]);
+    await load;
+    noteChanged(before, 'a', note('red', null));
+    expect([...marksOf(now)]).toEqual([['x', 'blue']]);
+    expect(marksOf(before).size).toBe(0);
+
+    // The same while the marks of the member signed in now are still being read.
+    const again = loadMarks(now);
+    noteChanged(before, 'a', note('red', null));
+    asked[2]!.resolve([{ id: 'x', color: 'green' }]);
+    await again;
+    expect([...marksOf(now)]).toEqual([['x', 'green']]);
+  });
+
   it('keeps the marks it has when a read fails, and says so to the caller', async () => {
     const me = member();
     const load = loadMarks(me);

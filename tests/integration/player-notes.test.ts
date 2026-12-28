@@ -51,6 +51,7 @@ describe('notes about players', () => {
     expect(memo).toMatchObject({ status: 200, body: { color: 'orange', memo: '블라인드를 자주 지킴\n"3벳" <b>' } });
 
     const phone = { client: new Client() };
+    phone.client.headers[MEMBER_HEADER] = a.me.id;
     expect((await phone.client.post('/api/auth/login', { email: a.email, password: PASSWORD })).status).toBe(200);
     expect((await phone.client.get(`${NOTES}/${b.me.id}`)).body).toEqual(memo.body);
 
