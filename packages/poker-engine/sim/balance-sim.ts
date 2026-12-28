@@ -2,15 +2,16 @@
  * Balance simulation for the bot levels and styles (docs/BOT_AI.md "난이도·스타일 밸런싱"). Whole hands through the real
  * hand engine, 100 big blinds reset every hand, sessions of the same players so the adapting levels see a record.
  *
- *   pnpm exec tsx sim/balance-sim.ts --exp field --sessions 12 --hands 200 --seed 7 --shard 0/14 --out <file.json>
- *   pnpm exec tsx sim/balance-sim.ts --exp duel --sessions 40 --hands 200 --seed 7 --shard 0/14 --out <file.json>
- *   pnpm exec tsx sim/balance-sim.ts --exp perf --hands 300 --seed 7 --out <file.json>
+ *   node --import ./sim/ts.mjs sim/balance-sim.ts --exp field --sessions 12 --hands 200 --seed 7 --shard 0/14 --out <file.json>
+ *   node --import ./sim/ts.mjs sim/balance-sim.ts --exp duel --sessions 40 --hands 200 --seed 7 --shard 0/14 --out <file.json>
+ *   node --import ./sim/ts.mjs sim/balance-sim.ts --exp perf --hands 300 --seed 7 --out <file.json>
  *
  * field  Six seats: one bot against five players of one kind (sim/opponents.ts) or five bots of random levels and
  *        styles (the auto styles, as a table on 'auto' deals them). Every level × style plays the same decks, from the same seat, against opponents drawing the same
  *        random numbers, so differences between levels or styles are paired session by session.
  * duel   Two bots heads-up for each pair of levels (balanced style), every deck dealt twice with the seats swapped.
  * perf   Six and nine bots of one level at one table: decision time per decision and for the whole table per hand.
+ * With `--stacks uneven` every seat starts every hand with a stack of its own, 20 to 400 big blinds, instead of 100.
  *
  * The bots decide from their own view only. The simulation reads a bot's own two cards after it decided, to grade the
  * decision (a bet with a hand that loses to most hands, a river call below the pot odds against any hand).
@@ -102,6 +103,8 @@ export interface BalanceOutput {
   exp: 'field' | 'duel' | 'perf';
   seed: number;
   shard: string;
+  /** Stacks of 20 to 400 big blinds, drawn for every seat and hand, instead of 100 each. */
+  uneven?: boolean;
   hands: number;
   recs: Rec[];
   /** Per level: every decision a bot of that level made (field: the bot under test only). */
@@ -186,7 +189,9 @@ async function playHand(
 ): Promise<Played | null> {
   const size = players.length;
   const deck = shuffled(seeded(deckSeed));
-  const h = HandEngine.start({ handId, rules: { maxSeats: (size <= 2 ? 2 : size <= 6 ? 6 : 9) as MaxSeats, smallBlind: BB / 2, bigBlind: BB, turnMs: 20_000 }, seats: players.map((p) => ({ playerId: p.id, seatIndex: p.seat, stack: DEPTH * BB, displayName: p.id })), buttonSeat: button, now: 1, deck });
+  // Spread evenly on a log scale: as many stacks between 20 and 40 big blinds as between 200 and 400.
+  const stackOf = (seat: number) => (out.uneven ? Math.round(20 * 20 ** seeded(mix(deckSeed, 'stack', seat))()) : DEPTH) * BB;
+  const h = HandEngine.start({ handId, rules: { maxSeats: (size <= 2 ? 2 : size <= 6 ? 6 : 9) as MaxSeats, smallBlind: BB / 2, bigBlind: BB, turnMs: 20_000 }, seats: players.map((p) => ({ playerId: p.id, seatIndex: p.seat, stack: stackOf(p.seat), displayName: p.id })), buttonSeat: button, now: 1, deck });
   let now = 2;
   for (let step = 0; !h.isSettled; step++) {
     if (step > 500) {
@@ -221,7 +226,8 @@ async function playHand(
   }
   const rec = h.record(now, new Set(players.map((x) => x.id)));
   const total = rec.players.reduce((a, x) => a + x.stackEnd, 0);
-  if (total !== size * DEPTH * BB) out.errors.push(`${handId}: chips ${total} != ${size * DEPTH * BB}`);
+  const dealt = players.reduce((a, p) => a + stackOf(p.seat), 0);
+  if (total !== dealt) out.errors.push(`${handId}: chips ${total} != ${dealt}`);
   const actions: PubAction[] = rec.actions.map((a) => ({ seat: a.seatIndex, stage: a.stage, type: a.type, amount: a.amount }));
   const counters = handCounters({
     bigBlind: BB,
@@ -341,12 +347,12 @@ function args() {
   };
   const [shard, of] = get('shard', '0/1').split('/').map(Number) as [number, number];
   const exp = get('exp', 'field');
-  return { exp: (exp === 'duel' || exp === 'perf' ? exp : 'field') as BalanceOutput['exp'], sessions: Number(get('sessions', '4')), hands: Number(get('hands', '200')), seed: Number(get('seed', '7')), shard, of, out: get('out', 'balance-out.json') };
+  return { exp: (exp === 'duel' || exp === 'perf' ? exp : 'field') as BalanceOutput['exp'], sessions: Number(get('sessions', '4')), hands: Number(get('hands', '200')), seed: Number(get('seed', '7')), shard, of, uneven: get('stacks', '100') === 'uneven', out: get('out', 'balance-out.json') };
 }
 
-export async function runBalance(exp: BalanceOutput['exp'], sessions: number, hands: number, seed: number, shard: number, of: number): Promise<BalanceOutput> {
+export async function runBalance(exp: BalanceOutput['exp'], sessions: number, hands: number, seed: number, shard: number, of: number, uneven = false): Promise<BalanceOutput> {
   const t0 = performance.now();
-  const out: BalanceOutput = { exp, seed, shard: `${shard}/${of}`, hands: 0, recs: [], timing: {}, tables: {}, errors: [], wallMs: 0 };
+  const out: BalanceOutput = { exp, seed, shard: `${shard}/${of}`, ...(uneven ? { uneven } : {}), hands: 0, recs: [], timing: {}, tables: {}, errors: [], wallMs: 0 };
   let job = 0;
   if (exp === 'field') {
     for (let si = 0; si < sessions; si++) for (const field of FIELDS) if (job++ % of === shard) await fieldSession(out, seed, field, si, hands);
@@ -361,7 +367,7 @@ export async function runBalance(exp: BalanceOutput['exp'], sessions: number, ha
 
 if (process.argv[1]?.endsWith('balance-sim.ts')) {
   const a = args();
-  const out = await runBalance(a.exp, a.sessions, a.hands, a.seed, a.shard, a.of);
+  const out = await runBalance(a.exp, a.sessions, a.hands, a.seed, a.shard, a.of, a.uneven);
   writeFileSync(a.out, JSON.stringify(out));
   console.log(`${a.exp} shard ${a.shard}/${a.of}: ${out.hands} hands, ${out.recs.length} records, ${out.errors.length} errors, ${(out.wallMs / 1000).toFixed(1)} s`);
 }
