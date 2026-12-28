@@ -13,12 +13,16 @@ const MEMBERS = 5_000;
 /** One member with a long history; their rows share a millisecond seven at a time. */
 const HEAVY_ROWS = 3_000;
 const AUDIT_ROWS = 25_000;
+/** More of each than one query may bind values for (D1: 100). */
+const POSTS = 120;
+const HANDS = 150;
 
 /**
  * Written straight into the local D1 file before the worker starts. Every wallet equals its ledger (10,005 chips).
  * Members: every 10th suspended, every 3rd English. Ledger: a grant then +5 / −5 rows; every 100th member also has an
  * admin_adjust pair (a rare type spread through the table). Audit: one seeded administrator's 25,000 entries, five per
- * millisecond, four actions in turn, every 20th failed, every 1,000th with a word to search for.
+ * millisecond, four actions in turn, every 20th failed, every 1,000th with a word to search for. Posts: every 10th
+ * hidden. Hands: all of one member's, one a second.
  */
 function seed(state: string, at: number) {
   const dir = resolve(state, 'v3/d1/miniflare-D1DatabaseObject');
@@ -57,6 +61,16 @@ function seed(state: string, at: number) {
                   ${audit} + k / 5,
                   CASE WHEN k % 20 = 19 THEN 'failed' ELSE 'ok' END
              FROM n`);
+  db.exec(`WITH RECURSIVE n(i) AS (SELECT 1 UNION ALL SELECT i + 1 FROM n WHERE i < ${POSTS})
+           INSERT INTO posts (id, author_id, title, body, status, created_at, updated_at)
+           SELECT printf('bulk-p-%03d', i), 'bulk-admin', printf('bulk post %03d', i), 'x',
+                  CASE WHEN i % 10 = 0 THEN 'hidden' ELSE 'visible' END, ${users} + i * 1000, ${users} + i * 1000
+             FROM n`);
+  db.exec(`WITH RECURSIVE n(i) AS (SELECT 1 UNION ALL SELECT i + 1 FROM n WHERE i < ${HANDS})
+           INSERT INTO hands (id, table_id, hand_number, started_at, ended_at, board, pot_total, engine_version, event_log)
+           SELECT printf('bulk-h-%03d', i), '${TABLES[0]!.id}', i, ${users} + i * 1000 - 500, ${users} + i * 1000, '[]', 20, 'seed', '{}' FROM n`);
+  db.exec(`INSERT INTO hand_players (hand_id, user_id, seat_index, hole_cards, stack_start, stack_end, net, won, went_to_showdown, ended_at, pot_won)
+           SELECT id, 'bulk-u-00002', 0, '[]', 1000, 1000, 0, 0, 0, ended_at, 0 FROM hands WHERE id LIKE 'bulk-h-%'`);
   db.exec('COMMIT');
   db.close();
 }
@@ -225,4 +239,38 @@ describe('admin lists over thousands of rows', () => {
     expect(target.total).toBe(4);
     expect(target.items.map((a) => a.id)).toEqual(['bulk-a-20014', 'bulk-a-20012', 'bulk-a-00014', 'bulk-a-00012']);
   }, 300_000);
+
+  const memberIds = (n: number) => Array.from({ length: n }, (_, i) => `bulk-u-${String(i + 1).padStart(5, '0')}`);
+
+  it('a message to as many members as one send allows (500) reaches each of them once', async () => {
+    const r = await admin.post('/api/admin/messages', { userIds: memberIds(500), category: 'notice', title: 'To many', body: 'Hello' });
+    expect(r.status, JSON.stringify(r.body)).toBe(201);
+    expect(r.body.sent).toBe(500);
+    const [sent] = await d1<{ rows: number; members: number }>(`SELECT COUNT(*) AS rows, COUNT(DISTINCT user_id) AS members FROM messages WHERE batch_id = '${r.body.batchId}'`, state);
+    expect(sent).toEqual({ rows: 500, members: 500 });
+  });
+
+  it('one recipient of many who does not exist: refused, and nobody is written to', async () => {
+    const r = await admin.post('/api/admin/messages', { userIds: [...memberIds(200), 'nobody'], category: 'notice', title: 'To one too many', body: 'Hello' });
+    expect(r.status, JSON.stringify(r.body)).toBe(400);
+    const [sent] = await d1<{ n: number }>(`SELECT COUNT(*) AS n FROM messages WHERE title = 'To one too many'`, state);
+    expect(sent!.n).toBe(0);
+  });
+
+  it('posts for moderation: 100 at a time, paged or not, each with its status', async () => {
+    const newest = Array.from({ length: 100 }, (_, i) => POSTS - i).map((i) => [`bulk-p-${String(i).padStart(3, '0')}`, i % 10 === 0 ? 'hidden' : 'visible']);
+    const plain = await admin.get('/api/admin/board/posts');
+    expect(plain.status, JSON.stringify(plain.body)).toBe(200);
+    expect(plain.body.map((p: { id: string; status: string }) => [p.id, p.status])).toEqual(newest);
+    const paged = await admin.get('/api/admin/board/posts?paged=1&limit=100');
+    expect(paged.status).toBe(200);
+    expect(paged.body.items.map((p: { id: string; status: string }) => [p.id, p.status])).toEqual(newest);
+    expect(paged.body.more).toBe(true);
+  });
+
+  it("one member's hands, 200 asked for at once, without paged=1 (an older console)", async () => {
+    const r = await admin.get('/api/admin/hands?userId=bulk-u-00002&limit=200');
+    expect(r.status, JSON.stringify(r.body)).toBe(200);
+    expect(r.body.map((h: { id: string }) => h.id)).toEqual(Array.from({ length: HANDS }, (_, i) => `bulk-h-${String(HANDS - i).padStart(3, '0')}`));
+  });
 });
