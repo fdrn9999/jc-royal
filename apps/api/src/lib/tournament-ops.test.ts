@@ -460,6 +460,42 @@ describe('the automatic start of a full tournament that did not happen', () => {
     expect(statuses(db)).toEqual({ ...before, tnjustfilled: 'running' });
   });
 
+  it('is made until six hours after the last change: an older one is left to an operator, with its alert', async () => {
+    const { db, minute, alerts } = setup();
+    full(db, 'tnsixhourago', { updated_at: NOW - 6 * 60 * MIN });
+    full(db, 'tnolderstill', { updated_at: NOW - 6 * 60 * MIN - 1 });
+    full(db, 'tnweeksofage', { updated_at: NOW - 21 * 24 * 60 * MIN });
+    const before = [startOf(db, 'tnolderstill'), startOf(db, 'tnweeksofage')];
+    for (const n of [0, 1, 2]) await minute(NOW + n * MIN);
+    expect(statuses(db)).toEqual({ tnsixhourago: 'running', tnolderstill: 'registering', tnweeksofage: 'registering' });
+    expect([startOf(db, 'tnolderstill'), startOf(db, 'tnweeksofage')]).toEqual(before);
+    const open = (await alerts()).map((a) => [a.detail.issue, a.detail.tournament]);
+    expect(open.sort()).toEqual([
+      ['start_stuck', 'tnolderstill'],
+      ['start_stuck', 'tnweeksofage'],
+    ]);
+  });
+
+  it('is given up after six hours of failing, and tried again once an operator opens the registration anew', async () => {
+    const { db, call, minute, alerts } = setup();
+    const errors = quiet();
+    startDown(db);
+    full(db, TN, { updated_at: NOW });
+    const end = NOW + 6 * 60 * MIN;
+    for (const at of [NOW + MIN, end, end + MIN]) await minute(at);
+    // A start that failed is no change: it does not put the end off.
+    expect(errors).toHaveBeenCalledTimes(2);
+    expect(await alerts()).toMatchObject([{ detail: { issue: 'start_stuck', tournament: TN } }]);
+
+    for (const action of ['close', 'open']) {
+      const { version } = startOf(db);
+      expect((await call(`/tournaments/${TN}/registration`, { action, baseVersion: version })).status).toBe(200);
+    }
+    db.exec('DROP TRIGGER start_down');
+    await minute(end + 2 * MIN);
+    expect(startOf(db).status).toBe('running');
+  });
+
   it('frees the seat of a player who no longer qualifies, and leaves it open to the next', async () => {
     const { db, minute } = setup();
     full(db, TN);
