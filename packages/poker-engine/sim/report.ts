@@ -2,7 +2,7 @@
  * Merges table-sim shards (`legacy-*.json` and `new-*.json` in one folder) and prints the before/after tables as
  * Markdown. Every rate shows its denominator; a cell with no opportunities reads "–".
  *
- *   pnpm exec tsx sim/report.ts --dir <folder> [--out report.md]
+ *   node --import ./sim/ts.mjs sim/report.ts --dir <folder> [--out report.md]
  */
 import { readdirSync, readFileSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';

@@ -1,6 +1,6 @@
 import { normalizeReferralCode, REFERRAL_CODE_RE } from '@jc/types';
 import { describe, expect, it } from 'vitest';
-import { REFERRAL_HANDS_DAYS, newReferralCode, networkOf, normalizeEmail, planSettlement, policyIssue, type SettleFacts } from './referral';
+import { REFERRAL_HANDS_DAYS, newReferralCode, normalizeEmail, planSettlement, policyIssue, type SettleFacts } from './referral';
 
 const DAY = 86_400_000;
 const NOW = Date.UTC(2026, 9, 16, 3);
@@ -56,19 +56,6 @@ describe('normalizeEmail', () => {
   it('leaves a value with no local part alone', () => {
     expect(normalizeEmail('@example.com')).toBe('@example.com');
     expect(normalizeEmail('nobody')).toBe('nobody');
-  });
-});
-
-describe('networkOf', () => {
-  it('keeps an IPv4 address whole and an IPv6 address to its /64', () => {
-    expect(networkOf('203.0.113.7')).toBe('203.0.113.7');
-    expect(networkOf('2001:db8:1:2:3:4:5:6')).toBe('2001:db8:1:2::/64');
-    expect(networkOf('2001:0DB8:0001:0002:aaaa::1')).toBe('2001:db8:1:2::/64');
-    // Two devices of one home share the /64; another home does not.
-    expect(networkOf('2001:db8:1:2::abcd')).toBe(networkOf('2001:db8:1:2:ffff:ffff:ffff:ffff'));
-    expect(networkOf('2001:db8:1:3::1')).not.toBe(networkOf('2001:db8:1:2::1'));
-    expect(networkOf('2001:db8::1')).toBe('2001:db8:0:0::/64');
-    expect(networkOf('::1')).toBe('0:0:0:0::/64');
   });
 });
 

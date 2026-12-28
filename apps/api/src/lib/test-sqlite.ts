@@ -48,8 +48,11 @@ export function applyMigration(db: SqliteDb, name: string): void {
 
 /** D1 on that SQLite (a batch in one transaction), with D1's cap of 100 bound values a statement (SQLite's is far higher). */
 export function d1Of(db: SqliteDb): D1Database {
-  const exec = (sql: string, params: unknown[]) => {
+  const cap = (params: unknown[]) => {
     if (params.length > 100) throw new Error(`too many SQL variables (${params.length})`);
+  };
+  const exec = (sql: string, params: unknown[]) => {
+    cap(params);
     if (/^\s*SELECT|RETURNING/i.test(sql)) return { results: db.prepare(sql).all(...params), meta: { changes: 0 } };
     return { results: [], meta: { changes: Number(db.prepare(sql).run(...params).changes) } };
   };
@@ -72,6 +75,7 @@ export function d1Of(db: SqliteDb): D1Database {
     }
     /** Rows as arrays, as drizzle reads a select: a join's two columns of one name are both there. */
     async raw() {
+      cap(this.params);
       const s = db.prepare(this.sql);
       s.setReturnArrays(true);
       return s.all(...this.params);

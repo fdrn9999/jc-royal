@@ -18,7 +18,7 @@ export function postflopAct(s: Spot): ActionRequest {
   const hs = ci >= 0 ? Math.max(0, table.hs[ci]!) : 0;
   const draws = ci >= 0 ? table.draws[ci]! : 0;
   const bucket = bucketOf(hs, draws);
-  const e = equityOf(s, s.opps);
+  const e = equityOf(s, s.against);
   const heads = s.opps.length <= 1;
   // The one opponent whose habits matter most: the bettor, or the only player left.
   const main = s.aggressor !== null ? s.opps.find((o) => o.seat === s.aggressor) : heads ? s.opps[0] : undefined;
@@ -50,11 +50,11 @@ function facingBet(s: Spot, h: Hand): ActionRequest {
   const { v, lp, persona, rand } = s;
   const river = v.stage === 'river';
   const pinned = s.toCall >= v.stack;
-  const req = s.toCall / (v.pot + s.toCall);
+  const req = s.toCall / (s.pot + s.toCall);
   const r = river || pinned || s.ip ? 1 : v.stage === 'flop' ? 0.92 : 0.95;
   const extra = Math.max(0, s.opps.length - 1);
   const spr = sprOf(s);
-  const raiseOk = canRaise(s) && !s.facingAllIn;
+  const raiseOk = canRaise(s);
   // Raise for value, judged against the hands that would call or re-raise (not the bluffs, which fold); jam when the
   // stacks are short against the pot. A bet bigger than the pot is polar: one pair calls it or folds, never raises.
   const thr = (river ? 0.78 : 0.72) + 0.05 * extra;

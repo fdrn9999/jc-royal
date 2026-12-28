@@ -1,7 +1,7 @@
 /**
  * The report for sim/balance-sim.ts: reads every shard in a folder and writes markdown.
  *
- *   pnpm exec tsx sim/balance-report.ts --dir <folder> [--out report.md]
+ *   node --import ./sim/ts.mjs sim/balance-report.ts --dir <folder> [--out report.md]
  *
  * Rates are totals over sessions (Σ count / Σ chances), each with a 95% interval clustered by session: hands in one
  * session share players and a record, so they are not counted as independent. Differences between levels (or between
@@ -183,7 +183,7 @@ export function report(outs: BalanceOutput[]): string {
 
   p('# 봇 난이도·스타일 밸런싱 시뮬레이션');
   p();
-  p(`- field: ${hands('field').toLocaleString()} 핸드 (상대 유형 ${FIELDS.length}종 × 난이도 4 × 스타일 ${BOT_STYLES.length} × 세션 ${sessions}, 6인 100BB, 세션마다 ${Math.round(field[0] ? field[0].hands : 0)}핸드)`);
+  p(`- field: ${hands('field').toLocaleString()} 핸드 (상대 유형 ${FIELDS.length}종 × 난이도 4 × 스타일 ${BOT_STYLES.length} × 세션 ${sessions}, 6인 ${outs.some((o) => o.uneven) ? '20–400BB(자리·핸드마다 다름)' : '100BB'}, 세션마다 ${Math.round(field[0] ? field[0].hands : 0)}핸드)`);
   p(`- duel: ${hands('duel').toLocaleString()} 핸드 (난이도 쌍 ${PAIRS.length}개, 헤즈업 100BB, 같은 덱을 자리 바꿔 두 번)`);
   p(`- perf: ${hands('perf').toLocaleString()} 핸드 (한 난이도의 봇만 6석·9석)`);
   p(`- 오류(거부된 액션·핸드 미종료·칩 불일치): ${errors.length}건${errors.length ? ` — ${errors.slice(0, 5).join(' / ')}` : ''}`);
