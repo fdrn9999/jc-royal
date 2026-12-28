@@ -6,7 +6,7 @@
  */
 import { applyLedger, findLedgerMismatches, LEDGER_GUARD, realtimeOutboxStatement, realtimeOutboxValues, schema } from '@jc/db';
 import { botSettingsIssues, ChipAdjustSchema, TableInputSchema, TablePatchSchema, type AcademyStatRow } from '@jc/types';
-import { and, asc, desc, eq, gt, inArray, isNotNull, isNull, like, or, sql } from 'drizzle-orm';
+import { and, asc, desc, eq, gt, inArray, isNotNull, isNull, or, sql } from 'drizzle-orm';
 import { Hono, type Context } from 'hono';
 import { z } from 'zod';
 import type { AppEnv } from '../env';
@@ -47,6 +47,7 @@ import { outboxToUsers, realtimeOutboxSend } from '../lib/realtime';
 import { economy, LARGE_ADJUSTMENT, openMismatch } from '../lib/economy';
 import { liveOps } from '../lib/ops';
 import { kickEverywhere, refreshRoleEverywhere, roomCall } from '../lib/room';
+import { contains } from '../lib/search';
 import { signedOut } from '../lib/signout';
 
 /** "Online": a member session used within this long (the dashboard counts the same way). */
@@ -389,7 +390,8 @@ const admin = new Hono<AppEnv>()
   // ---------------------------------------------------------------- users
   .get('/users', async (c) => {
     const { limit, offset } = page(c);
-    const q = (c.req.query('q') ?? '').trim();
+    // Up to the longest email address there is; the term goes into the record of the look below.
+    const q = (c.req.query('q') ?? '').trim().slice(0, 254);
     const status = c.req.query('status');
     const locale = c.req.query('locale');
     const onlineOnly = c.req.query('online') === '1';
@@ -405,7 +407,7 @@ const admin = new Hono<AppEnv>()
     // selected expression, and a bare "id" inside this subquery would mean sessions.id.
     const online = sql<number>`EXISTS (SELECT 1 FROM sessions s WHERE s.user_id = "users"."id" AND s.kind = 'user' AND s.last_seen_at > ${Date.now() - ONLINE_MS})`;
     const where = and(
-      q ? or(like(U.email, `%${q}%`), like(U.nickname, `%${q}%`), eq(U.id, q)) : undefined,
+      q ? or(contains(U.email, q), contains(U.nickname, q), eq(U.id, q)) : undefined,
       status === 'active' || status === 'suspended' || status === 'deleted' ? eq(U.status, status) : undefined,
       locale === 'ko' || locale === 'en' ? eq(U.locale, locale) : undefined,
       role === 'user' || role === 'admin' || role === 'super_admin' ? eq(U.role, role) : undefined,
@@ -982,7 +984,7 @@ const admin = new Hono<AppEnv>()
     const roomType = c.req.query('roomType');
     const where = paged
       ? and(
-          q ? or(like(T.name, `%${q}%`), eq(T.id, q)) : undefined,
+          q ? or(contains(T.name, q), eq(T.id, q)) : undefined,
           // `IN` (not `<> 'closed'`) so SQLite searches tables_status_idx instead of scanning every closed room ever made.
           status === 'open' || status === 'closing' || status === 'closed' ? eq(T.status, status) : status === 'active' ? inArray(T.status, ['open', 'closing']) : undefined,
           roomType === 'official' || roomType === 'member' || roomType === 'tournament' ? eq(T.roomType, roomType) : undefined,
