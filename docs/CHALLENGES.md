@@ -34,9 +34,9 @@
 
 완료는 서버만 정합니다. 클라이언트가 "완료했다"고 보내는 요청은 없습니다.
 
-- **핸드 정산 직후**(`apps/game-worker/src/settlement.ts`): 업적 다음에 그 핸드의 사람 회원들을, 핸드가 끝난 하루와 주로 판정합니다(`packages/db/src/challenges.ts` `challengeStatements`). 업적처럼 실패해도 정산·칩에는 영향이 없고 로그만 남습니다.
+- **핸드 정산 직후**(`apps/game-worker/src/settlement.ts`): 업적 다음에 그 핸드의 사람 회원들을, 핸드가 끝난 하루와 주로 판정합니다(`packages/db/src/challenges.ts` `challengeStatements`). 실패해도 정산·칩에는 영향이 없고, 업적처럼 세 번까지 다시 시도합니다(그래도 안 되면 그 테이블의 최근 문제로 남습니다).
 - **과제를 열 때**(`GET /api/me/challenges`, 회원마다 60초에 30회): 그 회원을 오늘과 이번 주로 다시 판정한 뒤 진행·완료·합계를 읽습니다(`apps/api/src/lib/challenges.ts`). 정산 쪽이 실패했거나, 토너먼트가 아직 핸드 없이 시작만 된 경우를 여기서 채웁니다.
-- 문장은 `packages/db/src/challengesSql.ts` 하나입니다. (회원, 코드, 기간) 기본 키에 `INSERT OR IGNORE`라 다시 돌려도, 같은 핸드가 두 번 기록돼도 한 번만 완료됩니다. 완료 시각은 목표에 닿은 그 기록의 시각(핸드의 `ended_at`, 토너먼트의 `started_at`)입니다.
+- 문장은 `packages/db/src/challengesSql.ts` 하나입니다. 기본 키가 (회원, 코드, 기간)이라 다시 돌려도, 같은 핸드가 두 번 기록돼도 한 번만 완료됩니다. 완료 시각은 목표에 닿은 그 기록의 시각(핸드의 `ended_at`, 토너먼트의 `started_at`)입니다. 핸드가 나중 핸드보다 늦게 기록되거나 늦게 세어지면 완료 시각과 `challenges_10`의 시각을 그만큼 앞당깁니다.
 - 한 번 완료한 것은 그 기록이 나중에 지워져도 완료로 남습니다.
 - 주의 '3일'은 그 주 7일 각각을 `hand_players`의 `(user_id, ended_at)` 인덱스로 한 번씩 찾습니다. 통합 시험이 쿼리 계획에 `hand_players`·`tournament_entries`의 전체 읽기가 없는지 확인합니다(메모리 SQLite, 운영 D1에서는 재지 않음).
 

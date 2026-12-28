@@ -7,6 +7,7 @@
 - **인증**: 사용자 사이트는 `jc_sid` 쿠키, 관리자 콘솔은 `jc_asid` 쿠키를 씁니다. 둘 다 HttpOnly입니다.
 - **CSRF 방어**: 상태를 바꾸는 요청은 허용된 `Origin`과 `Content-Type: application/json`이 있어야 합니다.
 - **입력 검증**: zod 스키마는 `packages/types/src/api.ts`와 `community.ts`에 있습니다.
+- **IP당 한도**: IPv4는 주소마다, IPv6는 /64마다 셉니다(IPv6 회선은 /64를 통째로 쓰므로 요청마다 주소를 바꿀 수 있습니다). 로그인의 이메일·IP당 한도만 IPv6를 /48마다 셉니다(회선 하나가 /64를 여러 개 받습니다). 세션·감사 로그 같은 기록에는 전체 주소가 남습니다.
 - **운영진 표시 `role`**: 다른 회원에게 보이는 회원 정보(친구·친구 요청·차단 목록, 1:1 대화 상대, 게시판 글·댓글 작성자, 로비의 방장 `host`, 핸드 기록·리뷰의 `players[]`)에는 서버가 `users.role`에서 읽은 `role`이 관리자에게만 붙습니다: `'super_admin'` 또는 `'admin'`. 일반 회원은 필드 자체가 없습니다. 요청 본문의 `role`은 어디서도 읽지 않습니다. 역할이 바뀌면 다음 응답부터 바뀐 값이 나가고, 핸드 기록도 기록 당시가 아니라 지금 역할을 보여 줍니다.
 - **VIP 표시 `vip`**: 같은 회원 정보(친구·친구 요청·차단 목록, 1:1 대화 상대, 게시판 글·댓글·답글 작성자, 로비의 방장 `host`, 토너먼트 참가자 `entries[]`와 우승자 `winnerVip`, 테이블 좌석과 채팅 줄, 내 정보 `/api/auth/me`)에는 VIP 회원에게만 이름 색 `vip`(`'gold'`·`'rose'`·`'sapphire'`·`'amethyst'`·`'emerald'`·`'cyan'`)이 붙습니다. 관리자·최고관리자·테이블 봇에는 붙지 않고, 정지된 회원은 정지가 풀릴 때까지 빠집니다(`packages/types/src/vip.ts` `shownVip`). 이름과 같은 쿼리(JOIN)에서 읽으므로 목록 길이만큼 쿼리가 늘지 않습니다. 요청 본문·좌석·채팅의 `vip`는 어디서도 읽지 않습니다. VIP는 표시일 뿐 권한·칩·게임 규칙·좌석·토너먼트 어디에도 쓰이지 않습니다. 바뀌면 다음 응답부터 바뀐 값이 나가고(로그인한 모든 기기가 다음 요청에서 받음), 앉아 있는 테이블은 바로 다시 그립니다(관리자 `PATCH /users/:id/vip`). 핸드 기록·리플레이는 바꾸지 않습니다.
 
@@ -19,7 +20,7 @@
 | POST | `/email-verification/confirm` | `{email,code}` → `{verificationToken, expiresInMinutes:30}`. 400 `invalid_code`(`details.attemptsLeft`), `too_many_attempts`(5회 오입력 시 새 인증번호 필요), `code_expired` |
 | POST | `/register` | `{email,password,nickname,birthDate(YYYY-MM-DD),locale?,agreements:{age14:true,privacy:true},emailVerificationToken?,referralCode?,pushConsent?:{service,night}}` → 201 MeDto + 세션. 비밀번호는 8자 이상 + 영문(대·소문자 무관)·숫자·특수문자. 만 14세 미만 400 `underage`. 이메일 인증이 켜져 있으면 해당 이메일의 유효한 `verificationToken` 필수(없거나 다르면 400 `email_not_verified`, 1회용). 생년월일·인증 시각·동의 버전/시각 저장, 가입 칩 지급(원장), 계정 언어로 환영 쪽지. 409 `email_taken`/`nickname_taken`. `referralCode`(40자까지, 공백·대소문자 무시)가 활동 중인 회원의 코드가 아니면 아무것도 쓰지 않고 400 `referral_invalid`. 맞으면 가입 칩 뒤에 추천을 그때 정책으로 기록하고 지금 줄 수 있으면 지급한다(아래 추천인 보상). 추천 기록·지급이 실패해도 가입은 성공한다 |
 | GET | `/referral/:code` | 가입 화면의 추천 코드 확인 → `{valid, inviter(닉네임)\|null, reward{amount, minHands, paused}\|null}`. `reward`는 추천 보상이 꺼져 있으면 null(코드는 그래도 받는다). IP당 60초에 30회(429) |
-| POST | `/login` | `{email,password,remember?}` → MeDto + 세션. `remember:true`(자동 로그인)면 30일 쿠키와 30일 슬라이딩 만료, 기본값 `false`면 브라우저 세션 쿠키와 1일 슬라이딩 만료. 401 `invalid_credentials`, 403 `suspended`, 429 |
+| POST | `/login` | `{email,password,remember?}` → MeDto + 세션. `remember:true`(자동 로그인)면 30일 쿠키와 30일 슬라이딩 만료, 기본값 `false`면 브라우저 세션 쿠키와 1일 슬라이딩 만료. 401 `invalid_credentials`, 403 `suspended`. 15분마다 IP당 30회, 이메일·IP당 10회, 이메일당 100회이고, 넘으면 맞는 비밀번호도 429(`docs/ADMIN_SECURITY.md` "로그인 시도 제한") |
 | POST | `/logout` | 세션 폐기 |
 | GET | `/me` | 현재 사용자(MeDto). 세션 만료를 연장하고 쿠키를 다시 발급 |
 | PATCH | `/me` | `{nickname?, avatarUrl?(https), locale?}` |
@@ -264,8 +265,8 @@
 
 | 메서드 | 경로 | 설명 |
 |---|---|---|
-| POST | `/auth/bootstrap` | `{token,email}` — 최초 슈퍼관리자 1회만(배포 시크릿 `ADMIN_BOOTSTRAP_TOKEN`) |
-| POST | `/auth/login` · `/auth/logout` | 관리자 세션 |
+| POST | `/auth/bootstrap` | `{token,email}` — 최초 슈퍼관리자 1회만(배포 시크릿 `ADMIN_BOOTSTRAP_TOKEN`). IP당 1시간에 5회(429) |
+| POST | `/auth/login` · `/auth/logout` | 관리자 세션. 로그인은 15분마다 IP당 20회, 이메일·IP당 5회, 이메일당 50회이고, 넘으면 맞는 비밀번호도 429 |
 | GET | `/auth/me` | `{user{id,email,nickname,role}, reauthValidUntil, sessionStartedAt, permissions, grants}`. `permissions`는 이 역할이 가진 능력 목록(`members.export`·`roles.change`·`admins.manage`·`chips.large`·`ledger.correct`·`notes.delete_any`·`audit.all`·`sessions.all`·`refill.policy`·`bots.policy`·`referral.policy`·`timebank.policy`·`social.policy`·`tournament.structure`·`admins.grants`·`data.purge`, 지금은 모두 슈퍼관리자 전용), `grants`는 이 관리자에게 켜진 기능 스위치(최고관리자는 23개 모두, 일반 관리자는 저장된 것, 없으면 `[]`) |
 | POST | `/auth/reauth` | `{password}` → 5분간 민감 작업 허용 |
 

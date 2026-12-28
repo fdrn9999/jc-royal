@@ -100,6 +100,35 @@ describe('achievements', () => {
     expect(badges(db).filter((b) => b.includes('hands_100'))).toEqual(['m3 play:hands_100 10100']);
   });
 
+  it('hands counted late, after later ones, still leave the time each thing happened', () => {
+    const db = fresh();
+    user(db, 'm1');
+    for (let i = 1; i <= 102; i++) row(db, { hand: `h${i}`, user: 'm1', at: 1000 + i, net: 50, potWon: 100, rank: 'full-house', showdown: true, shown: true });
+    // A tournament's hand is none of the hundred, so the hundredth is h101.
+    db.exec(`UPDATE hand_players SET tournament_id = 't1' WHERE hand_id = 'h50'`);
+    // As when D1 refused the achievements of the first hand and of the last ones.
+    for (const h of ['h2', 'h1', 'h100', 'h101', 'h102']) forHand(db, h);
+    expect(badges(db)).toEqual(['m1 play:first_hand 1001', 'm1 play:first_win 1001', 'm1 play:full_house 1001', 'm1 play:hands_100 1101']);
+    // An earlier hand D1 did not have until now: the hundredth is h100 then.
+    row(db, { hand: 'h0', user: 'm1', at: 1000, net: 50, potWon: 100, rank: 'full-house', showdown: true, shown: true });
+    forHand(db, 'h0');
+    const right = ['m1 play:first_hand 1000', 'm1 play:first_win 1000', 'm1 play:full_house 1000', 'm1 play:hands_100 1100'];
+    expect(badges(db)).toEqual(right);
+    expect(['h0', 'h1', 'h102'].map((h) => forHand(db, h))).toEqual([0, 0, 0]);
+    expect(badges(db)).toEqual(right);
+  });
+
+  it('a hand counted after a member withdrew gives them nothing', () => {
+    const db = fresh();
+    for (const id of ['gone', 'held', 'stays']) user(db, id);
+    db.exec(`UPDATE users SET status = 'deleted' WHERE id = 'gone'; UPDATE users SET status = 'suspended' WHERE id = 'held'`);
+    for (let i = 1; i <= 100; i++)
+      for (const id of ['gone', 'held', 'stays']) row(db, { hand: `h${i}`, user: id, at: 1000 + i, net: 50, potWon: 100, rank: 'full-house', showdown: true, shown: true });
+    forHand(db, 'h100');
+    const all = ['play:first_hand', 'play:first_win', 'play:full_house', 'play:hands_100'];
+    expect(badges(db)).toEqual(['held', 'stays'].flatMap((id) => all.map((b) => `${id} ${b} 1100`)));
+  });
+
   it('a finished tournament gives its winner one; and seven days in a row give one from the first run', () => {
     const db = fresh();
     for (const id of ['w1', 'w2', 's1', 's2', 's3']) user(db, id);
