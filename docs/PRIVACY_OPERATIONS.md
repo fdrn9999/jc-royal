@@ -18,7 +18,7 @@
 | `sessions` | 토큰 SHA-256 해시, IP(`cf-connecting-ip`), User-Agent(300자), 생성·마지막 사용·만료 시각, 자동 로그인 여부 | 회원·관리자 세션 공용 |
 | `email_verifications` | 이메일, 인증번호 해시(`sha256(email:code)`), 만료 시각 | 가입 전 단계 |
 | `password_resets` | 토큰 해시, 회원 ID, 만료 시각(30분) | |
-| `rate_limits` | 키에 IP·이메일·회원 ID가 들어간다(`login-acct:<email>`, `verify-ip:<ip>` 등), 집계 시작 시각, 횟수 | 가장 긴 집계 창은 1시간 |
+| `rate_limits` | 키에 IP·이메일·회원 ID가 들어간다(`login-acct:<email>`, `login-acct-net:<email>:<ip>`, `verify-ip:<ip>` 등, IPv6는 /64까지만, `login-acct-net`·`admin-login-net`은 /48까지만), 집계 시작 시각, 횟수 | 가장 긴 집계 창은 1시간 |
 | `chip_ledger`, `hands`, `hand_players`, `table_sessions` | 회원 ID, 칩 증감, 핸드 기록, 좌석 기록 | 칩 보존 검증의 근거 |
 | `posts`, `comments`, `post_hands` | 작성자 ID, 본문 | 회원이 지우면 `status='deleted'`로 숨김(행은 남음) |
 | `messages` | 운영자 쪽지 수신자 ID, 제목·본문, 읽음·삭제 시각 | |

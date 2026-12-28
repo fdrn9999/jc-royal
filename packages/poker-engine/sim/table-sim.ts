@@ -3,7 +3,7 @@
  * scenarios), and counts what everybody did. The same seed deals the same cards in both modes, so the bots before
  * Bot AI 2.0 (`legacy`) and after it (`new`) play the same decks.
  *
- *   pnpm exec tsx sim/table-sim.ts --mode new --hands 100000 --seed 1 --shard 0/8 --out <file.json>
+ *   node --import ./sim/ts.mjs sim/table-sim.ts --mode new --hands 100000 --seed 1 --shard 0/8 --out <file.json>
  *
  * Tables: 2, 6 and 9 seats; stacks of 20, 50, 100 and 200 big blinds (reset every hand); scenarios "bots" (bots only)
  * and A–G (sim/users.ts). Each session keeps the same players for SESSION hands so the adapting levels see a record.

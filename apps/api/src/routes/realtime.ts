@@ -2,7 +2,7 @@ import type { Handler } from 'hono';
 import { realtimeHubName, realtimeShardOf } from '@jc/types';
 import type { AppEnv } from '../env';
 import { fail } from '../lib/http';
-import { clientIp, rateLimit } from '../lib/rate-limit';
+import { clientNetwork, rateLimit } from '../lib/rate-limit';
 import { resolveSession } from '../lib/session';
 import { IDENTITY_HEADER, INTERNAL_HEADER } from './tables';
 
@@ -22,7 +22,7 @@ export const realtimeSocket: Handler<AppEnv> = async (c) => {
   const resolved = await resolveSession(c, 'user', { touch: false });
   if (!resolved) fail(401, 'unauthorized', 'login required');
   const authAt = Date.now();
-  await rateLimit(c, `rt-ws:${resolved.user.id}:${clientIp(c)}`, 30, 60 * 1000);
+  await rateLimit(c, `rt-ws:${resolved.user.id}:${clientNetwork(c)}`, 30, 60 * 1000);
   const identity = { userId: resolved.user.id, sessionId: resolved.session.id, authAt, expiresAt: resolved.session.expiresAt };
   const headers = new Headers(c.req.raw.headers);
   headers.set(INTERNAL_HEADER, c.env.INTERNAL_SECRET);

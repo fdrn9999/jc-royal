@@ -9,7 +9,7 @@ import type { Card } from '@jc/types';
 import { allCombos } from './classes';
 import { cardCode } from './score';
 import { strengthTable } from './strength';
-import { isStealPos, seating, walk, type PubAction, type WalkState } from './walk';
+import { coversAll, isStealPos, seating, walk, type PubAction, type WalkState } from './walk';
 
 export const STAT_KEYS = [
   'hands',
@@ -148,7 +148,7 @@ export function handCounters(f: HandFacts): Map<number, Counters> {
           if (e.kind === 'fold') c.foldTo3Bet++;
         }
       }
-      if (e.kind === 'raise' && e.allIn) c.jams++;
+      if (e.kind === 'raise' && (e.allIn || coversAll(e, st))) c.jams++;
     } else {
       if (!e.facingAllIn && (st.stack.get(e.seat) ?? 0) > e.toCall) c.postBetOpp++;
       if (e.kind === 'raise') {
