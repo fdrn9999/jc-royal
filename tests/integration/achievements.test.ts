@@ -109,6 +109,13 @@ describe('achievements', () => {
     // As when D1 refused the achievements of the first hand and of the last ones.
     for (const h of ['h2', 'h1', 'h100', 'h101', 'h102']) forHand(db, h);
     expect(badges(db)).toEqual(['m1 play:first_hand 1001', 'm1 play:first_win 1001', 'm1 play:full_house 1001', 'm1 play:hands_100 1101']);
+    // An earlier hand D1 did not have until now: the hundredth is h100 then.
+    row(db, { hand: 'h0', user: 'm1', at: 1000, net: 50, potWon: 100, rank: 'full-house', showdown: true, shown: true });
+    forHand(db, 'h0');
+    const right = ['m1 play:first_hand 1000', 'm1 play:first_win 1000', 'm1 play:full_house 1000', 'm1 play:hands_100 1100'];
+    expect(badges(db)).toEqual(right);
+    expect(['h0', 'h1', 'h102'].map((h) => forHand(db, h))).toEqual([0, 0, 0]);
+    expect(badges(db)).toEqual(right);
   });
 
   it('a hand counted after a member withdrew gives them nothing', () => {

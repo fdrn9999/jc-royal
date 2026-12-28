@@ -49,8 +49,8 @@ const entry = (db: DatabaseSync, t: string, uid: string, status: string) =>
 function judge(db: DatabaseSync, of: 'hand' | 'user', id: string, at: number) {
   const w = challengeWindows(at);
   let n = 0;
-  for (const c of CHALLENGES) n += Number(db.prepare(challengeCompletionSql(c, of)).run(id, w[c.period].key, w[c.period].from, w[c.period].to).changes);
-  return n + Number(db.prepare(challengeAchievementSql(of, CHALLENGE_ACHIEVEMENT_AT)).run(id).changes);
+  for (const c of CHALLENGES) n += Number(db.prepare(challengeCompletionSql(c, of)).run(id, w[c.period].key, w[c.period].from, w[c.period].to, at).changes);
+  return n + Number(db.prepare(challengeAchievementSql(of, CHALLENGE_ACHIEVEMENT_AT)).run(id, w.week.from).changes);
 }
 /** Every completion as `member code period at`, sorted. */
 const done = (db: DatabaseSync) =>
@@ -173,6 +173,46 @@ describe('challenge statements', () => {
     expect(judge(db, 'user', 'm1', MONDAY)).toBe(1);
     expect(badge()).toEqual([{ badge: `play:challenges_${CHALLENGE_ACHIEVEMENT_AT}`, at: 10_000 }]);
     expect(judge(db, 'user', 'm1', MONDAY)).toBe(0);
+  });
+
+  it('hands counted late, after later ones, still leave the time each thing happened', () => {
+    const db = fresh();
+    user(db, 'm1');
+    const t0 = MONDAY + 10 * HOUR;
+    const { day, week } = challengeWindows(t0);
+    const times = () => [
+      ...done(db).filter((x) => !x.includes(' old ')),
+      ...db.prepare(`SELECT badge, awarded_at AS at FROM user_badges WHERE user_id = 'm1'`).all().map((b) => `${b.badge} ${b.at}`),
+    ];
+    for (let i = 1; i <= 9; i++) db.prepare(`INSERT INTO challenge_completions (user_id, code, period, points, completed_at) VALUES ('m1', 'old', ?1, 1, ?1)`).run(i);
+    // Monday's hands, of which D1 has not got the fifth and refused to count the others. Tuesday's first finds the
+    // week's hundredth, the tenth challenge completed.
+    for (let i = 1; i <= 102; i++) if (i !== 5) hand(db, `a${i}`, 'm1', t0 + i * 1000);
+    hand(db, 'b1', 'm1', t0 + DAY);
+    judge(db, 'hand', 'b1', t0 + DAY);
+    expect(times()).toEqual([`m1 w_hands_100 ${week.key} ${t0 + 101_000}`, `play:challenges_10 ${t0 + 101_000}`]);
+
+    // Monday's last hand, counted now, finds what that day reached before the hundredth.
+    judge(db, 'hand', 'a102', t0 + 102_000);
+    expect(times()).toEqual([
+      `m1 d_hands_10 ${day.key} ${t0 + 11_000}`,
+      `m1 d_hands_30 ${day.key} ${t0 + 31_000}`,
+      `m1 w_hands_100 ${week.key} ${t0 + 101_000}`,
+      `play:challenges_10 ${t0 + 11_000}`,
+    ]);
+
+    // The fifth, recorded at last: each target was reached one hand earlier.
+    hand(db, 'a5', 'm1', t0 + 5000);
+    judge(db, 'hand', 'a5', t0 + 5000);
+    const right = [
+      `m1 d_hands_10 ${day.key} ${t0 + 10_000}`,
+      `m1 d_hands_30 ${day.key} ${t0 + 30_000}`,
+      `m1 w_hands_100 ${week.key} ${t0 + 100_000}`,
+      `play:challenges_10 ${t0 + 10_000}`,
+    ];
+    expect(times()).toEqual(right);
+    expect(judge(db, 'hand', 'a5', t0 + 5000) + judge(db, 'hand', 'a102', t0 + 102_000) + judge(db, 'user', 'm1', t0 + DAY)).toBe(0);
+    expect(times()).toEqual(right);
   });
 
   it('reads each count on an index, never every hand or entry', () => {

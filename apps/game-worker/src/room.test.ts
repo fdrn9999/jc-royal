@@ -1,6 +1,7 @@
 import { afterEach, beforeAll, beforeEach, describe, expect, it, vi } from 'vitest';
 import { randomToken, sha256 } from '../../api/src/lib/crypto';
 import { loadSqlite } from '../../api/src/lib/test-sqlite';
+import { challengeWindows } from '@jc/db';
 import { flush, roomClock, RoomHarness, type Player } from './room-harness';
 
 let h: RoomHarness;
@@ -19,6 +20,22 @@ afterEach(() => {
 });
 
 const actor = (...ps: Player[]) => ps.find((p) => p.state.hand && p.state.hand.actorSeat === p.state.you.seatIndex)!;
+
+describe('hands D1 did not take', () => {
+  it('are written oldest first', async () => {
+    const [a, b] = [await h.seat('a', 0), await h.seat('b', 1)];
+    const inD1 = () => h.db.prepare('SELECT hand_number AS n FROM hands ORDER BY rowid').all().map((r) => r.n);
+    h.d1Refuses = (sql) => sql.includes('INTO hands ');
+    for (let i = 0; i < 3; i++) {
+      await h.alarm();
+      await actor(a, b).act('fold');
+    }
+    expect(inD1()).toEqual([]);
+    h.d1Refuses = null;
+    await h.alarm();
+    expect(inD1()).toEqual([1, 2, 3]);
+  });
+});
 
 describe('a recorded hand whose statistics, achievements or challenges D1 refused', () => {
   const LATER = /SET three_bet|INTO user_badges|INTO challenge_completions/;
@@ -97,6 +114,34 @@ describe('a recorded hand whose statistics, achievements or challenges D1 refuse
     h.d1Refuses = null;
     await h.alarm();
     expect([waiting(), counted(first)]).toEqual([[], [10, 10]]);
+  });
+
+  it('sets back the time of what later hands of another table had completed', async () => {
+    const [a, b] = [await h.seat('a', 0), await h.seat('b', 1)];
+    const now = Date.now();
+    const { day } = challengeWindows(now);
+    h.db.exec('PRAGMA foreign_keys = OFF'); // the rows of `hands` are left out
+    const hand = h.db.prepare(`INSERT INTO hand_players (hand_id, user_id, seat_index, hole_cards, stack_start, stack_end, net, won, went_to_showdown, ended_at) VALUES (?1 || ?2, ?1, 0, '[]', 1, 1, 0, 0, 0, ?2)`);
+    const completed = h.db.prepare(`INSERT INTO challenge_completions (user_id, code, period, points, completed_at) VALUES (?1, ?2, ?3, 1, ?4)`);
+    const tenth = h.db.prepare(`INSERT INTO user_badges (user_id, badge, awarded_at) VALUES (?1, 'play:challenges_10', ?2)`);
+    for (const u of ['a', 'b']) for (let i = 1; i <= 9; i++) completed.run(u, 'old', i, i);
+    // a: this hand is the day's tenth, but D1 got the eleventh first.
+    for (let i = 1; i <= 9; i++) hand.run('a', now - i * 1000);
+    hand.run('a', now + 60_000);
+    completed.run('a', 'd_hands_10', day.key, now + 60_000);
+    tenth.run('a', now + 60_000);
+    // b: D1 has more than ten, never counted; another challenge was completed after the tenth of them.
+    for (let i = 11; i <= 20; i++) hand.run('b', now - i * 1000);
+    completed.run('b', 'w_hands_100', 0, now - 5000);
+    tenth.run('b', now - 5000);
+    h.db.exec('PRAGMA foreign_keys = ON');
+
+    await h.alarm();
+    await actor(a, b).act('fold');
+    const times = (sql: string) => h.db.prepare(sql).all().map((r) => [r.u, Number(r.at) - now]);
+    const endedAt = Date.now() - now;
+    expect(times(`SELECT user_id AS u, completed_at AS at FROM challenge_completions WHERE code = 'd_hands_10' ORDER BY 1`)).toEqual([['a', endedAt], ['b', -11_000]]);
+    expect(times(`SELECT user_id AS u, awarded_at AS at FROM user_badges WHERE badge = 'play:challenges_10' ORDER BY 1`)).toEqual([['a', endedAt], ['b', -11_000]]);
   });
 
   it('gives nothing back to a member who withdrew in between', async () => {
