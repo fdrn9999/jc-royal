@@ -16,6 +16,7 @@ import { assertRecentReauth, requireAdmin } from '../lib/auth';
 import { randomToken, sha256 } from '../lib/crypto';
 import { toCsv } from '../lib/csv';
 import { fail, isPreview, parseBody } from '../lib/http';
+import { inIds } from '../lib/in-ids';
 import { can, capabilitiesOf, hasGrant, matchedRoute, parseGrants, requirePermission } from '../lib/permissions';
 import { clientIp } from '../lib/rate-limit';
 import { adminAuthRoutes, requireAdminOrigin } from './admin-auth';
@@ -1235,7 +1236,7 @@ const admin = new Hono<AppEnv>()
     const rows = await c.var.db
       .select({ id: schema.hands.id, tableId: schema.hands.tableId, handNumber: schema.hands.handNumber, startedAt: schema.hands.startedAt, endedAt: schema.hands.endedAt, board: schema.hands.board, potTotal: schema.hands.potTotal })
       .from(schema.hands)
-      .where(and(tableId ? eq(schema.hands.tableId, tableId) : undefined, handIds ? inArray(schema.hands.id, handIds) : undefined))
+      .where(and(tableId ? eq(schema.hands.tableId, tableId) : undefined, handIds ? inIds(schema.hands.id, handIds) : undefined))
       .orderBy(desc(schema.hands.endedAt))
       .limit(limit)
       .offset(handIds ? 0 : offset);
