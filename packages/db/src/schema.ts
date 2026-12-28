@@ -346,6 +346,30 @@ export const handNotes = sqliteTable(
 );
 
 /**
+ * A member's own note about another player (apps/api/src/lib/playerNotes.ts): a colour, a memo, or both. Only its writer
+ * reads it. The row is deleted when both are empty, and with either account's withdrawal.
+ */
+export const playerNotes = sqliteTable(
+  'player_notes',
+  {
+    userId: text('user_id').notNull(),
+    subjectId: text('subject_id').notNull(),
+    /** One of NOTE_COLORS. */
+    color: text('color'),
+    memo: text('memo'),
+    /** Memo revision, 0 until a memo is written. Taken from the clock, so one written after a deletion never repeats it. */
+    rev: integer('rev').notNull().default(0),
+    createdAt: integer('created_at').notNull().default(now),
+    updatedAt: integer('updated_at').notNull().default(now),
+  },
+  (t) => [
+    primaryKey({ columns: [t.userId, t.subjectId] }),
+    index('player_notes_user_idx').on(t.userId, t.updatedAt),
+    index('player_notes_subject_idx').on(t.subjectId),
+  ],
+);
+
+/**
  * A member's account settings (apps/api/src/lib/settings.ts): the table look and aids and the favourite tables, the
  * same on every device. Each value carries when it was changed (by the server's clock) and the revision that changed
  * it, so the newest change wins one setting or table at a time. An administrator may reset it (never edit it): the

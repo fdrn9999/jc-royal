@@ -1,5 +1,5 @@
 import { z } from 'zod';
-import type { PublicRole } from './social';
+import type { PublicRole, PublicUserDto } from './social';
 import type { VipColor } from './vip';
 import { PushConsentSchema } from './notifications';
 import { BOT_TABLE_STYLES, type BotTableStyle } from './bots';
@@ -618,5 +618,67 @@ export const HandNoteInputSchema = z
   .refine((b) => b.bookmarked !== undefined || (b.tags && Object.keys(b.tags).length > 0) || b.memo !== undefined, { message: 'nothing to save' })
   .refine((b) => b.memo === undefined || b.rev !== undefined, { message: 'a memo needs rev', path: ['rev'] });
 export type HandNoteInput = z.infer<typeof HandNoteInputSchema>;
+
+/**
+ * A member's own notes about other players (docs/SOCIAL.md "플레이어 메모"): a colour, a memo, or both. Only the member who
+ * wrote a note ever gets it: it is in no room message, card or console answer.
+ */
+export const NOTE_COLORS = ['red', 'orange', 'yellow', 'green', 'blue', 'purple'] as const;
+export type NoteColor = (typeof NOTE_COLORS)[number];
+export const PLAYER_MEMO_MAX = 500;
+/** How many players a member may keep notes about. */
+export const PLAYER_NOTES_MAX = 1000;
+
+export interface PlayerNoteDto {
+  color: NoteColor | null;
+  memo: string | null;
+  /** Memo revision: a memo save names the revision it was written over. 0 while no memo was written. */
+  rev: number;
+  /** null when there is no note. */
+  updatedAt: number | null;
+}
+
+/** GET /api/me/player-notes/marks: everyone the member has a note about. `color` null: a memo only. */
+export interface PlayerMarkDto {
+  id: string;
+  color: NoteColor | null;
+}
+
+/** A page of GET /api/me/player-notes: the player as they are now, with the note. */
+export interface PlayerNoteRowDto {
+  user: PublicUserDto;
+  note: PlayerNoteDto;
+}
+export interface PlayerNoteListDto {
+  notes: PlayerNoteRowDto[];
+  /** More follow after the last one (`before` its updatedAt, `beforeId` its player). */
+  more: boolean;
+}
+
+/** GET /api/me/player-notes: `q` is looked for in the player's name and in the memo. A value outside its list is refused. */
+export const PlayerNoteQuerySchema = z.object({
+  q: z.string().trim().max(50).optional(),
+  color: z.enum(NOTE_COLORS).optional(),
+  limit: z.coerce.number().int().min(1).max(50).default(20),
+  before: epochMs.optional(),
+  beforeId: z.string().min(1).max(128).optional(),
+});
+export type PlayerNoteQuery = z.infer<typeof PlayerNoteQuerySchema>;
+
+/**
+ * PUT /api/me/player-notes/:id. Only the fields sent change; null or an empty text removes one, and a note with neither
+ * is deleted. A colour is saved as sent. A memo needs `rev`, the revision it was written over: if the memo changed since
+ * (another tab or device), nothing is saved and the answer is 409 note_conflict with the saved note in details.
+ */
+export const PlayerNoteInputSchema = z
+  .object({
+    color: z.enum(NOTE_COLORS).nullable().optional(),
+    memo: z.string().max(PLAYER_MEMO_MAX).optional(),
+    rev: z.number().int().min(0).optional(),
+  })
+  .strict()
+  .refine((b) => b.color !== undefined || b.memo !== undefined, { message: 'nothing to save' })
+  .refine((b) => b.memo === undefined || b.rev !== undefined, { message: 'a memo needs rev', path: ['rev'] });
+export type PlayerNoteInput = z.infer<typeof PlayerNoteInputSchema>;
 
 export type ApiError = { error: { code: string; message: string; details?: unknown } };
