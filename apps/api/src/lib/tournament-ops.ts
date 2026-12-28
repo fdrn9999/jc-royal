@@ -99,8 +99,9 @@ export const START_RETRY_MAX = 10;
 const START_RETRY_AFTER_MS = 10_000;
 
 /**
- * And one that has not changed for longer than this is left to an operator (its start_stuck alert stays): those in it have
- * most likely gone, nobody can leave once it has started, and one with everybody away never ends.
+ * And one whose last registration is longer ago than this is left to an operator (its start_stuck alert stays): those in it
+ * have most likely gone, nobody can leave once it has started, and one with everybody away never ends. A later change of
+ * the tournament (a new join code, its registration closed and opened again) does not say that they are back.
  */
 const START_RETRY_FOR_MS = 6 * 60 * 60_000;
 
@@ -108,14 +109,14 @@ const START_RETRY_FOR_MS = 6 * 60 * 60_000;
  * Starts the full tournaments that did not start when their last seat was taken (D1 failed, the request was cut off, a
  * maintenance had begun), as that registration would have: the same start, which lets one of two at once through. It
  * goes by what D1 says each minute, so it tries again until the tournament has started, was closed or cancelled, has a
- * seat free, or has not changed for START_RETRY_FOR_MS. In random order, so that those that cannot start never keep the
- * same others waiting. Returns the ids of those it started.
+ * seat free, or START_RETRY_FOR_MS have passed since its last registration. In random order, so that those that cannot
+ * start never keep the same others waiting. Returns the ids of those it started.
  */
 export async function retryStarts(env: Env, ctx: Pick<ExecutionContext, 'waitUntil'>, now = Date.now()): Promise<string[]> {
   const { results } = await env.DB.prepare(
     `SELECT tn.id FROM tournaments tn
-      WHERE tn.status = 'registering' AND tn.auto_start = 1 AND tn.updated_at < ?1 AND tn.updated_at >= ?2
-        AND (SELECT COUNT(*) FROM tournament_entries e WHERE e.tournament_id = tn.id AND e.status = 'registered') >= tn.capacity
+      WHERE tn.status = 'registering' AND tn.auto_start = 1 AND tn.updated_at < ?1
+        AND (SELECT COUNT(*) >= tn.capacity AND MAX(e.registered_at) >= ?2 FROM tournament_entries e WHERE e.tournament_id = tn.id AND e.status = 'registered')
       ORDER BY random() LIMIT ${START_RETRY_MAX}`,
   )
     .bind(now - START_RETRY_AFTER_MS, now - START_RETRY_FOR_MS)

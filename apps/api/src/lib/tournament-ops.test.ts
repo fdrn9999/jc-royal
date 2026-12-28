@@ -18,6 +18,7 @@ import { TOURNAMENT_SCAN_MAX } from './tournament-ops';
 
 const NOW = Date.parse('2026-11-02T03:00:00Z');
 const MIN = 60_000;
+const HOUR = 60 * MIN;
 const TN = 'tnrecover001';
 
 beforeAll(loadSqlite);
@@ -72,13 +73,14 @@ function entries(db: SqliteDb, tn: string, n: number, status = 'registered') {
   for (let i = 1; i <= n; i++) db.prepare(`INSERT INTO tournament_entries (tournament_id, user_id, status, registered_at) VALUES (?1, ?2, ?3, ?4)`).run(tn, `p${i}`, status, i);
 }
 
-/** A Sit & Go that starts when full, with both seats taken a minute ago by members of its own. */
-function full(db: SqliteDb, id: string, columns: Columns = {}) {
-  tournament(db, id, { status: 'registering', started_at: null, room_seen_at: null, updated_at: NOW - MIN, ...columns });
-  for (const n of [1, 2]) {
-    db.prepare(`INSERT INTO users (id, email, nickname, password_hash) VALUES (?1, ?1 || '@test.dev', ?1, 'x')`).run(`${id}-${n}`);
-    db.prepare(`INSERT INTO tournament_entries (tournament_id, user_id, status, registered_at) VALUES (?1, ?2, 'registered', ?3)`).run(id, `${id}-${n}`, n);
-  }
+/** A Sit & Go that starts when full, with both seats taken by members of its own: a minute ago, unless `taken` says when. */
+function full(db: SqliteDb, id: string, columns: Columns = {}, taken = [NOW - MIN, NOW - MIN]) {
+  tournament(db, id, { status: 'registering', started_at: null, room_seen_at: null, updated_at: Math.max(...taken), ...columns });
+  taken.forEach((at, i) => {
+    const member = `${id}-${i + 1}`;
+    db.prepare(`INSERT INTO users (id, email, nickname, password_hash) VALUES (?1, ?1 || '@test.dev', ?1, 'x')`).run(member);
+    db.prepare(`INSERT INTO tournament_entries (tournament_id, user_id, status, registered_at) VALUES (?1, ?2, 'registered', ?3)`).run(id, member, at);
+  });
 }
 
 /** What D1 holds of a tournament's start: its status, its table, who plays where with how many chips, and who was told. */
@@ -460,11 +462,12 @@ describe('the automatic start of a full tournament that did not happen', () => {
     expect(statuses(db)).toEqual({ ...before, tnjustfilled: 'running' });
   });
 
-  it('is made until six hours after the last change: an older one is left to an operator, with its alert', async () => {
+  it('is made until six hours after the last registration: an older one is left to an operator, with its alert', async () => {
     const { db, minute, alerts } = setup();
-    full(db, 'tnsixhourago', { updated_at: NOW - 6 * 60 * MIN });
-    full(db, 'tnolderstill', { updated_at: NOW - 6 * 60 * MIN - 1 });
-    full(db, 'tnweeksofage', { updated_at: NOW - 21 * 24 * 60 * MIN });
+    const both = (at: number) => [at, at];
+    full(db, 'tnsixhourago', {}, both(NOW - 6 * HOUR));
+    full(db, 'tnolderstill', {}, both(NOW - 6 * HOUR - 1));
+    full(db, 'tnweeksofage', {}, both(NOW - 21 * 24 * HOUR));
     const before = [startOf(db, 'tnolderstill'), startOf(db, 'tnweeksofage')];
     for (const n of [0, 1, 2]) await minute(NOW + n * MIN);
     expect(statuses(db)).toEqual({ tnsixhourago: 'running', tnolderstill: 'registering', tnweeksofage: 'registering' });
@@ -476,23 +479,35 @@ describe('the automatic start of a full tournament that did not happen', () => {
     ]);
   });
 
-  it('is given up after six hours of failing, and tried again once an operator opens the registration anew', async () => {
+  it('goes by the last registration alone: not by the first, nor by what else has changed since', async () => {
+    const { db, minute } = setup();
+    // Old, and its host has just had a new join code made: nobody has come back for that.
+    full(db, 'tnnewcodenow', { updated_at: NOW - MIN }, [NOW - 21 * 24 * HOUR, NOW - 6 * HOUR - 1]);
+    // Open for days until its last seat was taken, by whichever of the two.
+    full(db, 'tnlastseat01', {}, [NOW - 5 * 24 * HOUR, NOW - HOUR]);
+    full(db, 'tnlastseat02', {}, [NOW - HOUR, NOW - 5 * 24 * HOUR]);
+    await minute(NOW);
+    expect(statuses(db)).toEqual({ tnnewcodenow: 'registering', tnlastseat01: 'running', tnlastseat02: 'running' });
+  });
+
+  it('is given up after six hours of failing: an operator who opens the registration anew then has to start it', async () => {
     const { db, call, minute, alerts } = setup();
     const errors = quiet();
     startDown(db);
-    full(db, TN, { updated_at: NOW });
-    const end = NOW + 6 * 60 * MIN;
+    full(db, TN, {}, [NOW, NOW]);
+    const end = NOW + 6 * HOUR;
     for (const at of [NOW + MIN, end, end + MIN]) await minute(at);
-    // A start that failed is no change: it does not put the end off.
     expect(errors).toHaveBeenCalledTimes(2);
     expect(await alerts()).toMatchObject([{ detail: { issue: 'start_stuck', tournament: TN } }]);
 
-    for (const action of ['close', 'open']) {
-      const { version } = startOf(db);
-      expect((await call(`/tournaments/${TN}/registration`, { action, baseVersion: version })).status).toBe(200);
-    }
+    db.exec(`INSERT INTO users (id, email, nickname, password_hash) VALUES ('op', 'op@test.dev', 'op', 'x')`);
+    const press = (path: string, body: object = {}) => call(`/tournaments/${TN}/${path}`, { ...body, baseVersion: startOf(db).version });
+    for (const action of ['close', 'open']) expect((await press('registration', { action })).status).toBe(200);
     db.exec('DROP TRIGGER start_down');
-    await minute(end + 2 * MIN);
+    for (const n of [2, 3, 4]) await minute(end + n * MIN);
+    expect(startOf(db).status).toBe('registering');
+    expect(await alerts()).toMatchObject([{ detail: { issue: 'start_stuck', tournament: TN } }]);
+    expect((await press('start')).status).toBe(200);
     expect(startOf(db).status).toBe('running');
   });
 
@@ -520,6 +535,8 @@ describe('the automatic start of a full tournament that did not happen', () => {
   it('is made for ten in a minute, the others in the next', async () => {
     const { db, minute } = setup();
     for (let n = 10; n < 22; n++) full(db, `tnmany0000${n}`);
+    // Those with a seat free take none of the ten places.
+    for (let n = 10; n < 40; n++) full(db, `tnwaiting0${n}`, { capacity: 3 });
     await minute(NOW);
     expect(running(db)).toBe(10);
     await minute(NOW + MIN);

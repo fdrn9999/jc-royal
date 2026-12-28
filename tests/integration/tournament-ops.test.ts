@@ -204,6 +204,35 @@ describe('an automatic start that failed', () => {
   }, 180_000);
 });
 
+describe('an automatic start that failed for six hours', () => {
+  it('is left to an operator, even with a new join code, until somebody registers again', async () => {
+    const [host, guest] = await pair();
+    const made = await host.client.post('/api/tournaments/private', { templateId: tpl.id, name: uniq('Night ') });
+    expect(made.status, JSON.stringify(made.body)).toBe(201);
+    const { id, code } = made.body as { id: string; code: string };
+    const join = async (by: string) => (await guest.client.post('/api/tournaments/join', { code: by })).body;
+    await d1(startDown(id));
+    expect(await join(code)).toMatchObject({ ok: true, already: false, started: false });
+
+    // Seven hours on it could be started again, and its host has just had a new code made.
+    await d1(`${startUp(id)}; UPDATE tournament_entries SET registered_at = registered_at - ${7 * 60 * MIN} WHERE tournament_id = '${id}'`);
+    const renewed = await host.client.post(`/api/tournaments/${id}/code`);
+    expect(renewed.status, JSON.stringify(renewed.body)).toBe(200);
+    await d1(earlier(id, MIN));
+    await minute();
+    expect(await row(id)).toMatchObject({ status: 'registering', registered: 2 });
+
+    // The guest leaves and registers again, and that start fails too: the next run makes it, long as the host has waited.
+    await d1(startDown(id));
+    expect((await guest.client.post(`/api/tournaments/${id}/unregister`)).status).toBe(200);
+    expect(await join(renewed.body.code)).toMatchObject({ ok: true, already: false, started: false });
+    await d1(`${startUp(id)}; ${earlier(id, MIN)}`);
+    const t = await row(id);
+    await minute();
+    await expectOneStart({ t, members: [host, guest] });
+  }, 180_000);
+});
+
 describe('the alerts of tournaments that need an operator', () => {
   it('are the codes of the "needs recovery" list, one alert each, and end when the tournaments no longer need one', async () => {
     const now = Date.now();
