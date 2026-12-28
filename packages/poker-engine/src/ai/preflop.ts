@@ -123,7 +123,7 @@ function option(s: Spot, pct: number, wide: number): ActionRequest {
 
 /** Opponents with chips in the pot by choice (the raisers and callers). Players yet to act are counted as `behind`. */
 function inPot(s: Spot): Opp[] {
-  const opps = s.opps.filter((o) => o.role);
+  const opps = s.against.filter((o) => o.role);
   return opps.length ? opps : s.opps.slice(0, 1);
 }
 
@@ -132,10 +132,12 @@ function facingRaise(s: Spot): ActionRequest {
   const opps = inPot(s);
   const e = equityOf(s, opps);
   const premium = isPremium(s.cls);
-  const req = s.toCall / (v.pot + s.toCall);
+  const req = s.toCall / (s.pot + s.toCall);
   const r = realization(s, opps.length);
   const margin = callMargin(s);
-  const raiseOk = canRaise(s) && !s.facingAllIn;
+  const raiseOk = canRaise(s);
+  // A player who is all in cannot fold: over a shove the bot raises for value only.
+  const bluffOk = raiseOk && !s.facingAllIn;
   const effBB = s.eff / s.bb;
   const fair = 1 / (opps.length + 1);
   const raiser = s.aggressor !== null ? s.opps.find((o) => o.seat === s.aggressor) : undefined;
@@ -147,7 +149,7 @@ function facingRaise(s: Spot): ActionRequest {
     const trap = s.cls === AA && lp.adapt && s.ipVsRaiser && rand() < 0.1;
     if (!trap && rand() < Math.min(1, soft(e, thr, 0.02) * Math.sqrt(persona.threeBet))) return threeBet(s, true) ?? callOr(v);
     // 3-bet as a bluff with blockers and suited hands, from the right spots only.
-    if (BLUFF_3BET.has(s.cls) && rand() < bluff3Rate(s, t)) {
+    if (bluffOk && BLUFF_3BET.has(s.cls) && rand() < bluff3Rate(s, t)) {
       const b = threeBet(s, false);
       if (b) return b;
     }
@@ -155,7 +157,7 @@ function facingRaise(s: Spot): ActionRequest {
     const opened = s.opener !== null && s.opener === s.v.seat;
     const thr = (opened ? 0.58 : 0.62) * Math.pow(2 * fair, 0.6);
     if (rand() < soft(e, thr, 0.02)) return fourBet(s) ?? callOr(v);
-    if (opened && opps.length === 1 && BLUFF_4BET.has(s.cls) && lp.bluff >= 0.9 && effBB >= 60 && rand() < 0.12 * lp.bluff * persona.bluff) {
+    if (bluffOk && opened && opps.length === 1 && BLUFF_4BET.has(s.cls) && lp.bluff >= 0.9 && effBB >= 60 && rand() < 0.12 * lp.bluff * persona.bluff) {
       const b = fourBet(s);
       if (b && b.type !== 'allin') return b;
     }

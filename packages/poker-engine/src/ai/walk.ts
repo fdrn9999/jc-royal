@@ -110,6 +110,17 @@ export interface WalkState {
   preflopAggressor: number | null;
 }
 
+/**
+ * Whether a raise, made in state `st`, puts every other player still in the hand all in. To them it is a shove, whatever
+ * the raiser keeps behind.
+ */
+export function coversAll(e: ActEvent, st: WalkState): boolean {
+  for (const [seat, chips] of st.stack) {
+    if (seat !== e.seat && !st.folded.has(seat) && chips + (st.put.get(seat) ?? 0) > e.to) return false;
+  }
+  return true;
+}
+
 const STAGES: HandStage[] = ['preflop', 'flop', 'turn', 'river'];
 
 /**
