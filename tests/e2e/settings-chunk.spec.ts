@@ -63,3 +63,24 @@ test('설정 코드를 받지 못하면 로비는 그대로이고, 설정을 열
   await lost.getByTestId('settings-open').click();
   await expect(lost.getByTestId('settings-logout')).toBeVisible();
 });
+
+test('설정은 처음 그려질 때부터 모든 부분이 있어, 로그아웃 단추가 누르려는 순간 아래로 밀리지 않는다', async ({ browser }) => {
+  const { page } = await signUp(browser);
+  await page.goto('/');
+  await expect(page.getByTestId('settings-open')).toBeVisible();
+  // Asked in the very commit that draws the button, before anything drawn later can join it.
+  const withInstall = page.evaluate(
+    () =>
+      new Promise<boolean>((done) => {
+        const has = (id: string) => document.querySelector(`[data-testid="${id}"]`) !== null;
+        const seen = new MutationObserver(() => {
+          if (!has('settings-logout')) return;
+          seen.disconnect();
+          done(has('settings-install'));
+        });
+        seen.observe(document.body, { childList: true, subtree: true });
+      }),
+  );
+  await page.getByTestId('settings-open').click();
+  expect(await withInstall).toBe(true);
+});
