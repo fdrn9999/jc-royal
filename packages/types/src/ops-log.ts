@@ -16,7 +16,7 @@ export const OPS_SEVERITY_RANK: Record<OpsSeverity, 1 | 2 | 3 | 4> = { info: 1, 
  * What an alert is about.
  * - `seated_on_closed`: a closed table that still has seated rows (chips no room will cash out).
  * - `close_overdue`: a close unfinished past the sweep's limit.
- * - `table_stale`: a table in play whose room did not answer the check (what it is doing is unknown); critical once it
+ * - `table_stale`: a table whose room was asked and did not answer the check (what it is doing is unknown); critical once it
  *   has gone on for OPS_STALE_LONG_MS.
  * - `room_issue`: a problem the room reports in itself (`detail.issue`: TableRoom.issuesAt's code).
  * - `settlement_failed`: cash-outs that failed in the window (ops_metrics cashout_fail).
