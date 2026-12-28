@@ -4,7 +4,6 @@ import { createRoot } from 'react-dom/client';
 import { createBrowserRouter, Navigate, Outlet, useLocation, useRouteError } from 'react-router';
 // The react-dom build of the provider: it honours `flushSync` on a navigation (the hand filters use it).
 import { RouterProvider } from 'react-router/dom';
-import { startAcademySync } from './academy/sync';
 import { AppShell } from './components/AppShell';
 import './index.css';
 import { AuthProvider, useAuth } from './lib/auth';
@@ -14,7 +13,7 @@ import { applyInitialTheme, closeAccount, openAccount, setSyncState } from './li
 import { startPresence } from './lib/presence';
 import { followPushTaps } from './lib/push-nav';
 import { reportWebError, watchWebErrors } from './lib/webErrors';
-import { LoginPage, ResetPage } from './pages/Auth';
+import { LoginPage } from './pages/Auth';
 import { LobbyPage } from './pages/Lobby';
 
 applyInitialTheme();
@@ -119,8 +118,9 @@ const loadMessages = () => import('./pages/Messages');
 const loadNotifications = () => import('./pages/Notifications');
 const loadTournaments = () => import('./pages/Tournaments');
 const loadPlayers = () => import('./pages/Players');
-/** Sign-up (its fields, consent and e-mail check) is opened once per member, so it is not in the first screen's code either. */
+/** Sign-up (its fields, consent and e-mail check) and a password reset are opened once per member, if ever, so they are not in the first screen's code either. */
 const loadRegister = () => import('./pages/Register');
+const loadReset = () => import('./pages/Reset');
 /** The advanced (GTO) course is its own chunk: the beginner academy never fetches it. */
 const loadGto = () => import('./academy/gto/routes');
 
@@ -142,10 +142,29 @@ function PrefetchTable() {
   return null;
 }
 
-/** Keeps Academy progress in sync with the server while someone is signed in. */
+/** Keeps Academy progress in sync with the server while someone is signed in. Loaded only once the sign-in is known. */
 function AcademySync() {
   const { me } = useAuth();
-  useEffect(() => (me ? startAcademySync(me.id) : undefined), [me?.id]); // eslint-disable-line react-hooks/exhaustive-deps
+  const id = me?.id;
+  useEffect(() => {
+    if (!id) return;
+    let gone = false;
+    let stop: (() => void) | undefined;
+    import('./academy/sync').then(
+      (m) => {
+        if (!gone) stop = m.startAcademySync(id);
+      },
+      (e: unknown) => {
+        // The page goes on: progress is kept on this device and sent on the next visit.
+        console.error('[academy] the progress sync did not load', e);
+        reportWebError();
+      },
+    );
+    return () => {
+      gone = true;
+      stop?.();
+    };
+  }, [id]);
   return null;
 }
 
@@ -260,7 +279,7 @@ const router = createBrowserRouter([
     children: [
       { path: '/login', element: <GuestOnly><LoginPage /></GuestOnly> },
       { path: '/register', element: <GuestOnly>{onDemand(loadRegister, 'RegisterPage')}</GuestOnly> },
-      { path: '/reset', element: <ResetPage /> },
+      { path: '/reset', element: onDemand(loadReset, 'ResetPage') },
       // Public: sign-up links here before anyone has an account.
       { path: '/privacy', element: <Legal kind="privacy" /> },
       { path: '/terms', element: <Legal kind="terms" /> },

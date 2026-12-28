@@ -18,7 +18,8 @@ import { currentHand, l, useTr, type L } from '../content';
 import { HAND_RANKS } from '../data/hands';
 import { PracticeSession } from '../practice/runner';
 import { buildScenarios, type PracticeQuestion, type Scenario } from '../practice/scenarios';
-import { completeScenario, missScenario, recordAnswer, SCENARIO_IDS, startScenario, updateProgress, useProgress, type ScenarioId, type Topic } from '../progress';
+import { SCENARIO_IDS, updateProgress, useProgress, type ScenarioId, type Topic } from '../progress';
+import { completeScenario, missScenario, recordAnswer, startScenario } from '../steps';
 import { track } from '../sync';
 import { HandRankingChart, ResultMark, UI } from '../ui';
 
