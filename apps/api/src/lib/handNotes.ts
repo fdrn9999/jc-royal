@@ -106,7 +106,7 @@ const HAND_BB = `CASE WHEN h.tournament_id IS NULL THEN t.big_blind ELSE COALESC
 const CONTESTED = `h.pot_total - (SELECT COALESCE(SUM(p.won - p.pot_won), 0) FROM hand_players p WHERE p.hand_id = h.id)`;
 
 /** The tournament a listed hand was played in (HandSummaryDto.tournament); nothing for a cash hand. */
-function tournamentOf(r: { tournamentId: string | null; tournament: string | null }): Pick<HandSummaryDto, 'tournament'> {
+export function tournamentOf(r: { tournamentId: string | null; tournament: string | null }): Pick<HandSummaryDto, 'tournament'> {
   if (!r.tournamentId) return {};
   let meta: { format?: unknown; level?: unknown } = {};
   try {
@@ -139,12 +139,14 @@ interface ListRow {
 }
 
 /**
- * The member's hands, newest first, with their notes. Read from hand_players in end order (its (user_id, ended_at)
- * index); a bookmark or tag filter reads from the member's notes instead. Position, result and pot size are checked on
- * each of the member's hands in turn, so a narrow filter can read many of them before it fills a page. Pot size is what
- * was played for (CONTESTED), in big blinds of the table's blind now; the pot a row shows (`potTotal`) is the whole one.
+ * Which of the member's hands a request asks for, newest first: everything after a statement's SELECT list up to its
+ * LIMIT, with hand_players as `hp`, their note as `n`, the hand as `h` and its table as `t`. Read from hand_players in
+ * end order (its (user_id, ended_at) index); a bookmark or tag filter reads from the member's notes instead. Position,
+ * result and pot size are checked on each of the member's hands in turn, so a narrow filter can read many of them before
+ * it fills a page. Pot size is what was played for (CONTESTED), in big blinds of the table's blind now. `arg` adds a
+ * bound value and names it.
  */
-export async function listHands(db: D1Database, userId: string, q: HandListQuery & { limit: number; before?: number }): Promise<HandSummaryDto[]> {
+export function handQuery(userId: string, q: HandListQuery & { before?: number }): { sql: string; args: unknown[]; arg: (v: unknown) => string } {
   const byNote = !!q.bookmarked || !!q.tag;
   const o = byNote ? 'n' : 'hp';
   const args: unknown[] = [userId];
@@ -168,16 +170,23 @@ export async function listHands(db: D1Database, userId: string, q: HandListQuery
   const from = byNote
     ? 'hand_notes n JOIN hand_players hp ON hp.user_id = n.user_id AND hp.hand_id = n.hand_id'
     : 'hand_players hp LEFT JOIN hand_notes n ON n.user_id = hp.user_id AND n.hand_id = hp.hand_id';
+  const sql = `FROM ${from}
+       JOIN hands h ON h.id = hp.hand_id
+       JOIN tables t ON t.id = h.table_id
+       WHERE ${where.join(' AND ')}
+       ORDER BY ${o}.ended_at DESC, ${o}.hand_id DESC`;
+  return { sql, args, arg };
+}
+
+/** The member's hands, newest first, with their notes (handQuery). The pot a row shows (`potTotal`) is the whole one. */
+export async function listHands(db: D1Database, userId: string, q: HandListQuery & { limit: number; before?: number }): Promise<HandSummaryDto[]> {
+  const { sql, args, arg } = handQuery(userId, q);
   const { results } = await db
     .prepare(
       `SELECT hp.hand_id AS id, h.table_id AS tableId, t.name AS tableName, h.hand_number AS handNumber, hp.ended_at AS endedAt,
          h.board, h.pot_total AS potTotal, ${HAND_BB} AS bigBlind, h.tournament_id AS tournamentId, h.tournament, hp.net, hp.won, hp.hole_cards AS holeCards,
          hp.rank_class AS rankClass, hp.position, n.bookmarked, n.tags, n.memo IS NOT NULL AS hasMemo
-       FROM ${from}
-       JOIN hands h ON h.id = hp.hand_id
-       JOIN tables t ON t.id = h.table_id
-       WHERE ${where.join(' AND ')}
-       ORDER BY ${o}.ended_at DESC, ${o}.hand_id DESC
+       ${sql}
        LIMIT ${arg(q.limit)}`,
     )
     .bind(...args)
