@@ -104,3 +104,33 @@ test('own hands: nobody else can open one, and without hands the page says how t
   await c.page.goto('/academy/gto/mine');
   await expect(c.page.getByTestId('gto-mine-empty')).toBeVisible();
 });
+
+test('nothing of a member stays on these pages once another one is signed in in this browser', async ({ browser }) => {
+  const a = await signUp(browser);
+  const b = await signUp(browser);
+  const c = await signUp(browser);
+  const hands = seedHands(await idOf(a.page), await idOf(b.page));
+  const page = a.page;
+  const cookies = { a: await page.context().cookies(), c: await c.page.context().cookies() };
+  // As another tab would sign in: this one hears of it when it is looked at again. The answer to a look of the member
+  // before renews their cookie, and one still on its way would sign them in again: so it is done until it holds.
+  const nowC = (seen: () => Promise<void>) =>
+    expect(async () => {
+      await page.context().addCookies(cookies.c);
+      await page.evaluate(() => void window.dispatchEvent(new Event('focus')));
+      await seen();
+    }).toPass({ timeout: 30_000 });
+
+  await page.goto('/academy/gto/mine');
+  await expect(page.getByTestId('gto-mine-hands')).toBeVisible();
+  await nowC(() => expect(page.getByTestId('gto-mine-empty')).toBeVisible({ timeout: 3_000 }));
+  await expect(page.getByTestId('gto-mine-hands')).toHaveCount(0);
+
+  // An open hand: its cards, and answers that would count for the member who is signed in now.
+  await page.goto('about:blank');
+  await page.context().addCookies(cookies.a);
+  await page.goto(`/academy/gto/mine/${hands.A}`);
+  await expect(page.getByTestId('gto-mine-spot')).toBeVisible();
+  await nowC(() => expect(page.getByTestId('gto-mine-gone')).toBeVisible({ timeout: 3_000 }));
+  await expect(page.getByTestId('gto-mine-spot')).toHaveCount(0);
+});

@@ -130,7 +130,13 @@ const row = 'jc-tap flex min-h-14 items-center gap-3 rounded-xl border border-wh
 
 // ------------------------------------------------------------------ the member's record and hands
 
+// Another member signed in in this browser starts these pages anew: nothing read for one stays on screen, or is answered,
+// for the other.
 export function GtoMinePage() {
+  return <Mine key={useAuth().me?.id} />;
+}
+
+function Mine() {
   const tr = useTr();
   const { t, locale } = useI18n();
   const me = useAuth().me;
@@ -226,6 +232,10 @@ export function GtoMinePage() {
 // ------------------------------------------------------------------ one hand
 
 export function GtoMineHandPage() {
+  return <MineHand key={useAuth().me?.id} />;
+}
+
+function MineHand() {
   const { id = '' } = useParams();
   const tr = useTr();
   const me = useAuth().me;
