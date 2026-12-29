@@ -447,7 +447,7 @@ export interface IntegrityDto {
   /** Where the hands read begin: `since`, or later when the period held more than the page reads. */
   from: number;
   capped: boolean;
-  /** Cash-table hands read. */
+  /** Cash-table hands read and judged: those whose big blind is recorded. */
   hands: number;
   /** Pairs that met the signs: `pairs` lists the first `thresholds.maxPairs` of them, highest band first. */
   found: number;

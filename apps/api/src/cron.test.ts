@@ -1,10 +1,13 @@
 // The cron triggers (index.ts `scheduled`): one step that fails keeps none of the others from running.
-import { beforeAll, describe, expect, it, vi } from 'vitest';
+import { afterEach, beforeAll, describe, expect, it, vi } from 'vitest';
 import type { Env } from './env';
 import worker from './index';
 import { d1Of, loadSqlite, migratedDb, type SqliteDb } from './lib/test-sqlite';
 
 beforeAll(loadSqlite);
+afterEach(() => {
+  vi.restoreAllMocks();
+});
 
 const DAILY = '30 18 * * *';
 const MINUTE = '* * * * *';
@@ -59,6 +62,29 @@ describe('the minute cron', () => {
     expect(String(r.failed)).toContain('notification_events');
     // The check left its time.
     expect(checked(db)).toBeGreaterThan(0);
+  });
+
+  it('goes on without a realtime hub that never answers, and keeps its event for the next run', async () => {
+    const db = migratedDb();
+    const at = Date.now() - 60_000;
+    db.prepare(
+      `INSERT INTO realtime_outbox (id, type, recipients, event, status, attempts, next_attempt_at, expires_at, created_at) VALUES ('e-1', 'wallet.changed', '["me"]', '{"eventId":"e-1"}', 'pending', 0, ?1, ?2, ?1)`,
+    ).run(at, at + 30 * 60_000);
+    // A second passes in a millisecond for the limits, and the call ends with its limit, as a real one does.
+    const limit = AbortSignal.timeout.bind(AbortSignal);
+    vi.spyOn(AbortSignal, 'timeout').mockImplementation((ms) => limit(ms / 1000));
+    const REALTIME = {
+      idFromName: (name: string) => name,
+      get: () => ({
+        fetch: (_url: string, init: RequestInit) => new Promise((_, reject) => init.signal?.addEventListener('abort', () => reject(init.signal!.reason as Error))),
+      }),
+    };
+    const ended = await Promise.race([run(MINUTE, db, { REALTIME }).then((r) => r.failed), new Promise((r) => setTimeout(() => r('still waiting for the hub'), 2_000))]);
+    expect(ended).toBeNull();
+    expect(checked(db)).toBeGreaterThan(0);
+    const [event] = db.prepare('SELECT status, attempts, lease_until AS held, next_attempt_at AS next, last_error AS error FROM realtime_outbox').all();
+    expect(event).toMatchObject({ status: 'pending', attempts: 1, held: null, error: expect.stringContaining('timeout') as string });
+    expect(event!.next).toBeGreaterThan(Date.now());
   });
 
   const checked = (db: SqliteDb) => (db.prepare(`SELECT COUNT(*) AS n FROM ops_watch`).all()[0] as { n: number }).n;
