@@ -1,6 +1,6 @@
 import { handLabelKey, NICKNAME_RE, passwordOk, type HandDetailDto, type HandSummaryDto, type LedgerEntryDto, type MeDto, type MyCommentDto, type PostListItemDto, type StatsDto } from '@jc/types';
 import { Badge, Button, buttonClass, Empty, Field, Figure, formatChips, formatDate, inHoleOrder, Input, MedalIcon, Modal, Panel, PencilIcon, PlayingCard, Stat, Tabs, UserIcon, type ThemeId } from '@jc/ui';
-import { useCallback, useEffect, useMemo, useState, type FormEvent, type ReactNode } from 'react';
+import { useCallback, useContext, useEffect, useMemo, useState, type FormEvent, type ReactNode } from 'react';
 import { flushSync } from 'react-dom';
 import { Link, useLocation, useNavigate, useParams, useSearchParams } from 'react-router';
 import { BadgeShelf } from '../academy/Badges';
@@ -21,7 +21,7 @@ import { HandReplay } from '../game/HandReplay';
 import { oddsRatio, potOddsFor } from '../game/potOdds';
 import { spokenAmounts } from '../game/replay';
 import { api, ApiError } from '../lib/api';
-import { useAuth, useSignOut } from '../lib/auth';
+import { ShellSignOut, useAuth } from '../lib/auth';
 import { useAmounts } from '../lib/amount';
 import { useI18n, type MsgKey } from '../lib/i18n';
 import { useMyPresence } from '../lib/presence';
@@ -152,7 +152,7 @@ export function MePage() {
   const [pw, setPw] = useState({ current: '', next: '', confirm: '' });
   const [pwMsg, setPwMsg] = useState<Result | null>(null);
   const [revokeErr, setRevokeErr] = useState<string | null>(null);
-  const out = useSignOut();
+  const out = useContext(ShellSignOut)!;
   const [deleting, setDeleting] = useState(false);
   const [delPw, setDelPw] = useState('');
   const [delErr, setDelErr] = useState<string | null>(null);
@@ -472,7 +472,6 @@ export function MePage() {
                 {t('me.delete')}
               </Button>
             </div>
-            {out.failed && <p className="mt-2 text-sm text-danger" role="alert" data-testid="me-logout-failed">{t('nav.logoutFailed')}</p>}
           </Panel>
         </div>
 

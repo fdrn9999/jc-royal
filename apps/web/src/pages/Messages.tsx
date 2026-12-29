@@ -14,7 +14,7 @@ export function MessagesPage() {
   const [list, setList] = useState<MessageDto[] | null>(null);
   const [open, setOpen] = useState<string | null>(null);
   const [failed, setFailed] = useState(false);
-  // A change that was not saved, said where it was asked for: at the top ('all') or in the message (its id).
+  // A change that was not saved, said where it was asked for: in the opened message (its id), else at the top.
   const [error, setError] = useState<{ at: string; text: string } | null>(null);
   const fetchList = useCallback(async () => {
     setFailed(false);
@@ -75,14 +75,14 @@ export function MessagesPage() {
   }
   const readAll = () => change('all', () => api('/api/messages/read-all', { body: {} }), (l) => l.map((x) => (x.readAt ? x : { ...x, readAt: Date.now() })));
   const remove = (id: string) => change(id, () => api(`/api/messages/${id}`, { method: 'DELETE' }), (l) => l.filter((x) => x.id !== id));
-  const said = (at: string) => error?.at === at && <p className="text-sm text-danger" role="alert">{error.text}</p>;
+  const said = error && <p className="text-sm text-danger" role="alert">{error.text}</p>;
   return (
     <div className="flex flex-col gap-5">
       <div className="flex items-center justify-between">
         <h1 className="text-xl font-bold text-ivory sm:text-2xl">{t('msg.title')}</h1>
         <Button size="sm" variant="subtle" className="min-h-10" onClick={() => void readAll()}>{t('msg.readAll')}</Button>
       </div>
-      {said('all')}
+      {error?.at !== open && said}
       <p className="text-xs text-ink-400">{t('msg.oneWay')}</p>
       {!list ? failed ? <LoadFailed onRetry={() => void load()} /> : <Loading /> : list.length === 0 ? <Empty>{t('msg.empty')}</Empty> : (
         <ul className="jc-panel divide-y divide-white/5 overflow-hidden">
@@ -99,7 +99,7 @@ export function MessagesPage() {
                   <div className="mb-2 text-xs text-ink-400">{t('msg.from')}: {m.fromAdmin ?? t('msg.system')}</div>
                   <p className="whitespace-pre-wrap break-words text-sm text-ink-100">{m.body}</p>
                   <div className="mt-3 text-right">
-                    {said(m.id)}
+                    {error?.at === m.id && said}
                     <Button size="sm" variant="ghost" onClick={() => void remove(m.id)}>{t('msg.delete')}</Button>
                   </div>
                 </div>

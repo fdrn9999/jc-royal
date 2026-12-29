@@ -28,6 +28,19 @@ async function fail(page: Page, method: string, path: string | RegExp, how: How 
   await page.route(at, (r) => (r.request().method() !== method ? r.fallback() : how === 'offline' ? r.abort('internetdisconnected') : r.fulfill(DOWN)));
   return () => page.unroute(at);
 }
+/** Every such request waits until the returned function is called, and then goes on as it would have. */
+async function hold(page: Page, method: string, path: string | RegExp) {
+  let go!: () => void;
+  const held = new Promise<void>((r) => (go = r));
+  await page.route(
+    (u) => (typeof path === 'string' ? u.pathname === path : path.test(u.pathname)),
+    async (r) => {
+      if (r.request().method() === method) await held;
+      await r.fallback();
+    },
+  );
+  return go;
+}
 
 const SIZES = [
   ['desktop', 1440, 900],
@@ -86,19 +99,34 @@ test('a sign-out that fails says so and leaves the page as it is; pressed again,
   await logIn(page, email);
   await expect(page).toHaveURL('/');
 
-  // My Page has a button of its own, and says it there.
+  // My Page has a button of its own; that is said in the header too, once.
   await page.goto('/me?tab=account');
-  const account = page.getByTestId('me-panel-account');
   const again = await fail(page, 'POST', '/api/auth/logout');
   await page.getByTestId('me-logout').click();
-  await expect(account.getByRole('alert')).toContainText(NOT_OUT);
+  await expect(said).toContainText(NOT_OUT);
+  await expect(said).toBeInViewport();
+  await expect(page.getByRole('alert')).toHaveCount(1);
   await expect(page).toHaveURL('/me?tab=account');
-  await look(page, 'me-logout-failed', account.getByRole('alert'));
+  await look(page, 'me-logout-failed', said);
   await again();
   // The sign-in was gone already: that is signed out too.
   await page.route('**/api/auth/logout', (r) => r.fulfill({ status: 401, contentType: 'application/json', body: '{"error":{"code":"unauthorized","message":"login required"}}' }));
   await page.getByTestId('me-logout').click();
   await expect(loginButton(page)).toBeVisible();
+});
+
+test('a sign-out asked for on My Page that fails after the page was left is said on the page that shows by then', async ({ browser }) => {
+  const { page } = await signUp(browser);
+  await page.goto('/me?tab=account');
+  await fail(page, 'POST', '/api/auth/logout', 'offline');
+  const go = await hold(page, 'POST', '/api/auth/logout');
+  await page.getByTestId('me-logout').click();
+  await expect(page.getByTestId('me-logout')).toBeDisabled();
+  await page.getByTestId('nav-tournaments').click();
+  await expect(page).toHaveURL('/tournaments');
+  await expect(page.getByTestId('me-logout')).toHaveCount(0);
+  go();
+  await expect(page.getByRole('alert').filter({ hasText: NOT_OUT })).toBeInViewport();
 });
 
 test('a sign-out that waits for a setting not saved yet shows that it is at work', async ({ browser }) => {
@@ -272,6 +300,17 @@ test('messages: reading all or deleting one that failed is said, and changes the
   await expect(message.getByRole('alert')).toBeVisible();
   await expect(alert).toHaveCount(1);
   await look(page, 'message-delete-failed', alert);
+
+  // Closed before the answer came: it is said all the same.
+  const go = await hold(page, 'DELETE', /^\/api\/messages\//);
+  await message.getByRole('button', { name: '삭제' }).click();
+  await message.getByRole('button').first().click();
+  await expect(message.getByRole('button', { name: '삭제' })).toHaveCount(0);
+  await expect(alert).toHaveCount(0);
+  go();
+  await expect(alert).toBeVisible();
+  await message.getByRole('button').first().click();
+  await expect(alert).toHaveCount(0);
 
   // Both take effect on the page even when the list cannot be read again.
   await restoreRead();
@@ -476,6 +515,13 @@ test('My Page: a check again that failed says so under what still shows', async 
     await press.click();
     await expect(alert).toBeVisible();
     await look(page, `${button}-failed`, alert);
+    // Pressed again, the line goes while the answer is out: another failure is told anew.
+    const go = await hold(page, 'GET', path);
+    await press.click();
+    await expect(press).toBeDisabled();
+    await expect(alert).toHaveCount(0);
+    go();
+    await expect(alert).toBeVisible();
     await restore();
     await press.click();
     await expect(alert).toHaveCount(0);

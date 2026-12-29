@@ -164,7 +164,7 @@ export function ChallengesCard() {
           failed ? <LoadFailed className="py-6" onRetry={() => void load()} /> : <p className="text-sm text-ink-400">{tr('loading')}</p>
         ) : (
           <>
-            {failed && <p className="text-sm text-danger" role="alert">{t('common.loadFailed')}</p>}
+            {failed && !loading && <p className="text-sm text-danger" role="alert">{t('common.loadFailed')}</p>}
             <div className="grid grid-cols-1 gap-4 lg:grid-cols-2">
               {data.periods.map((p) => (
                 <section key={p.period} aria-labelledby={`challenges-${p.period}`} data-testid={`challenges-${p.period}`}>

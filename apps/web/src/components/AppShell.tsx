@@ -1,7 +1,7 @@
 import { CircleUserIcon, formatChips, GraduationCapIcon, Logo, MailIcon, MessagesSquareIcon, Modal, SettingsIcon, SpadeIcon, Spinner, TrophyIcon, UsersIcon, type LucideIcon } from '@jc/ui';
 import { Suspense, useEffect, useRef, useState, useSyncExternalStore, type ReactNode } from 'react';
 import { Link, NavLink, useLocation } from 'react-router';
-import { useAuth, useSignOut } from '../lib/auth';
+import { ShellSignOut, useAuth, useSignOut } from '../lib/auth';
 import { useI18n, type MsgKey } from '../lib/i18n';
 import { lazyPart } from '../lib/lazyPart';
 import { useTopOnNewPage } from '../lib/scroll';
@@ -261,7 +261,9 @@ export function AppShell({ children }: { children: ReactNode }) {
           )}
         </header>
         <ServiceBanner />
-        <main className="mx-auto w-full max-w-7xl flex-1 px-4 pb-6 pt-6 xl:px-6">{children}</main>
+        <main className="mx-auto w-full max-w-7xl flex-1 px-4 pb-6 pt-6 xl:px-6">
+          <ShellSignOut.Provider value={out}>{children}</ShellSignOut.Provider>
+        </main>
         <footer className="mx-auto w-full max-w-7xl px-4 pb-24 sm:pb-8">
           <TrustBadges className="mb-1" />
           <LegalLinks />

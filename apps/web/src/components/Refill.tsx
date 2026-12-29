@@ -296,7 +296,7 @@ export function RefillCard({ onClaimed }: { onClaimed?: (c: RefillClaimDto) => v
                 )
               )}
             </div>
-            {r.failed && <p className="text-sm text-danger" role="alert">{tr('loadFail')}</p>}
+            {r.failed && !r.loading && <p className="text-sm text-danger" role="alert">{tr('loadFail')}</p>}
             <NoteLine tr={tr} note={r.note} />
             <p className="text-xs text-ink-400" data-testid="refill-received">
               {tr('received', { n: s.received })}

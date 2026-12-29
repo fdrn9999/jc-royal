@@ -199,3 +199,6 @@ export function useSignOut() {
   }
   return { signOut, busy: state === 'busy', failed: state === 'failed' };
 }
+
+/** The shell's sign-out, for a page with a button of its own: one at a time, said in the header whatever page shows by then. */
+export const ShellSignOut = createContext<ReturnType<typeof useSignOut> | null>(null);
