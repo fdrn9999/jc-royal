@@ -1,4 +1,4 @@
-import { expect, type Locator, type Page } from '@playwright/test';
+import { expect, type Locator, type Page, type Route } from '@playwright/test';
 import { signUp, test } from './helpers';
 import { call, hold, settle, tapPush } from './stale-helpers';
 
@@ -155,6 +155,29 @@ test('board: from a post that is gone to one that is there in place, the second 
   await tapPush(page, `/board/${id}`);
   await expect(page).toHaveURL(`/board/${id}`);
   await expect(page.getByTestId('post-title')).toHaveText('E2E 있는 글');
+});
+
+test('board: from one post to another that cannot be loaded in place: it says so and offers a retry, without the first post, its comment or its error', async ({ browser }) => {
+  const { page } = await signUp(browser);
+  const [one, two] = [await newPost(page, 'E2E 첫째 글'), await newPost(page, 'E2E 둘째 글')];
+  const down = (r: Route) => r.fulfill({ status: 503, contentType: 'application/json', body: '{"error":{"code":"internal","message":"down"}}' });
+  const title = page.getByTestId('post-title');
+  await page.goto(`/board/${one}`);
+  await page.route(`**/api/board/posts/${one}/comments`, down);
+  await page.getByTestId('comment-input').fill('첫째 글에 쓰던 댓글');
+  await page.getByTestId('comment-submit').click();
+  await expect(page.getByRole('alert')).toBeVisible();
+
+  await page.route(`**/api/board/posts/${two}`, down);
+  await tapPush(page, `/board/${two}`);
+  await expect(page).toHaveURL(`/board/${two}`);
+  await expect(page.getByTestId('load-failed')).toBeVisible();
+  await expect(title).toHaveCount(0);
+  await page.unroute(`**/api/board/posts/${two}`, down);
+  await page.getByTestId('load-failed-retry').click();
+  await expect(title).toHaveText('E2E 둘째 글');
+  await expect(page.getByTestId('comment-input')).toHaveValue('');
+  await expect(page.getByRole('alert')).toHaveCount(0);
 });
 
 test('board: from editing one post to editing another in place, the text of the first is never in the form of the second', async ({ browser }) => {
