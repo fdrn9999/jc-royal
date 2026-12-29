@@ -33,7 +33,8 @@ export interface IntegrityRow {
   tableId: string;
   handNumber: number;
   endedAt: number;
-  bb: number;
+  /** The big blind the hand was played with; null when nothing recorded says it. */
+  bb: number | null;
   userId: string;
   net: number;
   showdown: number;
@@ -94,6 +95,7 @@ interface Tally {
  *
  * A losing player's chips are shared out over the hand's winners by what each won, so in a hand A lost 30 big blinds,
  * B won 20 and C won 10, 20 went from A to B and 10 to C. The network sign is added by the caller (`withNetwork`).
+ * A hand whose big blind is not known is left out: its chips can't be told in big blinds.
  */
 export function pairsOf(rows: readonly IntegrityRow[], t: IntegrityThresholds = INTEGRITY): IntegrityPair[] {
   const byHand = new Map<string, IntegrityRow[]>();
@@ -104,7 +106,8 @@ export function pairsOf(rows: readonly IntegrityRow[], t: IntegrityThresholds = 
   }
   const tally = new Map<string, Tally>();
   for (const hand of byHand.values()) {
-    const bb = hand[0]!.bb > 0 ? hand[0]!.bb : 1;
+    const { bb } = hand[0]!;
+    if (!bb) continue;
     const won = hand.reduce((s, r) => s + Math.max(0, r.net), 0);
     const winners = hand.filter((r) => r.net > 0);
     const members = hand.filter((r) => !r.bot);
@@ -167,7 +170,12 @@ export function withNetwork(p: IntegrityPair, shared: boolean): IntegrityPair {
   return { ...p, signals, risk: riskOf(signals) };
 }
 
-const ROW = `h.id AS handId, h.table_id AS tableId, h.hand_number AS handNumber, h.ended_at AS endedAt, t.big_blind AS bb,
+/**
+ * The big blind the hand was played with, never the table's present one (an administrator can change a table's blinds):
+ * from the player's row, or from the hand's log for a row without it (its statistics are missing).
+ */
+const HAND_BB = `COALESCE(hp.big_blind, CASE WHEN json_valid(h.event_log) THEN json_extract(h.event_log, '$.blinds.bb') END)`;
+const ROW = `h.id AS handId, h.table_id AS tableId, h.hand_number AS handNumber, h.ended_at AS endedAt, ${HAND_BB} AS bb,
              hp.user_id AS userId, hp.net AS net, hp.went_to_showdown AS showdown, u.is_bot AS bot`;
 /**
  * Both members signed in from the same network in the period: compared inside D1, so no address leaves it. A shared
@@ -255,7 +263,7 @@ export async function integrity(db: D1Database, days: number, now = Date.now(), 
     since,
     from,
     capped,
-    hands: new Set(hands.map((r) => r.handId)).size,
+    hands: new Set(hands.filter((r) => r.bb).map((r) => r.handId)).size,
     found: found.length,
     pairs: pairs.map((p) => ({
       ...p,

@@ -1,7 +1,8 @@
 /**
  * Installing JC ROYAL as an app (lib/install.ts): the steps for each kind of device and the settings section. Loaded on
- * demand — while the lobby's offer (InstallOffer.tsx) shows or when the settings open (InstallLazy.tsx) — so its text
- * lives here rather than in the entry chunk.
+ * demand — while the lobby's offer (InstallOffer.tsx) shows or with the settings (game/Panels.tsx) — so its text lives
+ * here rather than in the entry chunk. The settings import it directly: a part that came in after the dialog would push
+ * the sign-out button down as it is pressed.
  */
 import { Button, createTranslator, cx, formatDate } from '@jc/ui';
 import { useId, useState } from 'react';

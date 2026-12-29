@@ -7,6 +7,7 @@ import { lessonLinksFor } from '../src/academy/handLinks';
 import { decideBot, preflopScore } from '../src/academy/practice/bots';
 import { FREE_STACK, FreeSession } from '../src/academy/practice/free';
 import * as P from '../src/academy/progress';
+import * as Steps from '../src/academy/steps';
 import { explainCompare, judgeCompare, judgePick } from '../src/academy/quiz';
 import { buildReview, genCompare, genHandName, genSuit, seeded } from '../src/academy/review';
 
@@ -27,42 +28,42 @@ describe('progress v2: migration and cross-device merge', () => {
   it('merge unions achievements, keeps the earliest completion and the newer settings', () => {
     const phone = { ...P.emptyProgress(), updatedAt: 100, lessons: { cards: { startedAt: 10, completedAt: 50, step: 3 } }, practice: { A: 70 }, mistakes: { kicker: 2 }, coach: { hands: 1, off: false } } as P.Progress;
     const pc = { ...P.emptyProgress(), updatedAt: 200, lessons: { cards: { startedAt: 20, completedAt: null, step: 1 }, hands: { startedAt: 30, completedAt: 90, step: 4 } }, practice: { B: 80 }, mistakes: { suits: 1 }, coach: { hands: 3, off: true } } as P.Progress;
-    const m = P.merge(phone, pc);
+    const m = Steps.merge(phone, pc);
     expect(m.lessons.cards).toEqual({ startedAt: 10, completedAt: 50, step: 3 });
     expect(m.lessons.hands?.completedAt).toBe(90);
     expect(m.practice).toEqual({ A: 70, B: 80 });
     expect(m.mistakes).toEqual({ suits: 1 }); // newer side's open mistakes
     expect(m.coach).toEqual({ hands: 3, off: true });
     expect(m.updatedAt).toBe(200);
-    expect(P.merge(pc, phone)).toEqual(m); // order does not matter
+    expect(Steps.merge(pc, phone)).toEqual(m); // order does not matter
   });
 
   it('a reset on one device wins over older progress from another', () => {
     const old = { ...P.emptyProgress(), updatedAt: 100, lessons: { cards: { startedAt: 1, completedAt: 2, step: 3 } } } as P.Progress;
     const reset = { ...P.emptyProgress(), updatedAt: 500, resetAt: 400 } as P.Progress;
-    expect(P.merge(old, reset).lessons).toEqual({});
-    expect(P.merge(reset, old).lessons).toEqual({});
+    expect(Steps.merge(old, reset).lessons).toEqual({});
+    expect(Steps.merge(reset, old).lessons).toEqual({});
     // Progress made after the reset survives.
     const after = { ...old, updatedAt: 600 } as P.Progress;
-    expect(P.merge(after, reset).lessons.cards?.completedAt).toBe(2);
+    expect(Steps.merge(after, reset).lessons.cards?.completedAt).toBe(2);
   });
 
   it('mistakes per topic go up on wrong answers and are paid back by right ones', () => {
-    let p = P.recordAnswer(P.emptyProgress(), false, 'kicker');
-    p = P.recordAnswer(p, false, 'kicker');
-    p = P.recordAnswer(p, false, 'suits');
-    expect(P.weakTopics(p)).toEqual([{ topic: 'kicker', count: 2 }, { topic: 'suits', count: 1 }]);
-    p = P.recordAnswer(p, true, 'suits');
-    expect(P.weakTopics(p)).toEqual([{ topic: 'kicker', count: 2 }]);
-    p = P.missScenario(P.startScenario(p, 'C'), 'C', 'actions');
+    let p = Steps.recordAnswer(P.emptyProgress(), false, 'kicker');
+    p = Steps.recordAnswer(p, false, 'kicker');
+    p = Steps.recordAnswer(p, false, 'suits');
+    expect(Steps.weakTopics(p)).toEqual([{ topic: 'kicker', count: 2 }, { topic: 'suits', count: 1 }]);
+    p = Steps.recordAnswer(p, true, 'suits');
+    expect(Steps.weakTopics(p)).toEqual([{ topic: 'kicker', count: 2 }]);
+    p = Steps.missScenario(Steps.startScenario(p, 'C'), 'C', 'actions');
     expect(p.scenarioStats.C).toEqual({ tries: 1, misses: 1 });
   });
 
   it('badges come only from progress fields', () => {
     expect(badgesFor(null)).toEqual([]);
-    let p = P.completeLesson(P.emptyProgress(), 'cards', 1);
+    let p = Steps.completeLesson(P.emptyProgress(), 'cards', 1);
     expect(badgesFor(p)).toEqual(['first-step', 'card-reader']);
-    p = P.finishReview(P.finishReview(P.finishReview(p, 5), 6), 7);
+    p = Steps.finishReview(Steps.finishReview(Steps.finishReview(p, 5), 6), 7);
     expect(badgesFor(p)).toContain('sharp-eye');
   });
 });
@@ -78,16 +79,16 @@ describe('badge plausibility (what the server awards)', () => {
   // What the pages do: the lesson shell records every step it shows and offers "finish" on the last one,
   // practice completes with its eighth scenario, and a review set ends after 8 solved questions.
   const study = (p: P.Progress, id: keyof typeof STEPS, at: number) => {
-    for (let s = 0; s < STEPS[id]; s++) p = P.startLesson(p, id, s, at + s * 60_000);
-    return P.completeLesson(p, id, at + STEPS[id] * 60_000);
+    for (let s = 0; s < STEPS[id]; s++) p = Steps.startLesson(p, id, s, at + s * 60_000);
+    return Steps.completeLesson(p, id, at + STEPS[id] * 60_000);
   };
-  const practise = (p: P.Progress, ids: readonly P.ScenarioId[], at: number) => ids.reduce((q, s, i) => P.completeScenario(P.startScenario(q, s), s, at + i * 60_000), p);
+  const practise = (p: P.Progress, ids: readonly P.ScenarioId[], at: number) => ids.reduce((q, s, i) => Steps.completeScenario(Steps.startScenario(q, s), s, at + i * 60_000), p);
   const reviewSet = (p: P.Progress) => {
     for (let q = 0; q < ACADEMY_REVIEW_SIZE; q++) {
-      if (q === 2) p = P.recordAnswer(p, false, 'kicker'); // a wrong try, then the retry
-      p = P.recordAnswer(p, true, 'kicker');
+      if (q === 2) p = Steps.recordAnswer(p, false, 'kicker'); // a wrong try, then the retry
+      p = Steps.recordAnswer(p, true, 'kicker');
     }
-    return P.finishReview(p, ACADEMY_REVIEW_SIZE - 1);
+    return Steps.finishReview(p, ACADEMY_REVIEW_SIZE - 1);
   };
   const everything = (at = t0) => {
     let p = P.emptyProgress();
@@ -106,7 +107,7 @@ describe('badge plausibility (what the server awards)', () => {
     phone = reviewSet(reviewSet(practise(phone, ['A', 'B', 'C', 'D'], t0 + 3_600_000)));
     let pc = study(study(P.emptyProgress(), 'holdem', t0 + 1_200_000), 'actions', t0 + 1_800_000);
     pc = reviewSet(practise(pc, ['E', 'F', 'G', 'H'], t0 + 7_200_000));
-    const merged = P.merge(phone, pc);
+    const merged = Steps.merge(phone, pc);
     expect(award(merged)).toEqual([...badgesFor(merged)].sort()); // the check never withholds an honest badge
     expect(award(merged)).toEqual(['card-reader', 'first-step', 'hand-expert', 'practice-graduate', 'rule-keeper']);
     expect(award(reviewSet(merged))).toContain('sharp-eye');
@@ -203,7 +204,7 @@ describe('random review quiz', () => {
   });
 
   it('weights topics by open mistakes and is reproducible per seed', () => {
-    const weak = P.recordAnswer(P.recordAnswer(P.recordAnswer(P.emptyProgress(), false, 'kicker'), false, 'kicker'), false, 'kicker');
+    const weak = Steps.recordAnswer(Steps.recordAnswer(Steps.recordAnswer(P.emptyProgress(), false, 'kicker'), false, 'kicker'), false, 'kicker');
     const set = buildReview(weak, seeded(1), 40);
     expect(set.filter((q) => q.topic === 'kicker').length).toBeGreaterThan(10);
     expect(buildReview(weak, seeded(1), 8).map((q) => q.id)).toEqual(buildReview(weak, seeded(1), 8).map((q) => q.id));
@@ -296,7 +297,7 @@ describe('hand review lesson links and first-hands coach', () => {
 
   it('coaching runs only after a lesson, for a limited number of hands, and can be turned off', () => {
     const fresh = P.emptyProgress();
-    const learned = P.completeLesson(fresh, 'cards', 1);
+    const learned = Steps.completeLesson(fresh, 'cards', 1);
     expect(coachActive(fresh, true)).toBe(false);
     expect(coachActive(learned, true)).toBe(true);
     expect(coachActive(learned, false)).toBe(false);

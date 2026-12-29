@@ -22,6 +22,17 @@ function stuckTable(name: string, email: string) {
   return id;
 }
 
+/** A private tournament that started five minutes ago and whose room has recorded nothing since: `room_silent`. */
+function silentTournament(name: string) {
+  const id = Array.from({ length: 12 }, () => 'abcdefghijklmnopqrstuvwxyz0123456789'[Math.floor(Math.random() * 36)]).join('');
+  sql(
+    `INSERT INTO tournaments (id, name, status, capacity, min_players, start_stack, levels, level_ms, turn_seconds, tb_enabled, tb_initial_ms, tb_max_ms,
+                              tb_unit_ms, tb_refill_hands, tb_refill_ms, min_hands, require_verified, auto_start, is_private, started_at, table_id)
+     VALUES ('${id}', '${name}', 'running', 2, 2, 1500, '[{"sb":10,"bb":20},{"sb":20,"bb":40}]', 300000, 20, 1, 30000, 60000, 10000, 10, 5000, 0, 0, 1, 1, ${Date.now() - 5 * 60_000}, 'sng-${id}')`,
+  );
+  return id;
+}
+
 const health = (page: Page, key: string) => page.getByTestId(`health-${key}`);
 
 test('ops log: a problem the minute check finds is on the control center without a reload, opens on one screen with its table, its log and the controls, keeps an administrator’s note, and leaves when it is no longer seen', async ({ browser }) => {
@@ -116,6 +127,58 @@ test('ops log: a problem the minute check finds is on the control center without
   await page.goto(`${ADMIN}/control-center`);
   await expect(ours).toBeVisible();
   sql(`UPDATE table_sessions SET status = 'closed', cash_out = 100, closed_at = ${Date.now()} WHERE id = '${stuck}-s'`);
+  await check();
+  await expect(ours).toHaveCount(0);
+});
+
+test('ops log: a tournament that needs an operator is on the control center without a reload, by its id and never by the name of a private one, links to its own page for those who may open it, and leaves when it is over', async ({ browser }) => {
+  test.setTimeout(150_000);
+  const op = await signUp(browser);
+  // Table duty alone: the same alerts, and the tournaments are not theirs to open.
+  const tables = await signUp(browser);
+  sql(`${promoteSql(`email = '${op.email}'`)}; ${promoteSql(`email = '${tables.email}'`, ['dashboard', 'tables'])}`);
+
+  const page = await adminLogin(browser, op.email);
+  await page.goto(`${ADMIN}/control-center`);
+  await expect(page.getByTestId('cc-link')).toHaveAttribute('data-state', 'live');
+  const name = 'E2E Ops Private Friday';
+  const id = silentTournament(name);
+  const ours = page.locator('[data-testid=cc-ops-alert][data-code=tournament_issue]').filter({ hasText: id });
+  await check();
+  await expect(ours).toBeVisible();
+  await expect(ours).toHaveAttribute('data-severity', 'error');
+  await expect(ours).toContainText('토너먼트 복구 필요: 룸 응답 없음');
+  await expect(ours.getByTestId('ops-tournament')).toHaveAttribute('href', `/tournaments/${id}`);
+  await expect(page.getByTestId('cc-ops')).not.toContainText(name);
+
+  await ours.getByTestId('cc-ops-detail').click();
+  await expect(page.getByTestId('ops-incident-title')).toContainText('룸 응답 없음');
+  await expect(page.getByTestId('ops-incident-table').getByTestId('ops-tournament')).toContainText(id);
+  await expect(page.getByTestId('ops-incident')).not.toContainText(name);
+
+  await page.goto(`${ADMIN}/ops`);
+  await expect(page.locator('[data-testid=ops-alert-row][data-code=tournament_issue]').filter({ hasText: id })).toBeVisible();
+  await expect(page.getByTestId('ops-page')).not.toContainText(name);
+  await page.getByTestId('ops-tab-events').click();
+  const line = page.locator('[data-testid=ops-event-row][data-kind=alert_opened]').filter({ hasText: id });
+  await expect(line).toContainText('경고 시작: 토너먼트 복구 필요: 룸 응답 없음');
+  await expect(page.getByTestId('ops-page')).not.toContainText(name);
+  // Its own page, by the link: there an administrator of the tournaments reads the name as before.
+  await line.getByTestId('ops-tournament').click();
+  await expect(page).toHaveURL(new RegExp(`/tournaments/${id}$`));
+  await expect(page.getByTestId('tn-name')).toHaveText(name);
+
+  const other = await adminLogin(browser, tables.email);
+  await other.goto(`${ADMIN}/control-center`);
+  await expect(other.locator('[data-testid=cc-ops-alert][data-code=tournament_issue]').filter({ hasText: id })).toBeVisible();
+  await expect(other.getByTestId('ops-tournament')).toHaveCount(0);
+  await other.goto(`${ADMIN}/ops`);
+  await expect(other.locator('[data-testid=ops-alert-row][data-code=tournament_issue]').filter({ hasText: id })).toBeVisible();
+  await expect(other.getByTestId('ops-tournament')).toHaveCount(0);
+
+  await page.goto(`${ADMIN}/control-center`);
+  await expect(ours).toBeVisible();
+  sql(`UPDATE tournaments SET status = 'aborted', aborted_at = ${Date.now()} WHERE id = '${id}'`);
   await check();
   await expect(ours).toHaveCount(0);
 });
