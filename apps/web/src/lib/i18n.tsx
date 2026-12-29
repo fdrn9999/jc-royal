@@ -1,4 +1,4 @@
-import { createTranslator } from '@jc/ui';
+import { createTranslator, DialogCloseLabel } from '@jc/ui';
 import { createContext, useCallback, useContext, useEffect, useMemo, useRef, useState, type ReactNode } from 'react';
 
 const ko = {
@@ -1288,7 +1288,11 @@ export function I18nProvider({ children }: { children: ReactNode }) {
       },
     };
   }, [locale, setLocale]);
-  return <Ctx.Provider value={value}>{children}</Ctx.Provider>;
+  return (
+    <Ctx.Provider value={value}>
+      <DialogCloseLabel.Provider value={value.t('common.close')}>{children}</DialogCloseLabel.Provider>
+    </Ctx.Provider>
+  );
 }
 
 export function useI18n() {
