@@ -603,6 +603,8 @@ const ko = {
   'me.viewHand': '상세',
   'me.allHands': '전체 기록',
   'me.playerNotes': '플레이어 메모',
+  'me.playSessions': '플레이 세션',
+  'me.sessionReport': '세션 리포트',
   'hands.title': '내 핸드 기록',
   'hands.filters': '필터',
   'hands.period': '기간',

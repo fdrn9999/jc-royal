@@ -26,4 +26,5 @@ export * from './admin-monitor';
 export * from './inbox';
 export * from './ops-log';
 export * from './players';
+export * from './play-sessions';
 export * from './challenges';

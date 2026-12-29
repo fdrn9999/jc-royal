@@ -366,6 +366,7 @@ export function MePage() {
         <Panel title={t('me.recent')} actions={(
           <div className="flex flex-wrap justify-end gap-x-4">
             <Link to="/me/players" className={panelLink} data-testid="me-player-notes">{t('me.playerNotes')} →</Link>
+            <Link to="/me/sessions" className={panelLink} data-testid="me-play-sessions">{t('me.playSessions')} →</Link>
             <Link to="/me/hands" className={panelLink} data-testid="me-all-hands">{t('me.allHands')} →</Link>
           </div>
         )}>
@@ -513,8 +514,8 @@ export function MePage() {
 export function HandDetailPage() {
   const { id = '' } = useParams();
   const { t, locale } = useI18n();
-  // Back to the list it was opened from (with its filters), or My Page's play history; a lesson opened from here comes back here.
-  const back = useBack(/^\/me(\/hands)?(\?|$)/, '/me?tab=history');
+  // Back to the list it was opened from (with its filters), the session report, or My Page's play history; a lesson opened from here comes back here.
+  const back = useBack(/^\/me(\/hands|\/sessions\/[^/?]+)?(\?|$)/, '/me?tab=history');
   const here = useLocation().pathname;
   const { data, error, gone, reload } = useLoad<HandDetailDto>(`/api/me/hands/${encodeURIComponent(id)}`);
   const tr = useTr();
@@ -534,7 +535,7 @@ export function HandDetailPage() {
       <div className="flex items-center justify-between">
         <h1 className="text-xl font-bold text-ivory">{t('replay.title', { n: data.handNumber })}</h1>
         <Link to={back.to} onClick={back.onClick} className="jc-tap shrink-0 py-2 text-sm text-gold-300 hover:underline" data-testid="hand-back">
-          ← {back.from?.startsWith('/me/hands') ? t('hands.title') : t('nav.me')}
+          ← {back.from?.startsWith('/me/hands') ? t('hands.title') : back.from?.startsWith('/me/sessions/') ? t('me.sessionReport') : t('nav.me')}
         </Link>
       </div>
       <Panel
