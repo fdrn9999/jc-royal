@@ -58,7 +58,7 @@ async function giveUp(p: Page) {
   const b = p.getByTestId('action-bar').getByRole('button', { name: /^(폴드|Fold|한 번 더 눌러 폴드|Press again to fold)/i });
   for (let press = 0; press < 2 && (await b.isVisible().catch(() => false)); press++) {
     await b.click({ timeout: 2_000 }).catch(() => {});
-    await p.waitForTimeout(250);
+    await p.waitForTimeout(400); // a sooner press counts as part of the first
   }
 }
 

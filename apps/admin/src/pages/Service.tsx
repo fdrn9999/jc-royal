@@ -7,7 +7,7 @@ import { useT } from '../i18n';
 import { maintStateLabel, noticeKindLabel, noticeStateLabel } from '../labels';
 import { ApiError, errText, hasGrant, useAdmin, useData } from '../lib';
 import { AdminReasonField, ContentTemplateFields, TemplateMissing, TemplatePreview, TemplateTooLong, useContentTemplate } from '../templateFields';
-import { Feedback, LoadError, Modal, type Note } from '../ui';
+import { Feedback, LoadError, Modal, useButtonsInView, type Note } from '../ui';
 
 interface NoticeRow {
   id: string;
@@ -301,6 +301,7 @@ function NoticesPanel() {
   const [confirm, setConfirm] = useState<{ kind: 'inbox' | 'delete'; row?: NoticeRow } | null>(null);
   const [msg, setMsg] = useState<Note>(null);
   const [busy, setBusy] = useState(false);
+  const buttons = useButtonsInView(msg);
   const time = (ms: number) => formatDate(ms, locale);
 
   const blank = (): NoticeForm => ({ kind: 'general', titleKo: '', titleEn: '', bodyKo: '', bodyEn: '', start: '', end: '', postToBoard: false, sendInbox: false });
@@ -312,8 +313,14 @@ function NoticesPanel() {
     limits: { titleKo: 100, titleEn: 100, bodyKo: 2000, bodyEn: 2000 },
   });
   const open = (f: NoticeForm) => {
+    setMsg(null);
     tpl.reset();
     setForm(f);
+  };
+  // A refusal belongs to the try it answers: it goes with the form.
+  const close = () => {
+    setMsg(null);
+    setForm(null);
   };
   const titlesOk = !!form && form.titleKo.trim().length >= 2 && form.titleEn.trim().length >= 2;
   const endMs = form ? fromInput(form.end) : null;
@@ -367,7 +374,7 @@ function NoticesPanel() {
           {loading && <span className="text-xs text-ink-400">{t('loading')}</span>}
         </div>
         {error && <LoadError error={error} onRetry={reload} />}
-        <Feedback note={msg} testid="notice-msg" />
+        {!form && <Feedback note={msg} testid="notice-msg" />}
         {data && data.items.length === 0 ? (
           <Empty>{t('noticesEmpty')}</Empty>
         ) : (
@@ -403,14 +410,14 @@ function NoticesPanel() {
       </div>
       <Modal
         open={!!form}
-        onClose={() => setForm(null)}
+        onClose={close}
         title={form?.id ? t('noticeEdit') : t('noticeNew')}
         wide
         footer={
-          <>
-            <Button variant="ghost" onClick={() => setForm(null)}>{t('cancel')}</Button>
+          <div ref={buttons} className="flex scroll-mb-3 justify-end gap-2">
+            <Button variant="ghost" onClick={close}>{t('cancel')}</Button>
             <Button disabled={!titlesOk || !windowOk || tpl.blocked || busy} onClick={() => (form?.sendInbox ? setConfirm({ kind: 'inbox' }) : void save())} data-testid="notice-save">{t('save')}</Button>
-          </>
+          </div>
         }
       >
         {form && (
@@ -475,6 +482,7 @@ function NoticesPanel() {
               testid="notice-too-long"
               names={{ titleKo: t('noticeTitleKo'), titleEn: t('noticeTitleEn'), bodyKo: t('noticeBodyKo'), bodyEn: t('noticeBodyEn') }}
             />
+            <Feedback note={msg} testid="notice-form-error" />
           </div>
         )}
       </Modal>

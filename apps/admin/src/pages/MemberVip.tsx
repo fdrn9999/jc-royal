@@ -107,11 +107,17 @@ export function MemberVipPanel({ userId, onChanged }: { userId: string; onChange
     setAct(null);
     setPv(null);
   };
+  // What a dialog said goes with it.
+  const dismiss = () => {
+    setNote(null);
+    close();
+  };
   // Another administrator changed it since it was shown: read it again and, with the modal open, redo its preview from
   // that (the color picked and the reason typed stay).
   const again = async () => {
     const c = act;
     const n = seq.current;
+    setNote(null);
     setReading(true);
     try {
       const fresh = await api<AdminVipDto>(url);
@@ -229,16 +235,16 @@ export function MemberVipPanel({ userId, onChanged }: { userId: string; onChange
           )}
           {d.color && <Button size="sm" variant="danger" onClick={() => void open({ enabled: false })} data-testid="vip-remove">{t('vipRemove')}</Button>}
         </div>
-        <Feedback note={note} testid="member-vip-feedback" />
+        {act === null && <Feedback note={note} testid="member-vip-feedback" />}
         <p className="text-xs text-ink-400">{t('vipHint')}</p>
       </div>
       <Modal
         open={act !== null}
-        onClose={close}
+        onClose={dismiss}
         title={kind === 'remove' ? t('vipRemove') : kind === 'color' ? t('vipChangeColor') : t('vipAssign')}
         footer={
           <>
-            <Button variant="ghost" onClick={close}>{t('cancel')}</Button>
+            <Button variant="ghost" onClick={dismiss}>{t('cancel')}</Button>
             <Button
               variant={kind === 'remove' ? 'danger' : 'gold'}
               disabled={stale || !pvData || !pvData.changed || reason.trim().length < 2}
@@ -253,6 +259,7 @@ export function MemberVipPanel({ userId, onChanged }: { userId: string; onChange
       >
         <div className="flex flex-col gap-3 text-sm" data-testid="vip-act" data-kind={kind ?? undefined}>
           {stale && <ChangedNotice onRefresh={() => void again()} busy={reading} testid="vip-changed-modal" />}
+          <Feedback note={note} testid="vip-read-error" />
           <p className="text-ink-200">{kind && t(`vipConfirm_${kind}`, { name: d.member.nickname })}</p>
           {!pv ? (
             <p className="text-ink-400" aria-live="polite">{t('pvLoading')}</p>

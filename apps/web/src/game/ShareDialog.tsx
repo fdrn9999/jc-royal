@@ -6,8 +6,9 @@
  */
 import { Button, ChevronDownIcon, cx, Modal, Spinner } from '@jc/ui';
 import { useEffect, useMemo, useRef, useState } from 'react';
+import { saveFile } from '../lib/download';
 import { useI18n, type MsgKey } from '../lib/i18n';
-import { canShareFiles, downloadShare, encodeShare, paintShare, renderShare, shareArt, shareFile, type ShareArt } from './shareDraw';
+import { canShareFiles, encodeShare, paintShare, renderShare, shareArt, shareFile, type ShareArt } from './shareDraw';
 import { SHARE_FORMATS, SHARE_RATIOS, SHARE_SIZES, SHARE_TEMPLATES, shareFileName, type ShareFormat, type ShareOptions, type ShareRatio, type SnapAt } from './shareSnap';
 
 type Made = { blob: Blob; format: ShareFormat };
@@ -158,7 +159,7 @@ export default function ShareDialog({
     setStatus({ kind: 'making' });
     try {
       const f = await file(null);
-      downloadShare(f.blob, f.name);
+      saveFile(f.blob, f.name);
       setStatus({ kind: 'saved', name: f.name, fallback: opt.format === 'webp' && f.format !== 'webp' });
     } catch {
       setStatus({ kind: 'failed' });

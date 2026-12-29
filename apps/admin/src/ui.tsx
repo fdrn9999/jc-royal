@@ -107,6 +107,18 @@ export function JumpNav({ items, testid }: { items: [string, string][]; testid: 
 }
 
 /**
+ * For the buttons of a dialog that shows a refusal above them: the message pushes them down, so the dialog scrolls on
+ * until they show under it.
+ */
+export function useButtonsInView(note: Note) {
+  const buttons = useRef<HTMLDivElement>(null);
+  useEffect(() => {
+    if (note) buttons.current?.scrollIntoView({ block: 'nearest' });
+  }, [note]);
+  return buttons;
+}
+
+/**
  * The result of an action: a success is announced politely, a failure as an alert and in red. `pin` is for a page's
  * result shown at its top while the panel that acted is further down (a table's blinds, a member's chips): scrolled
  * past, it stays in sight under the header, and ✕ closes it.

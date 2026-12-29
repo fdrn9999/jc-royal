@@ -12,6 +12,7 @@ import { createPortal } from 'react-dom';
 import { LoadFailed, Loading } from '../components/Loading';
 import { MemberName } from '../components/MemberName';
 import { amounts, useAmounts, type Amounts } from '../lib/amount';
+import { saveFile } from '../lib/download';
 import { useI18n, type MsgKey } from '../lib/i18n';
 import { lazyPart } from '../lib/lazyPart';
 import { usePrefs } from '../lib/prefs';
@@ -301,10 +302,10 @@ export function HandReplay({ hand, heroSeat, review = false }: { hand: ReplayInp
     setQuick({ kind: 'making' });
     try {
       const snap = snapAt(shareOpt);
-      const { downloadShare, makeShare } = await import('./shareDraw');
+      const { makeShare } = await import('./shareDraw');
       const { blob, format } = await makeShare(snap, shareOpt, fourColor);
       const file = shareFileName(snap, format);
-      downloadShare(blob, file);
+      saveFile(blob, file);
       setQuick({ kind: 'saved', name: file });
     } catch {
       setQuick(null);

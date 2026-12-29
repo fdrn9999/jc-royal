@@ -7,8 +7,10 @@ import { HAND_MIN_POTS, HAND_RESULTS, HAND_TAGS, POSITIONS, type HandSummaryDto 
 import { Button, ChevronDownIcon, ChevronUpIcon, cx, Empty, Field, Input, Panel } from '@jc/ui';
 import { useCallback, useEffect, useMemo, useState, type ReactNode } from 'react';
 import { Link, useLocation, useNavigationType, useSearchParams } from 'react-router';
+import { HandExport } from '../components/HandExport';
 import { HandRow } from '../components/HandNotes';
 import { api, ApiError } from '../lib/api';
+import { useAuth } from '../lib/auth';
 import { useI18n, type MsgKey } from '../lib/i18n';
 import { useKeptScroll } from '../lib/scroll';
 
@@ -47,7 +49,6 @@ function apiQuery(p: URLSearchParams): URLSearchParams {
   const tag = p.get('tag');
   if (tag && (HAND_TAGS as readonly string[]).includes(tag)) q.set('tag', tag);
   if (p.get('bookmarked') === '1') q.set('bookmarked', '1');
-  q.set('limit', String(PAGE));
   return q;
 }
 
@@ -55,6 +56,7 @@ const selectCls = 'h-11 w-full rounded-lg border border-white/10 bg-ink-850 px-2
 
 export function HandsPage() {
   const { t, err } = useI18n();
+  const { me } = useAuth();
   const [params, setParams] = useSearchParams();
   const query = useMemo(() => apiQuery(params).toString(), [params]);
   const { key } = useLocation();
@@ -65,7 +67,7 @@ export function HandsPage() {
   const [more, setMore] = useState(false);
   const [loadingMore, setLoadingMore] = useState(false);
   const [open, setOpen] = useState(false);
-  const filtered = query !== `limit=${PAGE}`;
+  const filtered = query !== '';
   const active = KEYS.filter((k) => k !== 'from' && k !== 'to' && params.get(k) && params.get(k) !== 'all').length;
 
   const load = useCallback(
@@ -210,7 +212,7 @@ export function HandsPage() {
           )}
         </div>
       </Panel>
-      <Panel title={t('me.allHands')}>
+      <Panel title={t('me.allHands')} actions={<HandExport key={me?.id} query={query} disabled={!hands?.length} />}>
         {error && !hands ? (
           <div className="flex flex-col items-center gap-3 py-8 text-center" role="alert" data-testid="hands-error">
             <p className="text-sm text-ink-200">{error}</p>

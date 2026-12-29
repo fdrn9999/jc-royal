@@ -29,8 +29,10 @@ async function raiseTo(page: Page, sent: unknown[], to: number) {
   await bar.getByRole('textbox').fill(String(to));
   const commit = bar.getByTestId('action-commit');
   const n = sent.length;
-  await commit.click();
+  // A double click is one press: it asks for the second and sends nothing.
+  await commit.dblclick();
   await expect(commit).toHaveText(/^(한 번 더|Press again)/);
+  await page.waitForTimeout(400);
   expect(sent.length).toBe(n);
   await commit.click();
   await expect.poll(() => sent.length).toBe(n + 1);
@@ -91,7 +93,9 @@ test('keyboard shortcuts: same two-press confirmation as a tap, no repeats, noth
   await a.page.keyboard.down('c');
   await a.page.keyboard.down('c');
   await a.page.keyboard.up('c');
-  await a.page.waitForTimeout(300);
+  // Nor does a second press right after it.
+  await a.page.keyboard.press('c');
+  await a.page.waitForTimeout(400);
   expect(aSent.length).toBe(before);
   await a.page.keyboard.press('c');
   await expect.poll(() => aSent.length).toBe(before + 1);
@@ -113,6 +117,13 @@ test('keyboard shortcuts: same two-press confirmation as a tap, no repeats, noth
   await a.page.keyboard.press('r');
   await expect(toggleA).toHaveAttribute('aria-expanded', 'true');
   const amountA = barA.getByTestId('action-amount');
+  // The slider's keys move the amount one big blind (10), and to either end.
+  const slider = barA.getByRole('slider');
+  const least = Number(await amountA.inputValue());
+  for (const [press, to] of [['ArrowRight', least + 10], ['ArrowRight', least + 20], ['ArrowLeft', least + 10], ['End', 400], ['ArrowLeft', 390], ['Home', least]] as const) {
+    await slider.press(press);
+    await expect(amountA, press).toHaveValue(String(to));
+  }
   await amountA.fill('300');
   await amountA.press('Escape');
   await expect(barA.locator('[data-raise-panel]')).toHaveCount(0);

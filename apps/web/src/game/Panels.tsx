@@ -601,23 +601,46 @@ export function ChatPanel({
 }) {
   const { t } = useI18n();
   const [text, setText] = useState('');
-  const end = useRef<HTMLDivElement>(null);
+  const lines = useRef<HTMLDivElement>(null);
+  // Whether new lines are followed: until the player scrolls up to read, and again once they are back at the end.
+  const follow = useRef(true);
   const field = useRef<HTMLInputElement>(null);
   const shown = hidden?.size ? chat.filter((m) => !hidden.has(m.userId)) : chat;
+  function toEnd() {
+    if (lines.current && follow.current) lines.current.scrollTop = lines.current.scrollHeight;
+  }
+  // Before the paint, so that no scroll event sees the new line with the list not yet moved. The last line counts, not
+  // only how many there are: the table keeps a hundred, and from there the number stands still.
+  useLayoutEffect(toEnd, [shown.at(-1)?.id, shown.length]);
+  // On a phone the panel is hidden until it is opened, and opens at the newest line. A list that gets shorter (the
+  // keyboard, a turned phone) stays at its end too.
   useEffect(() => {
-    // Block body on purpose: newer Chrome returns a Promise from scrollIntoView,
-    // and React would call a returned value as the effect cleanup.
-    end.current?.scrollIntoView({ block: 'end' });
-  }, [shown.length]);
+    const el = lines.current!;
+    const seen = new ResizeObserver(() => {
+      if (!el.clientHeight) follow.current = true;
+      toEnd();
+    });
+    seen.observe(el);
+    return () => seen.disconnect();
+  }, []);
   function submit(e: FormEvent) {
     e.preventDefault();
     const v = text.trim();
     if (!v) return;
-    if (onSend(v)) setText('');
+    if (!onSend(v)) return;
+    follow.current = true;
+    setText('');
   }
   return (
     <div className="flex h-full min-h-0 flex-col">
-      <div className="min-h-0 flex-1 space-y-1.5 overflow-y-auto pr-1 text-sm">
+      <div
+        ref={lines}
+        className="min-h-0 flex-1 space-y-1.5 overflow-y-auto pr-1 text-sm"
+        onScroll={(e) => {
+          const el = e.currentTarget;
+          follow.current = el.scrollHeight - el.scrollTop - el.clientHeight < 24;
+        }}
+      >
         {shown.map((m) => (
           <div key={m.id} className={cx('break-words', m.role && 'jc-role-line')} data-role={m.role} data-testid="chat-line">
             {onPick && m.userId !== myId ? (
@@ -631,7 +654,6 @@ export function ChatPanel({
             <span className="text-ink-100">{m.text}</span>
           </div>
         ))}
-        <div ref={end} />
       </div>
       {canChat && (
         <form onSubmit={submit} className="relative mt-2 flex gap-2">

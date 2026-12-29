@@ -1,5 +1,5 @@
 import { schema } from '@jc/db';
-import { HAND_RANK_CLASSES, HandListQuerySchema, HandNoteInputSchema, POSITIONS, SettingsSaveSchema, type SettingsSaveResult, TREND_DAYS, type HandDetailDto, type HandSummaryDto, type LedgerEntryDto, type PositionStatsDto, type StatsDto, type StatsTrendDto, type TrendDays } from '@jc/types';
+import { HAND_RANK_CLASSES, HandExportQuerySchema, HandListQuerySchema, HandNoteInputSchema, POSITIONS, SettingsSaveSchema, type SettingsSaveResult, TREND_DAYS, type HandDetailDto, type HandExportDto, type HandSummaryDto, type LedgerEntryDto, type PositionStatsDto, type StatsDto, type StatsTrendDto, type TrendDays } from '@jc/types';
 import { and, desc, eq, lt, ne, sql } from 'drizzle-orm';
 import { Hono } from 'hono';
 import type { AppEnv } from '../env';
@@ -7,6 +7,7 @@ import { requireUser } from '../lib/auth';
 import { badgesFor } from '../lib/badges';
 import { challengesFor } from '../lib/challenges';
 import { replayLog, replayPlayer, replayUser } from '../lib/community';
+import { exportHands, handsCsv, handsJson } from '../lib/handExport';
 import { countNote, failureMetric, isFiltered, listHands, readNote, savedMetrics, saveNote } from '../lib/handNotes';
 import { fail, parseBody } from '../lib/http';
 import { countOps } from '../lib/ops';
@@ -115,11 +116,13 @@ export const meRoutes = new Hono<AppEnv>()
    * blind columns from the game worker's detail-stats.ts; rows not filled yet are left out of the figures that
    * need them, so nothing is estimated. Cash hands only (`tournament_id IS NULL`): a recorded tournament hand is played
    * with tournament chips, which are no part of a member's chips won or lost (its figures: the HUD's tournament scope).
+   * Rate limited, since it reads every hand of the period, and for the pots the hand's other players too.
    */
   .get('/stats', async (c) => {
     const uid = c.var.user!.id;
     // The last 7, 30 or 90 days (the trend's days), or every hand without `days`.
     const { days, from } = statsPeriod((k) => c.req.query(k), true);
+    await rateLimit(c, `stats:${uid}`, 60, 60_000);
     const [aggR, potR, bestR, posR] = await c.env.DB.batch([
       c.env.DB.prepare(
         `SELECT COUNT(*) AS played,
@@ -133,18 +136,17 @@ export const meRoutes = new Hono<AppEnv>()
          FROM hand_players WHERE user_id = ?1 AND ended_at >= ?2 AND tournament_id IS NULL`,
       ).bind(uid, from),
       // Chips a player put in are won - net (payouts include uncalled chips handed back). The contested pot is all chips
-      // put in minus the part of the largest contribution nobody matched; only hands the user put chips into count.
+      // put in minus the part of the largest contribution nobody matched: what everyone but the largest put in, and as
+      // much again as the most of those. Only hands the user put chips into count. MATERIALIZED: without it SQLite works
+      // out each hand's pot twice, for the largest and for the average.
       c.env.DB.prepare(
-        `WITH c AS (
-           SELECT hp.hand_id, hp.user_id, hp.won - hp.net AS put,
-                  ROW_NUMBER() OVER (PARTITION BY hp.hand_id ORDER BY hp.won - hp.net DESC) AS rk
-           FROM hand_players hp WHERE hp.hand_id IN (SELECT hand_id FROM hand_players WHERE user_id = ?1 AND ended_at >= ?2 AND tournament_id IS NULL)
-         ), pots AS (
-           SELECT SUM(put) - MAX(CASE WHEN rk = 1 THEN put ELSE 0 END) + MAX(CASE WHEN rk = 2 THEN put ELSE 0 END) AS pot,
-                  MAX(CASE WHEN user_id = ?1 THEN put ELSE 0 END) AS myPut
-           FROM c GROUP BY hand_id
+        `WITH pots AS MATERIALIZED (
+           SELECT COALESCE((SELECT SUM(put) + MAX(put) FROM (
+                    SELECT o.won - o.net AS put FROM hand_players o WHERE o.hand_id = me.hand_id ORDER BY put DESC LIMIT -1 OFFSET 1
+                  )), 0) AS pot
+           FROM hand_players me WHERE me.user_id = ?1 AND me.ended_at >= ?2 AND me.tournament_id IS NULL AND me.won > me.net
          )
-         SELECT COALESCE(MAX(pot), 0) AS largest, AVG(pot) AS avg FROM pots WHERE myPut > 0`,
+         SELECT COALESCE(MAX(pot), 0) AS largest, AVG(pot) AS avg FROM pots`,
       ).bind(uid, from),
       c.env.DB.prepare(
         `SELECT rank_class AS rankClass, rank_value AS rankValue, best_five AS bestFive FROM hand_players
@@ -236,6 +238,21 @@ export const meRoutes = new Hono<AppEnv>()
     const q = parsed.data;
     if (isFiltered(q)) await rateLimit(c, `hand-list:${uid}`, 60, 60_000);
     const out: HandSummaryDto[] = await listHands(c.env.DB, uid, { ...q, limit, before });
+    return c.json(out);
+  })
+  /**
+   * The member's own hands as one file, CSV or JSON, narrowed like the list (lib/handExport.ts). A file holds at most
+   * HAND_EXPORT_MAX hands; `next` asks for the ones after it.
+   */
+  .get('/hands/export', async (c) => {
+    const uid = c.var.user!.id;
+    const parsed = HandExportQuerySchema.safeParse(c.req.query());
+    if (!parsed.success) fail(400, 'bad_request', 'invalid export', parsed.error.issues.map((i) => ({ path: i.path, message: i.message })));
+    const { format, ...q } = parsed.data;
+    await rateLimit(c, `hand-export:${uid}`, 10, 60_000);
+    const { hands, next } = await exportHands(c.env.DB, uid, q);
+    const stamp = new Date().toISOString().replace(/[-:]/g, '').replace('T', '-').slice(0, 15);
+    const out: HandExportDto = { filename: `jc-royal-hands-${stamp}.${format}`, count: hands.length, text: format === 'csv' ? handsCsv(hands) : handsJson(hands), next };
     return c.json(out);
   })
   /**
