@@ -79,6 +79,66 @@ test('a page whose list is never answered says it could not load, with a retry',
   await expect(page.getByTestId('message').first().or(page.getByText('쪽지가 없습니다'))).toBeVisible();
 });
 
+test('the tournament list says when it is never answered, though it asks again meanwhile', async ({ browser }) => {
+  const { page: first } = await signUp(browser);
+  const page = await first.context().newPage();
+  // Without the realtime socket the list is asked for every 15 s: sooner than a read is given up.
+  await page.routeWebSocket(/\/ws\/realtime/, (ws) => ws.close());
+  const list = await unanswered(page, '/api/tournaments');
+  await page.clock.install();
+  await page.goto('/tournaments');
+  const spinner = page.locator('main .animate-spin');
+  const failed = page.getByTestId('tn-error');
+  await expect(spinner).toBeVisible();
+  await stopClock(page);
+  await page.clock.runFor(20_000);
+  await expect.poll(() => list.n).toBeGreaterThan(1);
+  await expect(failed).toHaveCount(0);
+  // The other tab is asked for anew: what the tab left was waiting for is not its failure.
+  await page.getByTestId('tn-tab-ended').click();
+  await giveUp(page, 15_000);
+  await expect(spinner).toBeVisible();
+  await expect(failed).toHaveCount(0);
+  await page.getByTestId('tn-tab-active').click();
+  await giveUp(page);
+  await expect(failed).toContainText('불러오지 못했습니다');
+  await expect(spinner).toHaveCount(0);
+  list.hold = false;
+  await failed.getByRole('button', { name: '다시 시도' }).click();
+  await expect(page.getByTestId('tn-list').or(page.getByTestId('tn-empty'))).toBeVisible();
+  // A list on screen that is no longer answered for says so too, until it is.
+  list.hold = true;
+  await page.clock.runFor(15_000);
+  await giveUp(page);
+  await expect(page.getByTestId('tn-stale')).toBeVisible();
+  list.hold = false;
+  await page.clock.runFor(15_000);
+  await expect(page.getByTestId('tn-stale')).toHaveCount(0);
+});
+
+test('a tournament page says when it is never answered, though it asks again meanwhile', async ({ browser }) => {
+  const { page: first } = await signUp(browser);
+  const page = await first.context().newPage();
+  // Without the realtime socket it asks every 5 s.
+  await page.routeWebSocket(/\/ws\/realtime/, (ws) => ws.close());
+  const one = await unanswered(page, '/api/tournaments/nothere00000');
+  await page.clock.install();
+  await page.goto('/tournaments/nothere00000');
+  const failed = page.getByTestId('tn-error');
+  await expect(page.locator('main .animate-spin')).toBeVisible();
+  await stopClock(page);
+  await page.clock.runFor(20_000);
+  await expect.poll(() => one.n).toBeGreaterThan(1);
+  await expect(failed).toHaveCount(0);
+
+  await giveUp(page);
+  await expect(failed).toContainText('불러오지 못했습니다');
+  one.hold = false;
+  await failed.getByRole('button', { name: '다시 시도' }).click();
+  // Answered now: there is no such tournament.
+  await expect(failed).toContainText('대회를 찾을 수 없습니다');
+});
+
 test('the lobby goes on refreshing its list after a request that is never answered', async ({ browser }) => {
   const { page: first } = await signUp(browser);
   const page = await first.context().newPage();

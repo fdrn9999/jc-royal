@@ -267,11 +267,14 @@ export function TournamentsPage() {
   const [creating, setCreating] = useState(false);
   const [joining, setJoining] = useState(false);
   const seq = useRef(0);
+  // The requests up to this one no longer count as failed: the list was asked for anew, or a later one was answered.
+  const settled = useRef(0);
 
   const load = useCallback(
     async (quiet = false) => {
       const mine = ++seq.current;
       if (!quiet) {
+        settled.current = mine - 1;
         setData(null);
         setError(false);
       }
@@ -279,10 +282,12 @@ export function TournamentsPage() {
         const r = await api<ListDto>(`/api/tournaments?status=${tab}&limit=${PAGE}`);
         // Only the latest request is applied (a tab change or a refresh replaces an older one).
         if (mine !== seq.current) return;
+        settled.current = mine;
         setData((d) => (quiet && d && d.tournaments.length > PAGE ? { ...r, tournaments: [...r.tournaments, ...d.tournaments.slice(PAGE)], hasMore: d.hasMore } : r));
         setError(false);
       } catch {
-        if (mine === seq.current) setError(true);
+        // Even with a later one out: they are asked more often than one never answered is given up (lib/api.ts).
+        if (mine > settled.current) setError(true);
       }
     },
     [tab],
@@ -690,6 +695,8 @@ export function TournamentPage() {
   const [copied, setCopied] = useState(false);
   const [cancelling, setCancelling] = useState(false);
   const seq = useRef(0);
+  // As in the list: the requests up to this one no longer count as failed.
+  const settled = useRef(0);
   useEffect(() => {
     if ((loc.state as { code?: unknown } | null)?.code) nav(loc.pathname, { replace: true, state: null });
   }, [loc.state, loc.pathname, nav]);
@@ -697,15 +704,19 @@ export function TournamentPage() {
   const load = useCallback(
     async (quiet = false) => {
       const mine = ++seq.current;
-      if (!quiet) setError(null);
+      if (!quiet) {
+        settled.current = mine - 1;
+        setError(null);
+      }
       try {
         const r = await api<TournamentDetailDto>(`/api/tournaments/${encodeURIComponent(id)}`);
         if (mine !== seq.current) return;
+        settled.current = mine;
         setD(r);
         setSkew(r.now - Date.now());
         setError(null);
       } catch (x) {
-        if (mine !== seq.current) return;
+        if (mine <= settled.current) return;
         setError(x instanceof ApiError && x.code === 'tournament_not_found' ? err(x.code) : tr('loadFailed'));
       }
     },
