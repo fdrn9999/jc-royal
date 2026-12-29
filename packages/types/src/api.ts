@@ -508,10 +508,25 @@ export interface StatsDto {
   bb100: number | null;
   /** Every position, in POSITIONS order, zeros included. */
   positions: PositionStatsDto[];
+  /**
+   * The big blinds of the period's cash hands and how many hands each has, smallest first and whole whatever blind is
+   * asked for; `null`, last, for hands from before the blind was recorded. Empty for a tournament scope: its blinds go up
+   * as it is played.
+   */
+  blinds: { bigBlind: number | null; hands: number }[];
+  /** What the member can ask for: 'cash', and each kind of tournament they played in while its hands were recorded. */
+  scopes: StatsScope[];
 }
 
 export const TREND_DAYS = [7, 30, 90] as const;
 export type TrendDays = (typeof TREND_DAYS)[number];
+
+/**
+ * Which of the member's hands statistics count: cash tables, sit & gos or multi-table tournaments. The chips of a
+ * tournament's figures (net, totalWon, the pots) are tournament chips, no part of the wallet.
+ */
+export const STATS_SCOPES = ['cash', 'sng', 'mtt'] as const;
+export type StatsScope = (typeof STATS_SCOPES)[number];
 
 export interface StatsTrendDto {
   days: TrendDays;
