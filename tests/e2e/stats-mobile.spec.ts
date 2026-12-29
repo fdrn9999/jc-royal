@@ -71,8 +71,11 @@ test('mobile: my statistics, positions and the daily trend fit the phone in Kore
   }
   expect(await widerThanDevice(m.page)).toBe(false);
   await m.page.getByTestId('stats-definitions').locator('summary').tap();
-  // The nine definitions, the two of the later figures (3-bet, c-bet, AF, BB/100), the period and the samples.
-  await expect(m.page.getByTestId('stats-definitions').locator('li')).toHaveCount(13);
+  // The nine definitions, the two of the later figures (3-bet, c-bet, AF, BB/100), the period, the samples, and the kinds
+  // of game and the blinds.
+  await expect(m.page.getByTestId('stats-definitions').locator('li')).toHaveCount(15);
+  await expect(m.page.getByTestId('stats-definitions')).toContainText('캐시(일반 테이블), SNG, MTT는 따로 셉니다.');
+  await expect(m.page.getByTestId('stats-definitions')).toContainText('블라인드를 고르면 그 빅 블라인드로 친 핸드만 셉니다.');
   await expect(m.page.getByTestId('stats-bb100')).toContainText(/BB\/100\s*(?:[+-]100\.00|0\.00)\s*100핸드당/);
   expect(await widerThanDevice(m.page)).toBe(false);
   await trend.scrollIntoViewIfNeeded();
