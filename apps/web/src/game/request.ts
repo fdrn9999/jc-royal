@@ -4,7 +4,8 @@ import type { ErrorCode } from '@jc/types';
 // the hook's module put the whole table connection in the entry chunk (tests/bundle-check.mjs).
 
 export class RequestError extends Error {
-  constructor(public code: ErrorCode, message: string) {
+  /** `not_connected`: said by this page, never by the server. There was no connection, so nothing went out. */
+  constructor(public code: ErrorCode | 'not_connected', message: string) {
     super(message);
   }
 }

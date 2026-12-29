@@ -79,3 +79,27 @@ test('mtt: a page that had its table and lost the connection while that table cl
   await expect(page).toHaveURL(new RegExp(`/table/mtt-${tid}-3$`), { timeout: 15_000 });
   expect(asked[0]).toBe(`/api/tournaments/${tid}`);
 });
+
+// A table not found that is still mine by the tournament's record is tried again. Such an attempt can hang (a network
+// that carries nothing says neither yes nor no for minutes), and the coordinator can move me meanwhile.
+test('mtt: a page whose new attempt at its table hangs still follows the tournament when the player is moved', async ({ browser }) => {
+  test.setTimeout(60_000);
+  const { page } = await signUp(browser, { mobile: true });
+  const tid = `e2e${Date.now().toString(36)}h`;
+  let mine = `mtt-${tid}-2`;
+  await page.route(`**/api/tournaments/${tid}`, (r) => r.fulfill({ json: { id: tid, format: 'mtt', status: 'running', me: { status: 'playing', place: null, tableId: mine } } }));
+  let hang = false;
+  let hung = 0;
+  await page.routeWebSocket(/\/ws\/tables\//, async (ws) => {
+    if (!hang) return void ws.close();
+    hung++;
+    await new Promise(() => undefined);
+  });
+
+  await page.goto(`/table/mtt-${tid}-2`);
+  await expect(page.getByTestId('table-line')).toContainText('테이블을 찾을 수 없습니다.', { timeout: 15_000 });
+  hang = true;
+  await expect.poll(() => hung, { timeout: 15_000 }).toBe(1);
+  mine = `mtt-${tid}-3`;
+  await expect(page).toHaveURL(new RegExp(`/table/mtt-${tid}-3$`), { timeout: 15_000 });
+});

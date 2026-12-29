@@ -259,7 +259,10 @@ export interface LobbyTableDto {
   /** Low-stakes table recommended for newcomers. */
   beginner: boolean;
   entryBlocked: boolean;
+  /** `closed` from the moment closing begins, while the last hand may still be played. */
   status: 'open' | 'closed';
+  /** Its room has finished: the last hand is over and everyone has been paid out. Missing from older servers. */
+  over?: boolean;
   /** Live occupancy reported by the table room. */
   seated: number;
   /** Of seated, the table bots. */

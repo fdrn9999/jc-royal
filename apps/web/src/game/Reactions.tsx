@@ -63,6 +63,8 @@ export function ReactionBubble({ r, compact }: { r: SeatReaction; compact: boole
 /** The reaction button and its tray, open or not; `off` (my turn: the action bar takes the line) closes it. */
 export interface ReactionTrayState {
   open: boolean;
+  /** None can be sent now (useReactionTray's `locked`). */
+  locked: boolean;
   toggle: () => void;
   close: () => void;
   opener: RefObject<HTMLButtonElement | null>;
@@ -75,9 +77,10 @@ export interface ReactionTrayState {
  * opening it moves nothing and it covers neither my cards nor a seat nor the wallet beside the button. Closes after a
  * pick, on a tap elsewhere and on Escape (the button gets its focus back). On my turn the action bar takes the band, so
  * the same button and tray move to the table's lower corner beside it (`side`), over no action control: sending a
- * reaction never depends on whose turn it is. `off`: not seated, or reactions off.
+ * reaction never depends on whose turn it is. `off`: not seated, or reactions off. `locked`: not in step with the room
+ * (useTableSocket's `synced`), where one sent would be lost: the tray opens as ever, with nothing to pick in it.
  */
-export function useReactionTray(off: boolean): ReactionTrayState {
+export function useReactionTray(off: boolean, locked = false): ReactionTrayState {
   const [open, setOpen] = useState(false);
   const opener = useRef<HTMLButtonElement>(null);
   const tray = useRef<HTMLDivElement>(null);
@@ -104,7 +107,7 @@ export function useReactionTray(off: boolean): ReactionTrayState {
       document.removeEventListener('keydown', esc);
     };
   }, [shown]);
-  return useMemo(() => ({ open: shown, toggle: () => setOpen((o) => !o), close: () => setOpen(false), opener, tray }), [shown]);
+  return useMemo(() => ({ open: shown, locked, toggle: () => setOpen((o) => !o), close: () => setOpen(false), opener, tray }), [shown, locked]);
 }
 
 /** Opens the tray: a finger's size (44px), in the status line (`solid`: on its own over the table, on my turn). */
@@ -169,7 +172,7 @@ export function ReactionTray({ state, sender, column, side, row }: { state: Reac
             key={r}
             ref={i === 0 ? first : undefined}
             type="button"
-            disabled={wait > 0}
+            disabled={wait > 0 || state.locked}
             onClick={() => {
               sender.send(r);
               state.close();
