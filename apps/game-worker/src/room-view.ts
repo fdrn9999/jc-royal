@@ -17,7 +17,7 @@ import {
   type TimeBankRules,
   type TournamentTableView,
 } from '@jc/types';
-import { bankOf, dealtInAt, handHasPlayer, handHolds, hasAccess, inMaintenance, liveHand, muckOf, nextBankRules, openSeats, seatIndexOf, spectatorsOf, type RoomNow } from './room-facts';
+import { bankOf, dealtInAt, handHasPlayer, handHolds, hasAccess, inMaintenance, liveHand, muckOf, nextBankRules, openSeatFor, seatIndexOf, spectatorsOf, type RoomNow } from './room-facts';
 import type { Identity } from './room-state';
 import { playersLeft } from './tournament';
 
@@ -75,7 +75,6 @@ export function tableView(n: RoomNow, a: Identity, connected: Set<string>, now: 
   const access = hasAccess(t, room, a);
   const tv = tourneyView(n, a.userId);
   const maintained = inMaintenance(n.maint, now);
-  const open = openSeats(room, h);
   const canSit =
     !isSeated &&
     !tv &&
@@ -85,9 +84,7 @@ export function tableView(n: RoomNow, a: Identity, connected: Set<string>, now: 
     !maintained &&
     !room.closing &&
     !handHasPlayer(h, a.userId) &&
-    open > 0 &&
-    (!reservationLive || reservationLive.userId === a.userId) &&
-    (room.waitlist.length === 0 || room.waitlist[0]!.userId === a.userId || open > room.waitlist.length);
+    openSeatFor(room, h, a.userId);
   return {
     version: room.version,
     table: {

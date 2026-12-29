@@ -190,8 +190,9 @@ describe('all-ins short of a full raise', () => {
     const h = six({ 4: 400 });
     await must(h, 'p3', 'raise', 250);
     await must(h, 'p4', 'allin');
-    for (const id of ['p5', 'p0', 'p1', 'p2']) await must(h, id, 'fold');
-    // One player left to act, against an all-in: the raise is legal, and the size of it is the full raise of 150.
+    await must(h, 'p5', 'call');
+    for (const id of ['p0', 'p1', 'p2']) await must(h, id, 'fold');
+    // The size of it is the full raise of 150.
     expect(raiseOf(h, 'p3')!.min).toBe(550);
   });
 

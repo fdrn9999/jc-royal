@@ -72,6 +72,8 @@ export async function signUp(browser: Browser, opts: { mobile?: boolean; ref?: s
  * Clicks check or call when it is this page's turn. Returns true if it acted. The buttons stay disabled while this
  * page's last action waits for its answer: a click then would wait for them to come back, and once the answer passes
  * the turn on, they come back only after the other page acts — which the caller, waiting on this click, never gets to.
+ * The answer can also come between the two looks: the button seen by the first is gone for the second, which would wait
+ * for it in the same way. So that look has a limit, after which it is not this page's turn and the caller goes on.
  */
 export async function checkOrCall(page: Page): Promise<boolean> {
   const bar = page.getByTestId('action-bar');
@@ -79,7 +81,7 @@ export async function checkOrCall(page: Page): Promise<boolean> {
   const check = bar.getByRole('button', { name: /^(체크|Check)$/ });
   const call = bar.getByRole('button', { name: /^(콜|Call)/ });
   const button = (await check.isVisible().catch(() => false)) ? check : (await call.isVisible().catch(() => false)) ? call : null;
-  if (!button || !(await button.isEnabled().catch(() => false))) return false;
+  if (!button || !(await button.isEnabled({ timeout: 2_000 }).catch(() => false))) return false;
   await button.click();
   await page.waitForTimeout(250);
   return true;

@@ -10,8 +10,11 @@ import { useState } from 'react';
 import { useI18n } from '../lib/i18n';
 import { preActionSpot } from './preAction';
 
-/** `column`: in a short screen's column (short.ts) the title takes a line and the buttons share the next. */
-export function PreActions({ s, onPick, column = false }: { s: TableView; onPick: (kind: PreActionKind | null) => void; column?: boolean }) {
+/**
+ * `column`: in a short screen's column (short.ts) the title takes a line and the buttons share the next. `locked`: the
+ * view is not yet the room's (as the time bank's), so nothing is chosen on it. `onPick`: whether the choice went out.
+ */
+export function PreActions({ s, onPick, column = false, locked = false }: { s: TableView; onPick: (kind: PreActionKind | null) => boolean; column?: boolean; locked?: boolean }) {
   const { t } = useI18n();
   const [pressed, setPressed] = useState<{ version: number; kind: PreActionKind | null } | null>(null);
   const spot = preActionSpot(s);
@@ -19,8 +22,7 @@ export function PreActions({ s, onPick, column = false }: { s: TableView; onPick
   const kept = pressed?.version === s.version ? pressed.kind : (s.you.preAction ?? null);
   const pick = (k: PreActionKind) => {
     const next = kept === k ? null : k;
-    setPressed({ version: s.version, kind: next });
-    onPick(next);
+    if (onPick(next)) setPressed({ version: s.version, kind: next });
   };
   return (
     <div
@@ -35,9 +37,10 @@ export function PreActions({ s, onPick, column = false }: { s: TableView; onPick
           key={k}
           type="button"
           aria-pressed={kept === k}
+          disabled={locked}
           onClick={() => pick(k)}
           className={cx(
-            'jc-tap h-10 rounded-lg border font-semibold transition',
+            'jc-tap h-10 rounded-lg border font-semibold transition disabled:opacity-60',
             column ? 'min-w-0 flex-1 px-1 text-xs' : 'min-w-[5.5rem] px-3 text-sm',
             kept === k ? 'border-gold-400 bg-gold-500/25 text-gold-300' : 'border-white/10 bg-ink-850 text-ivory hover:bg-ink-800',
           )}

@@ -122,7 +122,8 @@ export function decisionsOf(hand: ReplayInput, steps: readonly ReplayStep[], her
       const others = hand.players.filter((p) => p.seatIndex !== me.seatIndex && !folded.has(p.seatIndex));
       // A big blind posted all in for less still asks for the full blind while someone else could bet on; with nobody
       // left who can, what was put in is the price.
-      const price = others.some((p) => behind(p.seatIndex) > 0) ? top : Math.max(0, ...street.values());
+      const answered = others.some((p) => behind(p.seatIndex) > 0);
+      const price = answered ? top : Math.max(0, ...street.values());
       const owed = Math.max(0, price - mine);
       const depth = (seat: number) => (s === 'preflop' ? (startOf.get(seat) ?? 0) : (streetBehind.get(seat) ?? 0));
       const on = (street.get(me.seatIndex) ?? 0) + added;
@@ -130,7 +131,8 @@ export function decisionsOf(hand: ReplayInput, steps: readonly ReplayStep[], her
       const did: Choice = FOLDS.has(a.type) ? 'fold' : added === 0 ? 'check' : on <= top ? 'call' : top === 0 ? 'bet' : 'raise';
       // After acting, the viewer may raise again only once the bet has grown by a full raise (to at least double the bet
       // they acted on, where the hand was played under that minimum raise: `minRaise`): an all-in short of one
-      // leaves them to call or fold. Facing a lone all-in the table still offers a raise, and so does this.
+      // leaves them to call or fold. So does a bet nobody is left to raise against, everyone else all in (a hand played
+      // while the table still offered that raise shows it where it was made).
       const acted = actedAt.get(me.seatIndex);
       const reopened = acted === undefined || (top - acted >= Math.max(raiseSize, bb) && (hand.minRaise !== 'double' || acted <= 0 || top >= acted * 2));
       out.push({
@@ -147,7 +149,7 @@ export function decisionsOf(hand: ReplayInput, steps: readonly ReplayStep[], her
         streetPot,
         facing: owed > 0 ? facing : null,
         unopened: s === 'preflop' && !voluntary,
-        options: owed === 0 ? ['check', top > 0 ? 'raise' : 'bet'] : left > owed && reopened ? ['fold', 'call', 'raise'] : ['fold', 'call'],
+        options: owed === 0 ? ['check', top > 0 ? 'raise' : 'bet'] : left > owed && reopened && (answered || did === 'raise') ? ['fold', 'call', 'raise'] : ['fold', 'call'],
         did,
         allIn,
         timedOut: TIMEOUTS.has(a.type),
