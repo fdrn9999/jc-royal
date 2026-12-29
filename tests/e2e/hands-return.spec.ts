@@ -2,6 +2,7 @@ import { expect, type Page } from '@playwright/test';
 import { sql } from './analytics-helpers';
 import { idOf, seedHands } from './hand-review-seed';
 import { signUp, test } from './helpers';
+import { hold, settle } from './stale-helpers';
 
 const HOUR = 3_600_000;
 
@@ -139,4 +140,62 @@ test('a hand → its pot-odds study topic → a step on → back: the hand again
   await page.goto('/academy/practice/free');
   await expect(page.getByTestId('free-back')).toHaveText('← 아카데미');
   await expect(page.getByTestId('free-back')).toHaveAttribute('href', '/academy/practice');
+});
+
+/** A member with 30 hands (24 on the button, 6 from the big blind) whose next page of the button's hands is asked for and held. */
+async function buttonPageHeld(browser: Parameters<typeof signUp>[0]) {
+  const a = await signUp(browser);
+  const b = await signUp(browser);
+  const hands = seedMany(await idOf(a.page), await idOf(b.page), 30);
+  const page = a.page;
+  await page.goto('/me/hands?position=BTN');
+  const rows = page.getByTestId('hand-row');
+  await expect(rows).toHaveCount(20);
+  const held = await hold(page, (r) => /[?&]before=/.test(r.url()) && r.url().includes('position=BTN'));
+  await page.getByTestId('hands-more').click();
+  await expect.poll(() => held.asked.length).toBe(1);
+  return { page, hands, rows, held, shownIds: () => rows.evaluateAll((all) => all.map((x) => x.getAttribute('data-hand'))) };
+}
+
+test('hand list: a page asked for under one filter never joins the list of the next filter', async ({ browser }) => {
+  const { page, hands, rows, held, shownIds } = await buttonPageHeld(browser);
+  const bb = hands.filter((h) => h.pos === 'BB').map((h) => h.id);
+  await page.getByTestId('hands-position').selectOption('BB');
+  await expect(rows).toHaveCount(bb.length);
+  held.release();
+  await settle(page);
+  expect(await shownIds()).toEqual(bb);
+  await expect(page.getByTestId('hands-more')).toHaveCount(0);
+});
+
+test('hand list: a page that fails after the filter changed says nothing about the new list', async ({ browser }) => {
+  const { page, rows, held } = await buttonPageHeld(browser);
+  await page.getByTestId('hands-position').selectOption('BB');
+  await expect(rows).toHaveCount(6);
+  held.release(500);
+  await settle(page);
+  await expect(page.getByRole('alert')).toHaveCount(0);
+  await expect(rows).toHaveCount(6);
+});
+
+test('hand list: "more" of the new filter works while the old one’s page is still out, and stays its own', async ({ browser }) => {
+  const { page, hands, rows, held, shownIds } = await buttonPageHeld(browser);
+  const more = page.getByTestId('hands-more');
+  await page.getByTestId('hands-position').selectOption('');
+  await expect(page.getByTestId('hands-list')).toBeVisible();
+  await expect.poll(shownIds).toEqual(hands.slice(0, 20).map((h) => h.id));
+  await expect(more).toBeEnabled();
+
+  const next = await hold(page, (r) => /[?&]before=/.test(r.url()) && !r.url().includes('position='));
+  await more.click();
+  await expect.poll(() => next.asked.length).toBe(1);
+  held.release();
+  await settle(page);
+  // Still waiting for its own page: the old one neither joined the list nor freed the button for a second request.
+  await expect(more).toBeDisabled();
+  await expect(rows).toHaveCount(20);
+  next.release();
+  await expect.poll(shownIds).toEqual(hands.map((h) => h.id));
+  await expect(more).toHaveCount(0);
+  expect(next.asked).toHaveLength(1);
 });

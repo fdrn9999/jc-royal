@@ -5,7 +5,7 @@
  */
 import { HAND_MIN_POTS, HAND_RESULTS, HAND_TAGS, POSITIONS, type HandSummaryDto } from '@jc/types';
 import { Button, ChevronDownIcon, ChevronUpIcon, cx, Empty, Field, Input, Panel } from '@jc/ui';
-import { useCallback, useEffect, useMemo, useState, type ReactNode } from 'react';
+import { useCallback, useEffect, useMemo, useRef, useState, type ReactNode } from 'react';
 import { Link, useLocation, useNavigationType, useSearchParams } from 'react-router';
 import { HandRow } from '../components/HandNotes';
 import { api, ApiError } from '../lib/api';
@@ -84,20 +84,22 @@ export function HandsPage() {
     [query, again],
   );
   const fail = (x: unknown) => setError(x instanceof ApiError && x.code === 'rate_limited' ? err(x.code) : t('hands.loadFailed'));
-  const first = useCallback(
-    (signal?: AbortSignal) => {
-      setHands(null);
-      setError(null);
-      load(undefined, signal).then(setHands, (x: unknown) => {
-        if (!signal?.aborted) fail(x);
-      });
-    },
-    [load], // eslint-disable-line react-hooks/exhaustive-deps
-  );
+  // The list on screen: everything asked for it (its next pages too) ends with it, so no answer or error of the old
+  // filters reaches the list of the new ones.
+  const listed = useRef<AbortController>(undefined);
+  const first = useCallback(() => {
+    listed.current?.abort();
+    const { signal } = (listed.current = new AbortController());
+    setHands(null);
+    setError(null);
+    setLoadingMore(false);
+    load(undefined, signal).then(setHands, (x: unknown) => {
+      if (!signal.aborted) fail(x);
+    });
+  }, [load]); // eslint-disable-line react-hooks/exhaustive-deps
   useEffect(() => {
-    const ac = new AbortController();
-    first(ac.signal);
-    return () => ac.abort();
+    first();
+    return () => listed.current?.abort();
   }, [first]);
   useEffect(() => {
     if (hands) shown.set(key, hands.length);
@@ -106,15 +108,16 @@ export function HandsPage() {
 
   async function loadMore() {
     if (!hands?.length) return;
+    const signal = listed.current?.signal;
     setLoadingMore(true);
     setError(null);
     try {
-      const page = await load(hands[hands.length - 1]);
+      const page = await load(hands[hands.length - 1], signal);
       setHands((h) => [...(h ?? []), ...page.filter((x) => !h?.some((y) => y.id === x.id))]);
     } catch (x) {
-      fail(x);
+      if (!signal?.aborted) fail(x);
     } finally {
-      setLoadingMore(false);
+      if (!signal?.aborted) setLoadingMore(false);
     }
   }
 

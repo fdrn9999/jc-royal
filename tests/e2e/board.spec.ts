@@ -1,5 +1,6 @@
-import { expect } from '@playwright/test';
+import { expect, type Locator, type Page } from '@playwright/test';
 import { signUp, test } from './helpers';
+import { call, hold, settle, tapPush } from './stale-helpers';
 
 test('board: write, comment, edit own content; others cannot edit', async ({ browser }) => {
   const a = await signUp(browser);
@@ -48,4 +49,110 @@ test('board: write, comment, edit own content; others cannot edit', async ({ bro
   await b.page.goto('/me?tab=activity');
   await expect(b.page.getByTestId('my-comments')).toBeVisible();
   await expect(b.page.getByTestId('my-comments')).toContainText('B의 댓글');
+});
+
+const newPost = async (page: Page, title: string) => (await call<{ id: string }>(page, '/api/board/posts', { title, body: '본문' })).id;
+const newComment = (page: Page, post: string, body: string) => call(page, `/api/board/posts/${post}/comments`, { body });
+/** Two presses before the page has drawn anything in between. */
+const pressTwice = (button: Locator) =>
+  button.evaluate((b: HTMLElement) => {
+    b.click();
+    b.click();
+  });
+
+test('board: a comment pressed twice is posted once; a failed one can be sent again', async ({ browser }) => {
+  const { page } = await signUp(browser);
+  const id = await newPost(page, 'E2E 두 번 누른 댓글');
+  await page.goto(`/board/${id}`);
+  const input = page.getByTestId('comment-input');
+  const submit = page.getByTestId('comment-submit');
+  const isPost = (r: { method(): string; url(): string }) => r.method() === 'POST' && r.url().endsWith(`/posts/${id}/comments`);
+
+  const held = await hold(page, isPost);
+  await input.fill('한 번만 남길 댓글');
+  await pressTwice(submit);
+  await expect.poll(() => held.asked.length).toBeGreaterThan(0);
+  await settle(page);
+  expect(held.asked).toHaveLength(1);
+  // Enter in the field while it is on its way is no second comment either.
+  await input.press('Enter');
+  await settle(page);
+  expect(held.asked).toHaveLength(1);
+  await expect(submit).toBeDisabled();
+  held.release();
+  await expect(page.getByTestId('comment')).toHaveCount(1);
+  await expect(input).toHaveValue('');
+
+  await page.route((url) => url.pathname.endsWith(`/posts/${id}/comments`), (r) => r.fulfill({ status: 500, contentType: 'application/json', body: '{"error":{"code":"internal","message":"x"}}' }), { times: 1 });
+  await input.fill('다시 보내는 댓글');
+  await submit.click();
+  await expect(page.getByRole('alert')).toBeVisible();
+  await expect(input).toHaveValue('다시 보내는 댓글');
+  await submit.click();
+  await expect(page.getByTestId('comment')).toHaveCount(2);
+  await expect(page.getByRole('alert')).toHaveCount(0);
+});
+
+for (const what of ['reply', 'edit', 'delete'] as const) {
+  test(`board: a comment’s ${what} pressed twice is one request`, async ({ browser }) => {
+    const { page } = await signUp(browser);
+    const id = await newPost(page, `E2E 두 번 누름 ${what}`);
+    await newComment(page, id, '처음 댓글');
+    await page.goto(`/board/${id}`);
+    const comment = page.getByTestId('comment');
+    await expect(comment).toHaveCount(1);
+    page.on('dialog', (d) => void d.accept());
+    const method = { reply: 'POST', edit: 'PATCH', delete: 'DELETE' }[what];
+    const held = await hold(page, (r) => r.method() === method && r.url().includes('/comments'));
+
+    if (what === 'reply') {
+      await page.getByTestId('comment-reply').click();
+      await page.getByLabel(/^답글$|^Reply$/).fill('한 번만 남길 답글');
+      await pressTwice(page.getByTestId('reply-submit'));
+    } else if (what === 'edit') {
+      await page.getByTestId('comment-edit').click();
+      await comment.getByRole('textbox').fill('고친 댓글');
+      await pressTwice(comment.getByRole('button', { name: /^저장$|^Save$/ }));
+    } else {
+      await pressTwice(comment.getByRole('button', { name: /^삭제$|^Delete$/ }));
+    }
+    await expect.poll(() => held.asked.length).toBeGreaterThan(0);
+    await settle(page);
+    expect(held.asked).toHaveLength(1);
+    held.release();
+
+    if (what === 'reply') await expect(page.getByTestId('reply')).toHaveCount(1);
+    else if (what === 'edit') await expect(comment).toContainText('고친 댓글');
+    else await expect(comment).toHaveCount(0);
+    await settle(page);
+    await expect(page.getByRole('alert')).toHaveCount(0);
+  });
+}
+
+test('board: from one post to another in place, the first and its half-written comment are gone at once', async ({ browser }) => {
+  const { page } = await signUp(browser);
+  const [one, two] = [await newPost(page, 'E2E 첫째 글'), await newPost(page, 'E2E 둘째 글')];
+  await page.goto(`/board/${one}`);
+  const title = page.getByTestId('post-title');
+  await expect(title).toHaveText('E2E 첫째 글');
+  await page.getByTestId('comment-input').fill('첫째 글에 쓰던 댓글');
+
+  const held = await hold(page, (r) => r.method() === 'GET' && r.url().endsWith(`/api/board/posts/${two}`));
+  await tapPush(page, `/board/${two}`);
+  await expect.poll(() => held.asked.length).toBe(1);
+  await expect(page).toHaveURL(`/board/${two}`);
+  await expect(title).toHaveCount(0);
+  held.release();
+  await expect(title).toHaveText('E2E 둘째 글');
+  await expect(page.getByTestId('comment-input')).toHaveValue('');
+});
+
+test('board: from a post that is gone to one that is there in place, the second is shown', async ({ browser }) => {
+  const { page } = await signUp(browser);
+  const id = await newPost(page, 'E2E 있는 글');
+  await page.goto('/board/no-such-post');
+  await expect(page.getByText(/찾을 수 없|not found/i)).toBeVisible();
+  await tapPush(page, `/board/${id}`);
+  await expect(page).toHaveURL(`/board/${id}`);
+  await expect(page.getByTestId('post-title')).toHaveText('E2E 있는 글');
 });
