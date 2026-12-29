@@ -38,11 +38,11 @@ function watch(page: Page) {
 // Auto-muck always applies (2026-10-19, at the owner's request): there is no setting, and the page sends the room nothing
 // about it.
 test('mobile: a losing showdown hand stays face down for the other player only, with no setting to turn on', async ({ browser }) => {
-  // Hands take about 15 s each and A loses a given one about half the time, so the loop below may need several: the
-  // test's own limit must outlast the loop's 150 s (at the default 90 s, a sixth hand failed the test).
+  // Whoever loses is checked, so the first hand mostly decides; only a split, or a result missed on one page, needs
+  // another (15 to 20 s each). The test's own limit must outlast the loop's 150 s.
   test.setTimeout(200_000);
   const a = await signUp(browser, { mobile: true });
-  const b = await signUp(browser);
+  const b = await signUp(browser, { mobile: true });
   const wa = watch(a.page);
   const wb = watch(b.page);
   await a.page.goto('/table/e2e-muck?sit=1');
@@ -59,26 +59,28 @@ test('mobile: a losing showdown hand stays face down for the other player only, 
   await expect(a.page.getByRole('dialog')).toHaveCount(0);
 
   await b.page.goto('/table/e2e-muck?sit=1');
-  await b.page.getByTestId('buyin-confirm').click();
+  await b.page.getByTestId('buyin-confirm').tap();
+  await expect.poll(() => wb.mySeat).not.toBeNull();
 
-  // Check every hand down until A loses one at showdown to a single winner.
+  // Check every hand down until one of the two loses at showdown to the other.
   const missed = new Set<string>();
   const lost = () =>
-    wa.settled.find((x) => !missed.has(x.handId) && x.winners.length === 1 && x.winners[0] !== wa.mySeat && wb.settled.some((y) => y.handId === x.handId));
+    wa.settled.find((x) => !missed.has(x.handId) && x.winners.length === 1 && wb.settled.some((y) => y.handId === x.handId));
   /** Face-up cards on the board and in a seat, read at one moment (a result stays up only until the next hand). */
   const faceUp = (page: Page, seat: number) =>
     page.evaluate((i) => ({ board: document.querySelectorAll('[data-testid=board] [data-card]').length, seat: document.querySelectorAll(`[data-testid=seat-${i}] [data-card]`).length }), seat);
-  const seen: { handId: string; onA: { board: number; seat: number }; onB: { board: number; seat: number } }[] = [];
+  const seen: { handId: string; onLoser: { board: number; seat: number }; onWinner: { board: number; seat: number } }[] = [];
   await expect(async () => {
     const hand = lost();
     if (!hand) {
       (await checkOrCall(a.page)) || (await checkOrCall(b.page));
     } else {
       // The result screen: the river is out on both pages.
-      const at = { onA: await faceUp(a.page, wa.mySeat!), onB: await faceUp(b.page, wa.mySeat!) };
-      if (at.onA.board === 5 && at.onB.board === 5) {
+      const [loser, winner, seat] = hand.winners[0] === wa.mySeat ? [b.page, a.page, wb.mySeat!] : [a.page, b.page, wa.mySeat!];
+      const at = { onLoser: await faceUp(loser, seat), onWinner: await faceUp(winner, seat) };
+      if (at.onLoser.board === 5 && at.onWinner.board === 5) {
         seen.push({ ...at, handId: hand.handId });
-        await Promise.all([a.page.screenshot({ path: test.info().outputPath('muck-loser.png') }), b.page.screenshot({ path: test.info().outputPath('muck-winner-view.png') })]);
+        await Promise.all([loser.screenshot({ path: test.info().outputPath('muck-loser.png') }), winner.screenshot({ path: test.info().outputPath('muck-winner-view.png') })]);
       } else {
         // The next hand had already started: play on to another one.
         missed.add(hand.handId);
@@ -87,12 +89,12 @@ test('mobile: a losing showdown hand stays face down for the other player only, 
     expect(seen.length).toBeGreaterThan(0);
   }).toPass({ timeout: 150_000 });
   const hand = wa.settled.find((x) => x.handId === seen[0]!.handId)!;
-  // Nobody was shown A's hand; B's winning hand was shown to both.
+  // Nobody was shown the losing hand; the winning one was shown to both.
   expect(hand.shown).toEqual(hand.winners);
   expect(wb.settled.find((y) => y.handId === hand.handId)!.shown).toEqual(hand.winners);
-  // On screen: B sees A's cards face down, A sees them face up.
-  expect(seen[0]).toEqual({ handId: hand.handId, onA: { board: 5, seat: 2 }, onB: { board: 5, seat: 0 } });
-  // The page never sent a setting, and the room never reported one.
-  expect(wa.sent.filter((m) => m.t === 'muck')).toEqual([]);
+  // On screen: the winner sees the loser's cards face down, the loser sees them face up.
+  expect(seen[0]).toEqual({ handId: hand.handId, onLoser: { board: 5, seat: 2 }, onWinner: { board: 5, seat: 0 } });
+  // Neither page sent a setting, and the room never reported one.
+  expect([...wa.sent, ...wb.sent].filter((m) => m.t === 'muck')).toEqual([]);
   expect(wa.reported || wb.reported).toBe(false);
 });
