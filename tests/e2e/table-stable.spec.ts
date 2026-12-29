@@ -139,7 +139,10 @@ async function act(p: Page, prefer: 'check' | 'fold') {
     await b.click().catch(() => {});
     // A fold while the check is free asks for a second press (ActionBar's mis-tap guard), as it would of a player.
     const again = bar.getByRole('button', { name: /^(한 번 더|Press again)/ });
-    if (await again.isVisible().catch(() => false)) await again.click().catch(() => {});
+    if (await again.isVisible().catch(() => false)) {
+      await p.waitForTimeout(400); // a sooner press counts as part of the first
+      await again.click().catch(() => {});
+    }
     return;
   }
 }
