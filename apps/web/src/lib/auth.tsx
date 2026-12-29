@@ -1,5 +1,6 @@
 import type { MeDto } from '@jc/types';
 import { createContext, useCallback, useContext, useEffect, useMemo, useState, type ReactNode } from 'react';
+import { flushSync } from 'react-dom';
 import { AccountReads } from './accountReads';
 import { api, ApiError } from './api';
 import { useI18n } from './i18n';
@@ -8,7 +9,10 @@ import { coalesced, onRealtime, onRealtimeResync, startRealtime, stopRealtime } 
 
 interface AuthCtx {
   me: MeDto | null;
+  /** Not known yet whether anyone is signed in: no read of the account was answered so far. */
   loading: boolean;
+  /** A read of the account failed. While `loading`, the page says so and offers another try. */
+  failed: boolean;
   refresh: () => Promise<void>;
   setMe: (me: MeDto | null) => void;
   logout: () => Promise<void>;
@@ -29,6 +33,7 @@ const Ctx = createContext<AuthCtx | null>(null);
 export function AuthProvider({ children }: { children: ReactNode }) {
   const [me, setMe] = useState<MeDto | null>(null);
   const [loading, setLoading] = useState(true);
+  const [failed, setFailed] = useState(false);
   const { setLocale } = useI18n();
   const meId = me?.id;
   const meLocale = me?.locale;
@@ -51,21 +56,23 @@ export function AuthProvider({ children }: { children: ReactNode }) {
         if (to === 'again') continue;
         // Keep the same object when nothing changed so effects keyed on `me` stay quiet.
         if (to === 'show') setMe((prev) => (prev && JSON.stringify(prev) === JSON.stringify(next) ? prev : next));
-        return;
       } catch (e) {
-        if (!(e instanceof ApiError && e.status === 401)) throw e;
+        // Only a 401 means signed out. Any other failure leaves the account as it was known, or not known yet.
+        if (!(e instanceof ApiError && e.status === 401)) {
+          setFailed(true);
+          throw e;
+        }
         const to = reads.answer(ask, null);
         if (to === 'again') continue;
         if (to === 'show') setMe(null);
-        return;
-      } finally {
-        setLoading(false);
       }
+      setLoading(false);
+      return;
     }
   }, [reads]);
 
   useEffect(() => {
-    void refresh();
+    refresh().catch(() => {});
   }, [refresh]);
 
   // The balance can change while this tab is in the background (admin grants,
@@ -116,7 +123,9 @@ export function AuthProvider({ children }: { children: ReactNode }) {
       throw e;
     });
     await stopPush();
-    put(null);
+    // At once: the page left behind asks to sign in and to come back to it (RequireAuth) before the caller goes on to
+    // the sign-in page, which then keeps no page to come back to. Signed out by hand, the next sign-in starts anew.
+    flushSync(() => put(null));
   }, [put]);
 
   const chooseLocale = useCallback(
@@ -137,8 +146,8 @@ export function AuthProvider({ children }: { children: ReactNode }) {
   }, []);
 
   const value = useMemo(
-    () => ({ me, loading, refresh, setMe: put, logout, chooseLocale, kept, keepSignedOut }),
-    [me, loading, refresh, put, logout, chooseLocale, kept, keepSignedOut],
+    () => ({ me, loading, failed, refresh, setMe: put, logout, chooseLocale, kept, keepSignedOut }),
+    [me, loading, failed, refresh, put, logout, chooseLocale, kept, keepSignedOut],
   );
   return <Ctx.Provider value={value}>{children}</Ctx.Provider>;
 }

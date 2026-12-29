@@ -189,6 +189,8 @@ export function hasGrant(me: AdminMe | null, grant: string): boolean {
 interface AdminCtx {
   me: AdminMe | null;
   loading: boolean;
+  /** The last read of the administrator failed: with no `me`, it is not known whether anyone is signed in. */
+  failed: boolean;
   refresh: () => Promise<void>;
   /** API call that asks for the admin password again when the server requires a fresh confirmation. */
   api: <T>(path: string, init?: { method?: string; body?: unknown }) => Promise<T>;
@@ -204,6 +206,7 @@ export function AdminProvider({ children }: { children: ReactNode }) {
   const { t } = useT();
   const [me, setMe] = useState<AdminMe | null>(null);
   const [loading, setLoading] = useState(true);
+  const [failed, setFailed] = useState(false);
   const [prompt, setPrompt] = useState<{ open: boolean; error: unknown }>({ open: false, error: null });
   const waiter = useRef<{ resolve: () => void; reject: (e: unknown) => void } | null>(null);
   const [offline, setOffline] = useState(() => typeof navigator !== 'undefined' && navigator.onLine === false);
@@ -222,8 +225,13 @@ export function AdminProvider({ children }: { children: ReactNode }) {
   const refresh = useCallback(async () => {
     try {
       setMe(await rawApi<AdminMe>('/api/admin/auth/me'));
-    } catch {
-      setMe(null);
+      setFailed(false);
+    } catch (e) {
+      // Only a refusal ends the sign-in here: signed out (401), or no longer an administrator (403). Any other failure
+      // leaves an open page, and what was typed in it, as it is.
+      const refused = e instanceof ApiError && (e.status === 401 || e.status === 403);
+      if (refused) setMe(null);
+      setFailed(!refused);
     } finally {
       setLoading(false);
     }
@@ -287,10 +295,11 @@ export function AdminProvider({ children }: { children: ReactNode }) {
   const logout = useCallback(async () => {
     await rawApi('/api/admin/auth/logout', { body: {} }).catch(() => undefined);
     setMe(null);
+    setFailed(false);
   }, []);
 
   const net = useMemo(() => ({ offline, unreachable }), [offline, unreachable]);
-  return <Ctx.Provider value={{ me, loading, refresh, api, reauthPrompt, logout, net }}>{children}</Ctx.Provider>;
+  return <Ctx.Provider value={{ me, loading, failed, refresh, api, reauthPrompt, logout, net }}>{children}</Ctx.Provider>;
 }
 
 export function useAdmin() {
