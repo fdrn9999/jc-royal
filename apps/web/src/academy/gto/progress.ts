@@ -245,18 +245,28 @@ export interface OwnWrong extends OwnSpot {
   at: number;
 }
 
-/** Answers given on one's own hands, how many were right, and the questions whose latest answer was wrong, newest first. */
-export function ownSummary(p: GtoProgress): { answered: number; right: number; wrong: OwnWrong[] } {
-  let answered = 0;
-  let right = 0;
-  const wrong: OwnWrong[] = [];
+export interface OwnSummary {
+  answered: number;
+  right: number;
+  kinds: Record<OwnKind, { answered: number; right: number }>;
+  wrong: OwnWrong[];
+}
+
+/** Answers given on one's own hands, how many were right (also by kind), and the questions whose latest answer was wrong, newest first. */
+export function ownSummary(p: GtoProgress): OwnSummary {
+  const out: OwnSummary = { answered: 0, right: 0, kinds: { price: { answered: 0, right: 0 }, size: { answered: 0, right: 0 }, open: { answered: 0, right: 0 } }, wrong: [] };
   for (const [id, x] of Object.entries(p.own)) {
-    answered += x.correct + x.wrong;
-    right += x.correct;
-    const m = x.last ? null : OWN_ID.exec(id);
-    if (m) wrong.push({ id, handId: m[1]!, action: Number(m[2]), kind: m[3] as OwnKind, hand: x.hand, stage: x.stage, at: x.at });
+    const m = OWN_ID.exec(id);
+    if (!m) continue;
+    const kind = m[3] as OwnKind;
+    for (const n of [out, out.kinds[kind]]) {
+      n.answered += x.correct + x.wrong;
+      n.right += x.correct;
+    }
+    if (!x.last) out.wrong.push({ id, handId: m[1]!, action: Number(m[2]), kind, hand: x.hand, stage: x.stage, at: x.at });
   }
-  return { answered, right, wrong: wrong.sort((a, b) => b.at - a.at || a.action - b.action) };
+  out.wrong.sort((a, b) => b.at - a.at || a.action - b.action);
+  return out;
 }
 
 // ------------------------------------------------------------------ reading it

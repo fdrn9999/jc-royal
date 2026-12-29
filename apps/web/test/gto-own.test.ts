@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import { HANDS } from '../src/academy/gto/hands';
-import { ownKey, ownQuestions, percentOptions } from '../src/academy/gto/own';
+import { actionsBefore, ownKey, ownQuestions, percentOptions } from '../src/academy/gto/own';
 import {
   answerOwn,
   answerQuiz,
@@ -132,6 +132,13 @@ describe('the record of answers on own hands', () => {
     expect(ownSummary(p)).toMatchObject({ answered: 2, right: 1, wrong: [] });
   });
 
+  it('counts each kind of question apart', () => {
+    let p = answerOwn(emptyGtoProgress(), key, spot, true, 1_000);
+    p = answerOwn(p, ownKey(ID, 9, 'size'), spot, false, 2_000);
+    p = answerOwn(p, ownKey(ID, 9, 'size'), spot, true, 3_000);
+    expect(ownSummary(p).kinds).toEqual({ price: { answered: 1, right: 1 }, size: { answered: 2, right: 1 }, open: { answered: 0, right: 0 } });
+  });
+
   it('lists the newest wrong answer first', () => {
     let p = answerOwn(emptyGtoProgress(), ownKey(ID, 2, 'open'), { hand: 7, stage: 'preflop' }, false, 1_000);
     p = answerOwn(p, key, spot, false, 2_000);
@@ -193,5 +200,21 @@ describe('the record of answers on own hands', () => {
     p = { ...p, quiz: Object.fromEntries(QUIZZES.map((q) => [q.id, answered])), hands: Object.fromEntries(HANDS.map((h) => [h.id, answered])) };
     for (let i = 0; i < OWN_MAX; i++) p.own[ownKey(ID, 100 + i, 'price')] = { ...answered, hand: 9_999_999, stage: 'preflop' };
     expect(JSON.stringify(p).length).toBeLessThan(30_000);
+  });
+});
+
+describe('what had happened before a decision', () => {
+  const at = (action: number) => actionsBefore(HAND, decisionsOf(HAND, buildReplay(HAND, 0), 0).find((d) => d.action === action)!);
+
+  it('goes street by street up to the decision, blinds left out and nothing after it', () => {
+    expect(at(10)).toEqual([
+      { stage: 'preflop', at: [2, 3, 4, 5, 6, 7] },
+      { stage: 'flop', at: [8, 9] },
+    ]);
+  });
+
+  it('keeps the street the decision is on when nobody has acted there yet', () => {
+    expect(at(2)).toEqual([{ stage: 'preflop', at: [] }]);
+    expect(at(11).at(-1)).toEqual({ stage: 'turn', at: [] });
   });
 });

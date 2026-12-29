@@ -4,7 +4,8 @@
  * answers are the figures the decision review shows (educationalFor), nothing worked out anew. What to do in the spot is
  * never marked: there is no solver, so no choice is called right or wrong.
  */
-import { educationalFor, type Decision } from '../../game/strategy';
+import type { ReplayInput } from '../../game/replay';
+import { educationalFor, type Decision, type DecisionStage } from '../../game/strategy';
 import type { OwnKind } from './progress';
 
 export interface OwnQuestion {
@@ -80,4 +81,21 @@ export function ownQuestions(handId: string, d: Decision, bigBlind: number | nul
     }
   }
   return out;
+}
+
+/** The hand's actions before a decision, street by street (indexes into hand.actions), blinds left out: what the member could see then. */
+export function actionsBefore(hand: ReplayInput, d: Decision): { stage: DecisionStage; at: number[] }[] {
+  const streets: { stage: DecisionStage; at: number[] }[] = [];
+  const on = (stage: DecisionStage) => {
+    const last = streets.at(-1);
+    if (last?.stage === stage) return last.at;
+    const at: number[] = [];
+    streets.push({ stage, at });
+    return at;
+  };
+  hand.actions.slice(0, d.action).forEach((x, i) => {
+    if (!x.type.startsWith('post-')) on(x.stage as DecisionStage).push(i);
+  });
+  on(d.stage);
+  return streets;
 }
