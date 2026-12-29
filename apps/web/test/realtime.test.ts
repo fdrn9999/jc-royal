@@ -229,44 +229,46 @@ describe('the first socket, while the check of what it sends still loads', () =>
     expect(FakeSocket.all).toHaveLength(1);
   });
 
-  it('a check that does not load is a socket that is down: reported, tried again with the backoff, and read again once it is there', async () => {
+  it('a check that does not load is reported once and costs no socket: events are taken by their outline, and the next socket asks for the check again', async () => {
     const signedOut = vi.fn();
     load = () => Promise.reject(new Error('gone'));
     rt.startRealtime('A', signedOut);
     latest().hello();
     latest().event(dm('e1'));
-    // The next socket within 1 s, then 2 s, then 5 s: a page left from before a deployment does not hammer the server.
-    for (const [n, ms] of [[1, 1_000], [2, 2_000], [3, 5_000]] as const) {
-      await until(() => latest().onmessage === null);
-      expect(rt.realtimeUp()).toBe(false);
-      vi.advanceTimersByTime(ms / 2 - 1);
-      expect(FakeSocket.all).toHaveLength(n);
-      if (n === 3) load = () => Promise.resolve(loaded);
-      vi.advanceTimersByTime(ms / 2 + 1);
-      expect(FakeSocket.all).toHaveLength(n + 1);
-      if (n < 3) latest().hello();
-    }
-    expect(reported).toBe(1);
-    // The sign-in is not in question.
-    expect(signedOut).not.toHaveBeenCalled();
-    expect(got).toEqual([]);
-    latest().hello();
-    latest().event(dm('e2'));
     await until(rt.realtimeUp);
-    expect(got).toEqual(['read again', 'e2']);
-  });
-
-  it('back online, a page without the check tries at once; one that did not load before the socket opened is no refused sign-in', async () => {
-    const signedOut = vi.fn();
-    load = () => Promise.reject(new Error('offline'));
-    rt.startRealtime('A', signedOut);
-    await until(() => latest().onmessage === null);
+    expect(got).toEqual(['read again', 'e1']);
+    latest().event(dm('e2'));
+    latest().event(dm('e2'));
+    for (const odd of [null, 'e3', { ...dm('e3'), eventId: undefined }, { ...dm('e3'), type: 1 }, { ...dm('e3'), type: 'of.a.newer.server' }]) latest().event(odd);
+    expect(got).toEqual(['read again', 'e1', 'e2']);
+    expect(rt.realtimeUp()).toBe(true);
+    expect(FakeSocket.all).toHaveLength(1);
+    expect(reported).toBe(1);
     expect(signedOut).not.toHaveBeenCalled();
+
     load = () => Promise.resolve(loaded);
-    window.dispatchEvent(new Event('online'));
+    latest().drop();
+    vi.advanceTimersByTime(1_000);
     expect(FakeSocket.all).toHaveLength(2);
     latest().hello();
-    await until(rt.realtimeUp);
+    await until(() => loads === 2);
+    await vi.dynamicImportSettled();
+    latest().event({ ...dm('e4'), payload: { peerId: 'p', seq: 'x' } });
+    latest().event(dm('e5'));
+    expect(got).toEqual(['read again', 'e1', 'e2', 'read again', 'e5']);
+  });
+
+  it('a check that failed before the socket opened leaves the socket to open', async () => {
+    const signedOut = vi.fn();
+    load = () => Promise.reject(new Error('gone'));
+    rt.startRealtime('A', signedOut);
+    await until(() => reported === 1);
+    expect(signedOut).not.toHaveBeenCalled();
+    latest().hello();
+    latest().event(dm('e1'));
+    expect(rt.realtimeUp()).toBe(true);
+    expect(got).toEqual(['read again', 'e1']);
+    expect(FakeSocket.all).toHaveLength(1);
   });
 
   it('signed out, or another member signed in, while it loads: nothing the first socket brought is taken', async () => {

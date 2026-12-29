@@ -67,28 +67,20 @@ test('realtime: while the check of events still loads, the page is in use and po
   expect(seen).toEqual({ sockets: 1, hellos: 1, taken: 1, loads: 1, reports: 0 });
 });
 
-test('realtime: a page that cannot load the check of events says so to the server, stays signed in and polls as without a socket, and is live again without a reload once it can', async ({ browser }) => {
+test('realtime: a page that cannot load the check of events says so to the server once, keeps its socket and takes events from it', async ({ browser }) => {
   const { page, seen, bId, b, write, theirs } = await watched(browser);
-  let down = true;
-  await page.route(CHECK_CODE, (route) => (down ? route.abort() : route.continue()));
+  await page.route(CHECK_CODE, (route) => route.abort());
   const failed = page.waitForEvent('requestfailed', { predicate: (r) => CHECK_CODE.test(r.url()), timeout: 15_000 });
   await page.goto(`/friends/${bId}`);
   await failed;
   await expect(page.getByTestId('dm-title')).toHaveText(b.nickname);
+  await expect.poll(() => seen.taken).toBe(1);
   await expect.poll(() => seen.reports).toBe(1);
 
-  await write('검사 코드를 받지 못한 동안');
-  await expect(theirs('검사 코드를 받지 못한 동안')).toBeVisible({ timeout: 10_000 });
-  // It goes on asking with each new socket.
-  await expect.poll(() => seen.sockets, { timeout: 15_000 }).toBeGreaterThan(1);
-  expect(seen.taken).toBe(0);
-  await expect(page).toHaveURL(new RegExp(`/friends/${bId}$`));
-
-  down = false;
-  await expect.poll(() => seen.taken, { timeout: 40_000 }).toBe(1);
+  // With a socket the conversation is polled every 30 s only: what comes sooner came by an event.
   await page.waitForTimeout(2_000);
-  await write('다시 받은 뒤');
-  await expect(theirs('다시 받은 뒤')).toBeVisible({ timeout: 10_000 });
-  await expect(page.getByTestId('dm-theirs')).toHaveCount(2);
-  expect(seen.loads).toBe(1);
+  await write('검사 코드 없이');
+  await expect(theirs('검사 코드 없이')).toBeVisible({ timeout: 10_000 });
+  await expect(page).toHaveURL(new RegExp(`/friends/${bId}$`));
+  expect(seen).toMatchObject({ sockets: 1, taken: 1, reports: 1, loads: 1 });
 });

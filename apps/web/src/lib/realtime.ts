@@ -1,5 +1,5 @@
 import { useEffect, useRef, useSyncExternalStore } from 'react';
-import { REALTIME_CLOSE, type RealtimeEventOf, type RealtimeEventType, type RealtimeTopic } from '@jc/types';
+import { REALTIME_CLOSE, type RealtimeEvent, type RealtimeEventOf, type RealtimeEventType, type RealtimeTopic } from '@jc/types';
 import { reportWebError } from './webErrors';
 
 /**
@@ -44,15 +44,27 @@ let parked = false;
 let onSignedOut: (() => void) | null = null;
 let checkedAt = 0;
 
+/** The event, when it is one this page can take. */
+type Check = (e: unknown) => RealtimeEvent | undefined;
+/**
+ * Only an event's outline, for a page that could not load the check: offline just then, or after a deploy, when the files
+ * a page opened before it named are gone. The hub checks every event with the same schema before it sends it.
+ */
+const outline: Check = (e) => {
+  const { eventId, type } = (e ?? {}) as Partial<RealtimeEvent>;
+  return typeof eventId === 'string' && typeof type === 'string' ? (e as RealtimeEvent) : undefined;
+};
 /** The check of events. It loads beside the first socket; one that did not load is asked for again with the next. */
-let check: typeof import('./realtimeCheck').RealtimeEventSchema | undefined;
+let check: Check | undefined;
 let loading: Promise<void> | undefined;
 const loadCheck = () =>
   (loading ??= import('./realtimeCheck').then(
-    (m) => void (check = m.RealtimeEventSchema),
+    (m) => void (check = (e) => m.RealtimeEventSchema.safeParse(e).data),
     (e: unknown) => {
       loading = undefined;
-      throw e;
+      check = outline;
+      console.error('[realtime] the check of events did not load', e);
+      reportWebError();
     },
   ));
 
@@ -90,9 +102,9 @@ function connect(g: number) {
     if (frame.t === 'hello') opened = true;
     // Until the check is there, what arrives waits for it in order, `hello` too: the screens go on as without a socket.
     if (check) take(frame, check);
-    else void checkThere.then(() => take(frame, check!), () => undefined);
+    else void checkThere.then(() => take(frame, check!));
   };
-  const take = (frame: Frame, schema: NonNullable<typeof check>) => {
+  const take = (frame: Frame, checked: Check) => {
     if (g !== gen) return;
     if (frame.t === 'hello') {
       // Closed again while this waited.
@@ -106,10 +118,9 @@ function connect(g: number) {
       return;
     }
     if (frame.t !== 'event') return;
-    const parsed = schema.safeParse(frame.e);
+    const e = checked(frame.e);
     // An event this page does not know (a newer server) is left alone.
-    if (!parsed.success) return;
-    const e = parsed.data;
+    if (!e) return;
     if (seenSet.has(e.eventId)) return;
     seenSet.add(e.eventId);
     seen.push(e.eventId);
@@ -145,30 +156,18 @@ function connect(g: number) {
     }
   };
   s.onclose = (ev) => closed(ev.code);
-  /** Lets this socket go at once, without waiting for a closing handshake it may never finish; a new one opens later. */
-  const letGo = () => {
-    s.onclose = null;
-    s.onmessage = null;
-    s.close();
-    closed(1006);
-  };
-  checkThere.catch((e: unknown) => {
-    if (ws !== s) return;
-    // Offline, or after a deploy the files a page opened before it named are gone. A socket whose events cannot be checked
-    // is as good as none: the screens poll as without one, and the next socket asks for the check again.
-    console.error('[realtime] the check of events did not load', e);
-    reportWebError();
-    opened = true; // Not a refused sign-in.
-    letGo();
-  });
   probe = () => {
     if (g !== gen || s.readyState !== WebSocket.OPEN) return;
     s.send('{"t":"ping"}');
     clearTimeout(pongWait);
     pongWait = setTimeout(() => {
       if (g !== gen) return;
-      // No answer: the connection is gone (a sleep often ends one without a close).
-      letGo();
+      // No answer: the connection is gone (a sleep often ends one without a close). It is let go at once, without
+      // waiting for a closing handshake it may never finish, and a new one opens.
+      s.onclose = null;
+      s.onmessage = null;
+      s.close();
+      closed(1006);
     }, PONG_WAIT_MS);
   };
   stopTimers();
