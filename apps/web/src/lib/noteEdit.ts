@@ -11,6 +11,9 @@ export interface NoteEdit {
   conflict: PlayerNoteDto | null;
 }
 
+/** An answer from before `than`: it was on its way while a later one was read. A note emptied has no time, and is never held back. */
+export const isBefore = (n: PlayerNoteDto, than: PlayerNoteDto) => n.updatedAt !== null && n.updatedAt < (than.updatedAt ?? 0);
+
 const at = (n: PlayerNoteDto, draft = n.memo ?? ''): NoteEdit => ({ color: n.color, memo: n.memo ?? '', rev: n.rev, draft, conflict: null });
 
 export function openNote(note: PlayerNoteDto, kept: MemoDraft | null): NoteEdit {

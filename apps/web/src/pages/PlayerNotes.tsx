@@ -14,6 +14,7 @@ import { Avatar } from '../components/Social';
 import { ApiError } from '../lib/api';
 import { useAuth } from '../lib/auth';
 import { useI18n } from '../lib/i18n';
+import { isBefore } from '../lib/noteEdit';
 import { draftOf, inTurn, keepDraft, noteChanged, notesApi, onNoteChanged, readSettled } from '../lib/playerNotes';
 import { useKeptScroll } from '../lib/scroll';
 
@@ -87,7 +88,7 @@ export function noteQuery(p: URLSearchParams): URLSearchParams {
 
 /** The list with the note about `id` as it is by now, where it stood; also one with nothing left (NoteRow's onEmpty). */
 export const withNote = (list: PlayerNoteRowDto[], id: string, note: PlayerNoteDto) =>
-  list.map((r) => (r.user.id !== id || (note.updatedAt !== null && note.updatedAt < (r.note.updatedAt ?? 0)) ? r : { ...r, note }));
+  list.map((r) => (r.user.id !== id || isBefore(note, r.note) ? r : { ...r, note }));
 
 interface Listed {
   query: string;
@@ -118,6 +119,8 @@ function NotesOf({ me }: { me: string }) {
   const [loadingMore, setLoadingMore] = useState(false);
   const [problem, setProblem] = useState<string | null>(null);
   const [said, setSaid] = useState('');
+  /** A new search box: words typed a moment before the reset are not searched for after it. */
+  const [resets, setResets] = useState(0);
   const heading = useRef<HTMLHeadingElement>(null);
   const filtered = query !== `limit=${PAGE}`;
   const color = params.get('color');
@@ -203,7 +206,7 @@ function NotesOf({ me }: { me: string }) {
       </div>
       <Panel>
         <div className="flex flex-col gap-4 sm:flex-row sm:items-end">
-          <Words value={params.get('q') ?? ''} label={m('search')} onChange={(v) => set('q', v)} />
+          <Words key={resets} value={params.get('q') ?? ''} label={m('search')} onChange={(v) => set('q', v)} />
           <div role="group" aria-label={m('color')} className="-mx-1 flex flex-wrap">
             {[null, ...NOTE_COLORS].map((c) => {
               const on = c === (isColor(color) ? color : null);
@@ -232,6 +235,7 @@ function NotesOf({ me }: { me: string }) {
               className="jc-tap inline-flex min-h-11 items-center self-start text-xs text-gold-300 hover:underline sm:self-end"
               onClick={() => {
                 setParams(new URLSearchParams(), { replace: true, flushSync: true });
+                setResets((n) => n + 1);
                 // The button goes away with the filters.
                 heading.current?.focus();
               }}

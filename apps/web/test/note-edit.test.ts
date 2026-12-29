@@ -1,6 +1,6 @@
 import type { PlayerNoteDto } from '@jc/types';
 import { describe, expect, it } from 'vitest';
-import { conflictFound, discardDraft, keptAfter, keptDraft, memoSaved, noteHeard, openNote, overSeen, takeSaved, typed, unsaved } from '../src/lib/noteEdit';
+import { conflictFound, discardDraft, isBefore, keptAfter, keptDraft, memoSaved, noteHeard, openNote, overSeen, takeSaved, typed, unsaved } from '../src/lib/noteEdit';
 
 const note = (over: Partial<PlayerNoteDto> = {}): PlayerNoteDto => ({ color: null, memo: null, rev: 0, updatedAt: null, ...over });
 
@@ -110,6 +110,21 @@ describe('a note heard of while it is open', () => {
     expect(unsaved(more)).toBe(true);
     // Text begun over another memo than that save was is not known to have seen it.
     expect(noteHeard(typed(open, 'first and more'), own, 4).conflict).toEqual(own);
+  });
+});
+
+describe('two answers about the same note', () => {
+  it('tells the one that was overtaken on its way', () => {
+    const phone = note({ memo: 'from the phone', rev: 9, updatedAt: 2_000 });
+    expect(isBefore(note({ memo: 'mine', rev: 5, updatedAt: 1_000 }), phone)).toBe(true);
+    expect(isBefore(phone, note({ memo: 'mine', rev: 5, updatedAt: 1_000 }))).toBe(false);
+    // The same moment twice: the same note, read again.
+    expect(isBefore(phone, { ...phone })).toBe(false);
+  });
+
+  it('never holds back a note that was emptied: it has no time to compare', () => {
+    expect(isBefore(note(), note({ memo: 'a', rev: 5, updatedAt: 1_000 }))).toBe(false);
+    expect(isBefore(note({ memo: 'a', rev: 5, updatedAt: 1_000 }), note())).toBe(false);
   });
 });
 
