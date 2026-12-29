@@ -31,12 +31,12 @@ export type Ending = 'closed' | 'missing' | 'unauthorized';
  * status, and the table if it holds one). Null: nothing says it is over, the server is busy, down or out of reach, and
  * connecting is tried again.
  */
-export function endingOf(status: number, table: { status: 'open' | 'closed'; seated: number } | null): Ending | null {
+export function endingOf(status: number, table: { over?: boolean } | null): Ending | null {
   if (status === 401) return 'unauthorized';
   if (status === 404) return 'missing';
-  // A table that is closing reads `closed` as well, its seats still taken while the last hand is played: its room lets
-  // them back in until that hand is over.
-  return table?.status === 'closed' && table.seated === 0 ? 'closed' : null;
+  // Not `status`, which reads `closed` while the last hand is still played (its room lets its players back in until it
+  // is over), nor the counts, which can come late.
+  return table?.over ? 'closed' : null;
 }
 
 export interface Outgoing<M, H> {

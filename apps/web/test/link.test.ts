@@ -82,16 +82,15 @@ describe('a connection attempt under way', () => {
 
 describe('a refused connection', () => {
   it('is the end at a table that is over, one that never was, and once the sign-in is over', () => {
-    expect(endingOf(200, { status: 'closed', seated: 0 })).toBe('closed');
+    expect(endingOf(200, { over: true })).toBe('closed');
     expect(endingOf(404, null)).toBe('missing');
     expect(endingOf(401, null)).toBe('unauthorized');
   });
 
   it('is tried again at an open table, and at a closing one while its last hand is played', () => {
-    expect(endingOf(200, { status: 'open', seated: 0 })).toBeNull();
-    expect(endingOf(200, { status: 'open', seated: 2 })).toBeNull();
-    // Closing reads `closed` in the API as well, but its players still have a hand to finish there.
-    expect(endingOf(200, { status: 'closed', seated: 2 })).toBeNull();
+    expect(endingOf(200, { over: false })).toBeNull();
+    // An older server does not say it: tried again, as pages did before they asked.
+    expect(endingOf(200, {})).toBeNull();
   });
 
   it('is tried again while the server is busy, down or unreachable', () => {

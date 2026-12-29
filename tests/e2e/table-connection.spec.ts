@@ -142,6 +142,11 @@ test('table connection: a table closing after its last hand takes a player back 
 
   // The hand is played to its end first. Its players may come back until then, though the table counts as closed.
   expect(await closeRoom(a.page, id)).toBe(false);
+  // The counts reach the API late, or never: that nobody seems seated does not mean the hand is over.
+  await b.page.route(`**/api/tables/${id}`, async (r) => {
+    const res = await r.fetch();
+    await r.fulfill({ response: res, json: { ...(await res.json()), seated: 0, playing: false } });
+  });
   const asked = questions(b.page, id);
   await net.cut('refused', 'through');
   await expect.poll(() => net.sockets.length).toBe(3);

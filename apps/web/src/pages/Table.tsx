@@ -183,9 +183,12 @@ export function TablePage() {
   // tournament's record of my table (written as each move completes) says where to go, and a table I pass through says
   // where next. Asked now and every 5 seconds while this table does not answer, whether or not it answered before, or
   // once it is closed or not found; no longer once I am not playing in the tournament. A table not found that is mine
-  // by that record is tried again as often: where I play is never given up for a refusal.
+  // by that record is tried again as often: where I play is never given up for a refusal. Asking goes on while such an
+  // attempt is under way (`connecting`): it can hang, and I can be moved meanwhile.
   const mttId = /^mtt-(.+)-\d+$/.exec(id)?.[1] ?? null;
-  const stranded = !!mttId && (sock.status === 'reconnecting' || sock.status === 'closed' || sock.status === 'missing');
+  const unanswered = useRef(false);
+  if (sock.status !== 'connecting') unanswered.current = sock.status === 'reconnecting' || sock.status === 'closed' || sock.status === 'missing';
+  const stranded = !!mttId && unanswered.current;
   const notFound = useRef(false);
   notFound.current = sock.status === 'missing';
   useEffect(() => {
@@ -203,7 +206,10 @@ export function TablePage() {
           if (d.me.tableId && d.me.tableId !== id) nav(`/table/${d.me.tableId}`, { replace: true });
         })
         .catch(() => undefined);
-    const timer = setInterval(() => (mine && notFound.current ? reopen() : look()), 5_000);
+    const timer = setInterval(() => {
+      if (mine && notFound.current) reopen();
+      look();
+    }, 5_000);
     look();
     return () => {
       ctl.abort();

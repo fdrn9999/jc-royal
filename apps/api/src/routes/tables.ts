@@ -59,6 +59,7 @@ export function toLobbyDto(t: TableRow, hostUser: HostUser | null = null, badge:
     beginner: t.beginner,
     entryBlocked: t.entryBlocked,
     status: t.status === 'open' ? 'open' : 'closed',
+    over: t.status === 'closed',
     seated: t.liveSeated,
     bots: t.liveBots,
     botLevel: t.roomType === 'official' && t.botsEnabled ? t.botLevel : null,
