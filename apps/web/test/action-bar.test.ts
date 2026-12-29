@@ -75,6 +75,11 @@ describe('the action bar', () => {
     expect(narrow).not.toMatch(/[\s"]px-1[\s"]/);
   });
 
+  // On Linux Chrome rounds a web font's letters to whole pixels (6.6px to 7), so a line set to fill the button would wrap.
+  it('the lines sized to the button have their letters as wide as they are counted', () => {
+    for (const column of [false, true]) expect(markup(column)).toMatch(/<div class="@container [^"]*\[text-rendering:geometricPrecision\][^"]*"><button[^>]*data-testid="action-commit"/);
+  });
+
   it('a deep stack’s amount keeps the 9px face at least, the button free to grow rather than cut it', () => {
     expect(lineFace('(400,000,000)', 11)).toBe('max(9px, min(11px, 12.31cqi))');
     expect(wrapPoints('(400,000,000)')).toEqual(['(400,', '000,', '000)']);
