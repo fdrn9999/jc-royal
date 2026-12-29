@@ -1,0 +1,5 @@
+/**
+ * On every request about a member's player notes: the member whose page makes it. The cookie alone says who is signed in now, which
+ * after a sign-in in another tab is somebody else. Then nothing is read or changed: 409 account_changed.
+ */
+export const MEMBER_HEADER = 'x-jc-member';

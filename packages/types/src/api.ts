@@ -623,11 +623,6 @@ export type NoteColor = (typeof NOTE_COLORS)[number];
 export const PLAYER_MEMO_MAX = 500;
 /** How many players a member may keep notes about. */
 export const PLAYER_NOTES_MAX = 1000;
-/**
- * On every request about these notes: the member whose page makes it. The cookie alone says who is signed in now, which
- * after a sign-in in another tab is somebody else. Then nothing is read or changed: 409 account_changed.
- */
-export const MEMBER_HEADER = 'x-jc-member';
 
 export interface PlayerNoteDto {
   color: NoteColor | null;
