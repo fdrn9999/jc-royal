@@ -1,7 +1,7 @@
 import type { AuthorDto, CommentDto, HandSummaryDto, PostDetailDto, PostListItemDto, PostPageDto, PublicUserDto } from '@jc/types';
-import { Badge, Button, Empty, Field, formatDate, inHoleOrder, Input, Modal, Panel, PinIcon, PlayingCard } from '@jc/ui';
+import { Badge, Button, buttonClass, Empty, Field, formatDate, inHoleOrder, Input, Modal, Panel, PinIcon, PlayingCard } from '@jc/ui';
 import { useCallback, useEffect, useRef, useState, type FormEvent } from 'react';
-import { Link, useNavigate, useParams, useSearchParams } from 'react-router';
+import { Link, useLocation, useNavigate, useParams, useSearchParams } from 'react-router';
 import { HandReview } from '../components/HandReview';
 import { isGone, LoadFailed, Loading } from '../components/Loading';
 import { MemberName, RoleBadge, VipBadge, vipOf } from '../components/MemberName';
@@ -9,6 +9,7 @@ import { MaintenanceNote } from '../components/MaintenanceNote';
 import { PlayerCard, ReportModal, type ReportSubject } from '../components/Social';
 import { api, ApiError } from '../lib/api';
 import { useAuth } from '../lib/auth';
+import { useBack } from '../lib/back';
 import { useI18n } from '../lib/i18n';
 import { useMemberVip, withHeardVip } from '../lib/memberVip';
 import { useMaintenance, when } from '../lib/service';
@@ -71,6 +72,7 @@ export function BoardPage() {
   // Members can't post while maintenance is under way (the server refuses it); staff can.
   const paused = useMaintenance().posting;
   const [params, setParams] = useSearchParams();
+  const here = useLocation();
   const page = Math.max(1, Number(params.get('page') ?? 1) || 1);
   const q = params.get('q') ?? '';
   const [search, setSearch] = useState(q);
@@ -103,7 +105,7 @@ export function BoardPage() {
           {paused ? (
             <Button disabled data-testid="write-post">{t('board.write')}</Button>
           ) : (
-            <Link to="/board/write"><Button data-testid="write-post">{t('board.write')}</Button></Link>
+            <Link to="/board/write" state={{ from: here.pathname + here.search }}><Button data-testid="write-post">{t('board.write')}</Button></Link>
           )}
         </div>
       </div>
@@ -205,7 +207,7 @@ function Post({ id }: { id: string }) {
                 {paused ? (
                   <span className="cursor-not-allowed text-ink-500" aria-disabled="true" data-testid="post-edit">{t('board.edit')}</span>
                 ) : (
-                  <Link to={`/board/${post.id}/edit`} className="text-gold-300 hover:underline" data-testid="post-edit">{t('board.edit')}</Link>
+                  <Link to={`/board/${post.id}/edit`} state={{ from: `/board/${post.id}` }} className="text-gold-300 hover:underline" data-testid="post-edit">{t('board.edit')}</Link>
                 )}
                 <button className="text-[#f0a0a2] hover:underline disabled:cursor-not-allowed disabled:opacity-40" disabled={busy} onClick={() => confirm(t('board.deleteConfirm')) && run(async () => { await api(`/api/board/posts/${post.id}`, { method: 'DELETE' }); nav('/board'); })}>{t('board.delete')}</button>
               </span>
@@ -310,6 +312,7 @@ function PostEditor({ id }: { id?: string }) {
   const why = useWhy();
   const paused = useMaintenance().posting;
   const nav = useNavigate();
+  const back = useBack(/^\/(me|board(\/[^/?#]+)?)(\?|$)/, id ? `/board/${id}` : '/board');
   const [title, setTitle] = useState('');
   const [body, setBody] = useState('');
   const [handIds, setHandIds] = useState<string[]>([]);
@@ -383,7 +386,7 @@ function PostEditor({ id }: { id?: string }) {
         {error && <p className="text-sm text-danger" role="alert">{error}</p>}
         {paused && <MaintenanceNote m={paused} what="posting" />}
         <div className="flex justify-end gap-2">
-          <Button type="button" variant="ghost" onClick={() => nav(-1)}>{t('common.cancel')}</Button>
+          <Link to={back.to} onClick={back.onClick} className={buttonClass('ghost')} data-testid="editor-cancel">{t('common.cancel')}</Link>
           <Button type="submit" loading={busy} disabled={!!paused} data-testid="publish">{t('board.publish')}</Button>
         </div>
       </form>

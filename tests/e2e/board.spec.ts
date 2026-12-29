@@ -173,6 +173,41 @@ test('board: from editing one post to editing another in place, the text of the 
   await expect(title).toHaveValue('E2E 다음에 고칠 글');
 });
 
+test('editor: Cancel leads to the post or the board when the page was opened by its address; opened from a page, back to that page as it was', async ({ browser }) => {
+  const { page } = await signUp(browser);
+  const id = await newPost(page, 'E2E 취소할 글');
+  const cancel = (p: Page) => p.getByText('취소', { exact: true });
+
+  for (const [at, to] of [
+    [`/board/${id}/edit`, `/board/${id}`],
+    ['/board/write', '/board'],
+  ] as const) {
+    // A new tab: no page of the site is behind this one.
+    const tab = await page.context().newPage();
+    await tab.goto(at);
+    await cancel(tab).click();
+    await expect(tab).toHaveURL(to);
+    await tab.close();
+  }
+
+  for (const [from, link] of [
+    ['/board?q=E2E', page.getByTestId('write-post')],
+    [`/board/${id}`, page.getByTestId('post-edit')],
+    ['/me?tab=activity', page.getByTestId('me-panel-activity').locator('a[href="/board/write"]')],
+    ['/me?tab=activity', page.getByTestId('my-posts').locator(`a[href="/board/${id}/edit"]`)],
+  ] as const) {
+    await page.goto(from);
+    await link.click();
+    await expect(page).toHaveURL(/\/board\/(write|[^/]+\/edit)$/);
+    const editor = page.url();
+    await cancel(page).click();
+    await expect(page).toHaveURL(from);
+    // It was the browser's back, so forward leads to the editor again.
+    await page.goForward();
+    await expect(page).toHaveURL(editor);
+  }
+});
+
 test('board: a post published with two presses is written once, and one that failed can be published again', async ({ browser }) => {
   const { page } = await signUp(browser);
   await page.goto('/board/write');
