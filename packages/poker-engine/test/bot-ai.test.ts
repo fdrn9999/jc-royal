@@ -598,6 +598,15 @@ describe('Bot AI 2.2: only the chips that can be won or lost', () => {
     }
   }, 60_000);
 
+  it('calls blinds that are all in for less than the big blind, and puts in no more than they can match', async () => {
+    // Three seats: the button acts first. Both blinds are all in (3 and 4 chips), so 4 is the whole price, not the big blind.
+    for (const stack of [6, 9, 10, 11, 60, 1000]) {
+      const v = await viewAt(0, 3, { 0: 'Ah Ad' }, [], { stacks: [stack, 3, 4] });
+      expect(v.toCall).toBe(4);
+      for (const level of BOT_LEVELS) expect(raised(v, level), `${level} with ${stack} chips`).toMatchObject({ call: 1, raise: 0 });
+    }
+  }, 60_000);
+
   it('thinks of an all-in player as staying with everything when it raises, and of the other as folding the weak part', async () => {
     // The cutoff opens to 3BB, the button and a 12.5BB big blind call; on K83 the big blind shoves, the button still to act.
     const v = await viewAt(5, 6, { 5: 'Ah Kh' }, [[3, 'fold'], [4, 'fold'], [5, 'raise', 30], [0, 'call'], [1, 'fold'], [2, 'call'], [2, 'allin']], {
@@ -1280,11 +1289,12 @@ describe('Bot AI 2.0: fairness and safety', () => {
     }
   }, 60_000);
 
-  const tableArb = fc.constantFrom<MaxSeats>(2, 6, 9).chain((maxSeats) =>
+  // Half of the tables have a few big blinds at most: that is where blinds are posted short and calls take the whole stack.
+  const tableArb = fc.tuple(fc.constantFrom<MaxSeats>(2, 6, 9), fc.constantFrom(4000, 30)).chain(([maxSeats, deepest]) =>
     fc.record({
       maxSeats: fc.constant(maxSeats),
       players: fc.uniqueArray(fc.integer({ min: 0, max: maxSeats - 1 }), { minLength: 2, maxLength: maxSeats }),
-      stacks: fc.array(fc.integer({ min: 1, max: 4000 }), { minLength: maxSeats, maxLength: maxSeats }),
+      stacks: fc.array(fc.integer({ min: 1, max: deepest }), { minLength: maxSeats, maxLength: maxSeats }),
       levels: fc.array(fc.constantFrom<BotLevel>(...BOT_LEVELS), { minLength: maxSeats, maxLength: maxSeats }),
       styles: fc.array(fc.constantFrom<BotStyle>(...BOT_STYLES), { minLength: maxSeats, maxLength: maxSeats }),
       // Any counters at all, inconsistent ones included (more calls than chances, and so on).
@@ -1322,10 +1332,10 @@ describe('Bot AI 2.0: fairness and safety', () => {
             const seat = h.seatOf(actor)!;
             const req = decideBot(t.levels[seat]!, v, rand, { style: t.styles[seat], stats });
             if (req.type === 'fold') expect(v.legal.some((o) => o.type === 'check')).toBe(false);
-            // More than the bet goes in only while somebody can still call it.
-            const bet = Math.max(...v.seats!.map((s) => s.streetBet));
+            // More than a call costs goes in only while somebody can still call it.
+            const price = h.betToMatch();
             const to = req.type === 'allin' ? v.stack + v.streetBet : (req.amount ?? 0);
-            if (to > bet) expect(v.seats!.some((s) => s.seat !== seat && s.inHand && !s.folded && s.stack + s.streetBet > bet), JSON.stringify({ req, seats: v.seats })).toBe(true);
+            if (to > price) expect(v.seats!.some((s) => s.seat !== seat && s.inHand && !s.folded && s.stack + s.streetBet > price), JSON.stringify({ req, seats: v.seats })).toBe(true);
             const r = await h.act(actor, req, `f${step}`, 10 + step);
             expect(r.ok, JSON.stringify({ req, legal: v.legal })).toBe(true);
             expect(h.totalChips()).toBe(total);

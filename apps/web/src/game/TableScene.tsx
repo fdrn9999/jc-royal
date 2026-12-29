@@ -465,7 +465,12 @@ export const TableScene = memo(function TableScene({
       {/* pot, board and the status line, in the room the layout kept for them. The room takes no taps, only what it
           draws: on a small table it reaches over the seats beside it, whose level and style open a bot's card. */}
       <div className="pointer-events-none absolute z-20 flex flex-col items-center gap-2" style={{ left: plan.block.x, top: plan.block.y, width: plan.block.w, height: plan.block.h }}>
-        <div className="jc-sd-lit flex shrink-0 items-center justify-center [&>*]:pointer-events-auto" style={{ height: plan.potRowH }} data-testid="pot">
+        {/* The pot where the layout has it, the winners' banner in the middle: never both at once. */}
+        <div
+          className="jc-sd-lit relative flex shrink-0 items-center justify-center [&>*]:pointer-events-auto"
+          style={{ height: plan.potRowH, left: bannerShown ? 0 : plan.pot.x - (plan.block.x + plan.block.w / 2) }}
+          data-testid="pot"
+        >
           {collected > 0 && <ChipStack amount={collected} size={`${plan.potChip}px`} text={amounts.fmt(collected, true)} caption={t('table.pot')} />}
           {bannerShown && (
             <WinnerBanner key={hand!.id} banner={banner!} names={bannerNames.current?.names ?? names} amounts={amounts} effects={winEffects} still={reducedMotion} maxWidth={bannerAt!.w} victory={victory} live={fresh} pace={k} />
