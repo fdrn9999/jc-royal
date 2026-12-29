@@ -24,6 +24,13 @@ afterEach(() => vi.unstubAllGlobals());
 let n = 0;
 const member = () => `member-${++n}`;
 const note = (color: (typeof NOTE_COLORS)[number] | null, memo: string | null) => ({ color, memo, rev: 1, updatedAt: 1 });
+/** A request about one note, answered by hand; its answer is told as the editor and the list do. */
+function request(me: string, id: string, to: ReturnType<typeof note>) {
+  let go = () => {};
+  const done = inTurn(me, id, () => new Promise<void>((r) => (go = r))).then(() => noteChanged(me, id, to));
+  return { done, answer: () => (go(), done) };
+}
+const save = (me: string, id: string, to: ReturnType<typeof note>) => request(me, id, to).answer();
 
 describe('the marks on the seats', () => {
   it('shows what the server has, for the member who asked only', async () => {
@@ -65,12 +72,30 @@ describe('the marks on the seats', () => {
   it('keeps a save made while the marks were being read', async () => {
     const me = member();
     const load = loadMarks(me);
-    noteChanged(me, 'a', note('green', null));
-    noteChanged(me, 'b', note(null, null));
-    // Read by the server before the two saves.
-    asked[0]!.resolve([{ id: 'a', color: 'red' }, { id: 'b', color: 'yellow' }, { id: 'c', color: 'purple' }]);
+    await save(me, 'a', note('green', null));
+    // Read by the server before the save: not shown, read again.
+    asked[0]!.resolve([{ id: 'a', color: 'red' }, { id: 'c', color: 'purple' }]);
+    await vi.waitFor(() => expect(asked).toHaveLength(2));
+    expect([...marksOf(me)]).toEqual([['a', 'green']]);
+    asked[1]!.resolve([{ id: 'a', color: 'green' }, { id: 'c', color: 'purple' }]);
     await load;
     expect(new Map(marksOf(me))).toEqual(new Map([['a', 'green'], ['c', 'purple']]));
+  });
+
+  it('shows what a read asked after a save says, also while an older read is still under way', async () => {
+    const me = member();
+    const older = loadMarks(me);
+    await save(me, 'a', note('green', null));
+    const newer = loadMarks(me);
+    // Another device gave it another colour after the save here.
+    asked[1]!.resolve([{ id: 'a', color: 'blue' }]);
+    await newer;
+    expect([...marksOf(me)]).toEqual([['a', 'blue']]);
+    asked[0]!.resolve([{ id: 'a', color: 'red' }]);
+    await vi.waitFor(() => expect(asked).toHaveLength(3));
+    asked[2]!.resolve([{ id: 'a', color: 'blue' }]);
+    await older;
+    expect([...marksOf(me)]).toEqual([['a', 'blue']]);
   });
 
   it('drops an answer that comes after another member signed in, and an older one after a newer', async () => {
@@ -229,13 +254,48 @@ describe('a list of notes being read', () => {
     const answers: ((v: string) => void)[] = [];
     const read = () => new Promise<string>((r) => answers.push(r));
     const list = readSettled(me, read);
-    noteChanged(me, 'a', note(null, null));
+    await save(me, 'a', note(null, null));
     answers[0]!('with the note that is gone');
     await vi.waitFor(() => expect(answers).toHaveLength(2));
-    noteChanged(other, 'a', note(null, null));
+    await save(other, 'a', note(null, null));
     answers[1]!('without it');
     expect(await list).toBe('without it');
     expect(answers).toHaveLength(2);
+  });
+
+  it('waits for the requests about notes under way: which of the two answers is newer could not be told', async () => {
+    const [me, other] = [member(), member()];
+    const answers: ((v: string) => void)[] = [];
+    const read = () => new Promise<string>((r) => answers.push(r));
+    const settled = () => new Promise((go) => setTimeout(go));
+    void request(other, 'a', note('red', null)); // another member's: nothing to wait for
+    const first = request(me, 'a', note(null, null));
+    const second = request(me, 'b', note('red', null));
+    const list = readSettled(me, read);
+    await settled();
+    expect(answers).toHaveLength(0);
+    await first.answer();
+    await settled();
+    expect(answers).toHaveLength(0);
+    await second.answer();
+    await vi.waitFor(() => expect(answers).toHaveLength(1));
+    // One that goes out while the list is read is waited for as well, and the list read again after it.
+    const third = request(me, 'a', note('blue', null));
+    answers[0]!('from before or after it');
+    await settled();
+    expect(answers).toHaveLength(1);
+    await third.answer();
+    await vi.waitFor(() => expect(answers).toHaveLength(2));
+    answers[1]!('from after it');
+    expect(await list).toBe('from after it');
+  });
+
+  it('is read after a request that was refused, too', async () => {
+    const me = member();
+    const refused = inTurn(me, 'a', () => Promise.reject(new Error('refused')));
+    const list = readSettled(me, () => Promise.resolve('the list'));
+    await expect(refused).rejects.toThrow('refused');
+    expect(await list).toBe('the list');
   });
 
   it('ends with the request that fails', async () => {

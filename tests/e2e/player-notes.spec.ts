@@ -453,7 +453,7 @@ test('메모 목록: 다시 읽은 목록의 새 메모가 열린 편집기에�
   await expect(page.getByTestId('note-row')).toHaveCount(1);
 });
 
-test('메모 목록: 저장의 답이 늦게 와도 그 사이 목록이 보여 준 더 새로운 메모를 가리지 않는다', async ({ browser }) => {
+test('메모 목록: 저장이나 삭제의 답이 늦게 와도 그 사이 다른 기기가 남긴 더 새로운 메모를 가리지 않는다', async ({ browser }) => {
   const a = await signUp(browser);
   const { page } = await signUp(browser);
   const id = await idOf(a.page);
@@ -466,15 +466,52 @@ test('메모 목록: 저장의 답이 늦게 와도 그 사이 목록이 보여 
   await page.getByTestId('note-save').click();
   await mine.answered;
   await elsewhere(page, id, { memo: 'words from the phone' });
-  await page.getByTestId('notes-search').fill('words');
-  const conflict = page.getByTestId('note-conflict');
-  await expect(conflict).toContainText('words from the phone');
-  const landed = page.waitForResponse((r) => r.request().method() === 'PUT' && r.url().endsWith(id));
+  // The list is read once the save is answered: which of the two is newer could not be told before.
+  const lists: string[] = [];
+  page.on('request', (r) => void (r.url().includes('/api/me/player-notes?') && lists.push(r.url())));
+  const search = async (words: string) => {
+    lists.length = 0;
+    await page.getByTestId('notes-search').fill(words);
+    await expect(page).toHaveURL((url) => url.searchParams.get('q') === words);
+    await page.waitForTimeout(500);
+    expect(lists).toEqual([]);
+  };
+  await search('words');
   mine.go();
-  await (await landed).finished();
-  await expect(page.getByTestId('note-save')).toBeEnabled();
-  await expect(conflict).toContainText('words from the phone');
-  await expect(box).toHaveValue('words from here');
+  await expect(box).toHaveCount(0);
+  await page.getByTestId('note-done').click();
+  const text = page.getByTestId('note-text');
+  await expect(text).toHaveText('words from the phone');
+
+  const gone = await holdAnswer(page, `**/api/me/player-notes/${id}`);
+  await page.getByTestId('note-delete').click();
+  await page.getByTestId('note-delete-confirm').click();
+  await gone.answered;
+  await elsewhere(page, id, { memo: 'words after all' });
+  await search('words a');
+  gone.go();
+  await expect(text).toHaveText('words after all');
+  await page.reload();
+  await expect(text).toHaveText('words after all');
+});
+
+test('메모: 서버의 시계가 되돌아간 뒤에 저장해도 저장된 것으로 보이고, 이어서 또 저장된다', async ({ browser }) => {
+  const a = await signUp(browser);
+  const { page } = await signUp(browser);
+  const id = await idOf(a.page);
+  await elsewhere(page, id, { memo: 'from the hour ahead' });
+  sql(`UPDATE player_notes SET updated_at = updated_at + 3600000 WHERE user_id = '${await idOf(page)}'`);
+  await page.goto('/me/players');
+  const box = page.getByTestId('note-memo-input');
+  for (const words of ['once', 'once more']) {
+    await page.getByTestId('note-edit').click();
+    await box.fill(words);
+    await save(page);
+    await page.getByTestId('note-done').click();
+    await expect(page.getByTestId('note-text')).toHaveText(words);
+  }
+  await page.reload();
+  await expect(page.getByTestId('note-text')).toHaveText('once more');
 });
 
 test('메모: 다른 탭에서 계정을 바꾸면 앞 사람의 메모가 화면에 남지 않고, 그 화면이 보낸 저장이 새 계정에 들어가지 않는다', async ({ browser }) => {

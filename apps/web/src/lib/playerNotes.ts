@@ -23,9 +23,6 @@ let owner: string | null = null;
 /** Counts the reads, so an answer older than the one shown is dropped. */
 let asked = 0;
 let shown = 0;
-/** Saves made since the oldest read still under way was asked: its answer may be from before them. */
-let since = new Map<string, NoteColor | null | undefined>();
-let reading = 0;
 
 const same = (a: PlayerMarks, b: PlayerMarks) => a.size === b.size && [...a].every(([id, c]) => b.has(id) && b.get(id) === c);
 
@@ -46,7 +43,6 @@ export const notesApi = <T>(me: string, path: string, init: { method?: string; b
 function belongTo(me: string) {
   if (owner === me) return;
   owner = me;
-  since = new Map();
   show(NONE);
 }
 
@@ -56,26 +52,14 @@ export const marksOf = (me: string | undefined): PlayerMarks => (me && me === ow
 export async function loadMarks(me: string): Promise<void> {
   belongTo(me);
   const mine = ++asked;
-  reading++;
-  try {
-    const r = await notesApi<{ marks: PlayerMarkDto[] }>(me, '/marks');
-    if (owner !== me || mine < shown) return;
-    shown = mine;
-    const next = new Map(r.marks.map((m) => [m.id, m.color]));
-    for (const [id, color] of since) {
-      if (color === undefined) next.delete(id);
-      else next.set(id, color);
-    }
-    show(next);
-  } finally {
-    if (--reading === 0) since = new Map();
-  }
+  const r = await readSettled(me, () => notesApi<{ marks: PlayerMarkDto[] }>(me, '/marks'));
+  if (owner !== me || mine < shown) return;
+  shown = mine;
+  show(new Map(r.marks.map((m) => [m.id, m.color])));
 }
 
 type Heard = (userId: string, note: PlayerNoteDto, over?: number) => void;
 const listeners = new Map<string, Set<Heard>>();
-/** How often a note of that member changed here: a list read meanwhile may be from before (readSettled). */
-const changes = new Map<string, number>();
 
 /** Hears of every note of `me` that changes here, whichever editor or card asked for it. Returns the way to stop. */
 export function onNoteChanged(me: string, f: Heard): () => void {
@@ -89,27 +73,16 @@ export function onNoteChanged(me: string, f: Heard): () => void {
  * list, its mark on the seat. `over`: the revision a memo went over that an editor closed since had sent (keptAfter).
  */
 export function noteChanged(me: string, userId: string, note: PlayerNoteDto, over?: number) {
-  changes.set(me, (changes.get(me) ?? 0) + 1);
   keepDraft(me, userId, keptAfter(draftOf(me, userId), note, over));
   listeners.get(me)?.forEach((f) => f(userId, note, over));
   // Only reading the marks says whose they are: a late answer to the member before changes none, and unread ones follow nothing.
   if (owner !== me) return;
   const color = note.color ?? (note.memo ? null : undefined);
-  if (reading > 0) since.set(userId, color);
   if (color === undefined ? !marks.has(userId) : marks.has(userId) && marks.get(userId) === color) return;
   const next = new Map(marks);
   if (color === undefined) next.delete(userId);
   else next.set(userId, color);
   show(next);
-}
-
-/** Reads notes, and reads them again when one changed here on the way: the answer may be from before it. */
-export async function readSettled<T>(me: string, read: () => Promise<T>): Promise<T> {
-  for (;;) {
-    const before = changes.get(me);
-    const answer = await read();
-    if (changes.get(me) === before) return answer;
-  }
 }
 
 /** The marks for a table's seats, read once per visit. Without them (a failed read) the seats show none; the cards still open the notes. */
@@ -139,16 +112,35 @@ export function keepDraft(me: string, userId: string, draft: MemoDraft | null) {
   else drafts.delete(draftKey(me, userId));
 }
 
-const turns = new Map<string, Promise<unknown>>();
+/** Per member, the last request about each note that is not answered yet. */
+const turns = new Map<string, Map<string, Promise<unknown>>>();
+/** How many such requests that member made. */
+const made = new Map<string, number>();
 /** Requests about one note go out one after the other: none arrives before the one the member made earlier. */
 export function inTurn<T>(me: string, userId: string, ask: () => Promise<T>): Promise<T> {
-  const key = draftKey(me, userId);
-  const before = turns.get(key);
+  const of = turns.get(me) ?? new Map<string, Promise<unknown>>();
+  turns.set(me, of);
+  made.set(me, (made.get(me) ?? 0) + 1);
+  const before = of.get(userId);
   const mine = before ? before.then(ask, ask) : ask();
-  turns.set(key, mine);
+  of.set(userId, mine);
   const over = () => {
-    if (turns.get(key) === mine) turns.delete(key);
+    if (of.get(userId) === mine) of.delete(userId);
   };
   mine.then(over, over);
   return mine;
+}
+
+/**
+ * Reads several notes at once while no request about one of them is under way, and reads them again when one went out
+ * meanwhile. Nothing in two answers that crossed tells which is newer (a note emptied has no time, and the server's
+ * clock may be set back); this way the one that arrives last is.
+ */
+export async function readSettled<T>(me: string, read: () => Promise<T>): Promise<T> {
+  for (;;) {
+    for (let of = turns.get(me); of?.size; ) await Promise.allSettled(of.values());
+    const before = made.get(me);
+    const answer = await read();
+    if (made.get(me) === before) return answer;
+  }
 }

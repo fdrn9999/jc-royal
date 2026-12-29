@@ -60,7 +60,7 @@ describe('the list when a note changed', () => {
   it('keeps the row of a note with nothing left, for its editor', () => {
     expect(withNote(list, 'b', now({ rev: 0, updatedAt: null }))[1]!.note).toMatchObject({ color: null, memo: null });
   });
-  it('does not go back to an answer older than what it shows', () => {
-    expect(withNote(list, 'a', now({ memo: 'late', updatedAt: 500 }))).toEqual(list);
+  it('shows the answer that came last, whatever its time says: the server’s clock may have been set back', () => {
+    expect(withNote(list, 'a', now({ memo: 'late', updatedAt: 500 }))[0]!.note).toMatchObject({ memo: 'late', updatedAt: 500 });
   });
 });

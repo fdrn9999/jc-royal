@@ -14,7 +14,6 @@ import { Avatar } from '../components/Social';
 import { ApiError } from '../lib/api';
 import { useAuth } from '../lib/auth';
 import { useI18n } from '../lib/i18n';
-import { isBefore } from '../lib/noteEdit';
 import { draftOf, inTurn, keepDraft, noteChanged, notesApi, onNoteChanged, readSettled } from '../lib/playerNotes';
 import { useKeptScroll } from '../lib/scroll';
 
@@ -88,7 +87,7 @@ export function noteQuery(p: URLSearchParams): URLSearchParams {
 
 /** The list with the note about `id` as it is by now, where it stood; also one with nothing left (NoteRow's onEmpty). */
 export const withNote = (list: PlayerNoteRowDto[], id: string, note: PlayerNoteDto) =>
-  list.map((r) => (r.user.id !== id || isBefore(note, r.note) ? r : { ...r, note }));
+  list.map((r) => (r.user.id === id ? { ...r, note } : r));
 
 interface Listed {
   query: string;

@@ -8,7 +8,7 @@ import { Button, createTranslator, cx, PencilIcon, Spinner } from '@jc/ui';
 import { useEffect, useId, useLayoutEffect, useRef, useState } from 'react';
 import { ApiError } from '../lib/api';
 import { useI18n } from '../lib/i18n';
-import { conflictFound, discardDraft, isBefore, keptDraft, memoSaved, noteHeard, openNote, overSeen, takeSaved, typed, unsaved, type NoteEdit } from '../lib/noteEdit';
+import { conflictFound, discardDraft, keptDraft, memoSaved, noteHeard, openNote, overSeen, takeSaved, typed, unsaved, type NoteEdit } from '../lib/noteEdit';
 import { draftOf, inTurn, keepDraft, noteChanged, notesApi, onNoteChanged } from '../lib/playerNotes';
 import { colorName, NoteMark } from './NoteMark';
 
@@ -159,8 +159,6 @@ export function PlayerNoteEditor({ me, player, note, writing: asked = false }: O
   }, [dirty]);
 
   function hear(n: PlayerNoteDto, over?: number) {
-    // What is shown is newer: it stays, and its text is still kept.
-    if (isBefore(n, known.current)) return change(now.current);
     known.current = n;
     const next = noteHeard(now.current, n, over);
     // The colour just pressed stays until its own answer.
@@ -213,13 +211,13 @@ export function PlayerNoteEditor({ me, player, note, writing: asked = false }: O
         over = (live.current ? now.current : (draftOf(me, player.id) ?? now.current)).rev;
         return put({ memo: sent, rev: over });
       });
-      if (live.current && !isBefore(n, known.current)) change(memoSaved(now.current, sent, n));
+      if (live.current) change(memoSaved(now.current, sent, n));
       noteChanged(me, player.id, n, live.current ? undefined : over);
       if (!unsaved(now.current)) done();
     } catch (x) {
       const there = x instanceof ApiError && x.code === 'note_conflict' ? (x.details as { note?: PlayerNoteDto } | undefined)?.note : undefined;
       if (there) {
-        change(conflictFound(now.current, isBefore(there, known.current) ? known.current : there));
+        change(conflictFound(now.current, there));
         noteChanged(me, player.id, there);
         if (!unsaved(now.current)) done();
       } else setProblem(why(x));
