@@ -1,7 +1,8 @@
 import { findLedgerMismatches } from '@jc/db';
+import { HandEngine } from '@jc/poker-engine';
 import { beforeAll, beforeEach, describe, expect, it } from 'vitest';
 import { d1Of, loadSqlite, migratedDb, type SqliteDb } from '../../api/src/lib/test-sqlite';
-import { buyIn, cashOut, committedTopUp, settleBuyIn, settleTopUp, topUp } from './settlement';
+import { buyIn, cashOut, committedTopUp, recordHand, settleBuyIn, settleTopUp, topUp } from './settlement';
 
 /**
  * The room asks the ledger about a buy-in or top-up whose D1 call failed. The call may still be on its way then: what the
@@ -78,5 +79,41 @@ describe('a wallet movement whose outcome is unknown', () => {
     expect(await settleBuyIn(d1, { ...seat, userId: 'nobody' })).toBe(false);
     expect(await settleTopUp(d1, { ...charge, userId: 'nobody' })).toBeNull();
     expect(ledger()).toHaveLength(1);
+  });
+});
+
+/** A finished hand stays after its players' accounts are gone: what is kept of it says who played by member id only. */
+describe("a finished hand's record", () => {
+  beforeAll(loadSqlite);
+
+  it('keeps the whole engine log, and no nickname in it', async () => {
+    const db = migratedDb();
+    // The last one is also a word of the log itself.
+    const players = { 'u-1': '바다거북', 'u-2': 'River_Queen', 'u-3': 'seats' };
+    for (const [id, nickname] of Object.entries(players)) {
+      db.prepare("INSERT INTO users (id, email, password_hash, nickname, balance) VALUES (?, ? || '@x.dev', 'x', ?, 0)").run(id, id, nickname);
+    }
+    db.exec("INSERT INTO tables (id, name, max_seats, small_blind, big_blind, min_buy_in, max_buy_in) VALUES ('t-1', 't', 6, 5, 10, 200, 1000)");
+    const hand = HandEngine.start({
+      handId: 'h-1',
+      rules: { maxSeats: 6, smallBlind: 5, bigBlind: 10, turnMs: 20_000 },
+      seats: Object.entries(players).map(([playerId, displayName], seatIndex) => ({ playerId, displayName, seatIndex, stack: 1000 })),
+      buttonSeat: 0,
+      now: 1_000,
+    });
+    for (let i = 0; !hand.isSettled; i++) {
+      const actor = hand.actorId()!;
+      const type = hand.legalOptions(actor).some((o) => o.type === 'check') ? 'check' : 'call';
+      expect((await hand.act(actor, { type }, `i${i}`, 2_000 + i)).ok).toBe(true);
+    }
+    const record = hand.record(3_000, new Set());
+    await recordHand(d1Of(db), 't-1', 1, record, hand.persist());
+
+    const { log } = db.prepare('SELECT event_log AS log FROM hands').all()[0] as { log: string };
+    const packed = Uint8Array.from(atob(JSON.parse(log).engine), (ch) => ch.charCodeAt(0));
+    const engineLog = await new Response(new Blob([packed]).stream().pipeThrough(new DecompressionStream('gzip'))).text();
+    // Nothing an audit needs is missing: the log alone plays the hand again, to the same cards, bets and result.
+    expect(HandEngine.restore(JSON.parse(engineLog), 4_000).record(3_000, new Set())).toEqual(record);
+    for (const name of ['displayName', '바다거북', 'River_Queen']) expect(log + engineLog).not.toContain(name);
   });
 });

@@ -3,6 +3,7 @@ import { readdirSync } from 'node:fs';
 import { resolve } from 'node:path';
 import { DatabaseSync } from 'node:sqlite';
 import { promisify } from 'node:util';
+import { gunzipSync } from 'node:zlib';
 import { root } from './worker';
 
 /** The state the shared test worker uses; tests that start their own worker pass theirs. */
@@ -39,6 +40,14 @@ export async function d1<T = Record<string, unknown>>(sql: string, state = MAIN_
   }
 }
 
+/** The one database file of a worker's local D1. */
+function d1File(state: string): string {
+  const dir = resolve(state, 'v3/d1/miniflare-D1DatabaseObject');
+  const files = readdirSync(dir).filter((f) => f.endsWith('.sqlite') && f !== 'metadata.sqlite');
+  if (files.length !== 1) throw new Error(`expected one local D1 file, found ${files.join(', ') || 'none'}`);
+  return resolve(dir, files[0]!);
+}
+
 /**
  * Holds the local D1's write lock from this process until the returned function is called, so the worker's D1 calls
  * fail meanwhile, reads included (local D1 takes a commit token for every query): a stand-in for D1 being unreachable.
@@ -46,10 +55,7 @@ export async function d1<T = Record<string, unknown>>(sql: string, state = MAIN_
  * transaction: a write that landed although the worker's call failed (its reply was lost).
  */
 export function holdD1WriteLock(state = MAIN_STATE): (commitSql?: string) => void {
-  const dir = resolve(state, 'v3/d1/miniflare-D1DatabaseObject');
-  const files = readdirSync(dir).filter((f) => f.endsWith('.sqlite') && f !== 'metadata.sqlite');
-  if (files.length !== 1) throw new Error(`expected one local D1 file, found ${files.join(', ') || 'none'}`);
-  const db = new DatabaseSync(resolve(dir, files[0]!), { timeout: 10_000 });
+  const db = new DatabaseSync(d1File(state), { timeout: 10_000 });
   db.exec('BEGIN IMMEDIATE');
   return (commitSql?: string) => {
     try {
@@ -61,4 +67,32 @@ export function holdD1WriteLock(state = MAIN_STATE): (commitSql?: string) => voi
       db.close();
     }
   };
+}
+
+/**
+ * The columns (`table.column`) in which any value holds one of these words, in either case: every table and column the
+ * database has, so one added later is searched too. What is stored packed (the engine log of a hand: gzip as base64) is
+ * read as well. Reads the file the worker has open, as holdD1WriteLock does.
+ */
+export function columnsWith(words: string[], state = MAIN_STATE): string[] {
+  const wanted = words.map((w) => w.toLowerCase());
+  const holds = (text: string): boolean => {
+    const lower = text.toLowerCase();
+    const packed = text.match(/\bH4sI[\w+/]+=*/g) ?? [];
+    return wanted.some((w) => lower.includes(w)) || packed.some((p) => holds(gunzipSync(Buffer.from(p, 'base64')).toString('utf8')));
+  };
+  const db = new DatabaseSync(d1File(state), { readOnly: true, timeout: 10_000 });
+  try {
+    const found = new Set<string>();
+    for (const { name } of db.prepare(`SELECT name FROM sqlite_master WHERE type = 'table'`).all()) {
+      for (const row of db.prepare(`SELECT * FROM "${name}"`).iterate()) {
+        for (const [column, value] of Object.entries(row)) {
+          if (value instanceof Uint8Array ? holds(Buffer.from(value).toString('utf8')) : typeof value === 'string' && holds(value)) found.add(`${name}.${column}`);
+        }
+      }
+    }
+    return [...found].sort();
+  } finally {
+    db.close();
+  }
 }

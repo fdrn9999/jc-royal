@@ -196,6 +196,7 @@ const ko = {
   'err.bad_join_code': '참가 코드가 맞지 않습니다.',
   'err.join_code_required': '참가 코드가 필요합니다.',
   'err.seated': '모든 테이블에서 일어난 뒤 탈퇴할 수 있습니다.',
+  'err.account_conflict': '그사이 방이나 계정 정보가 바뀌었습니다. 다시 시도해 주세요.',
   'err.invalid_code': '인증번호가 일치하지 않습니다.',
   'err.code_expired': '인증번호가 만료되었습니다. 다시 받아 주세요.',
   'err.too_many_attempts': '인증번호를 여러 번 틀렸습니다. 다시 받아 주세요.',
