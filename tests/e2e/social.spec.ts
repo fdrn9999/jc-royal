@@ -1,4 +1,4 @@
-import { expect, type Page } from '@playwright/test';
+import { expect, type Page, type Route } from '@playwright/test';
 import { signUp, standUp, test } from './helpers';
 
 /** Same-origin JSON call with the page's session. */
@@ -153,6 +153,54 @@ test('reports: a post, a comment and a player at the table; the author card offe
 
   await standUp(b.page);
   await expect(b.page.locator('[data-testid^=seat-]').filter({ hasText: b.nickname })).toHaveCount(0);
+});
+
+test('player card: a friend or a blocked player is never offered as a stranger when that could not be read; it can be read again', async ({ browser }) => {
+  const a = await signUp(browser);
+  const b = await signUp(browser);
+  const page = a.page;
+  const [aId, bId] = [(await call<{ id: string }>(page, '/api/auth/me')).id, (await call<{ id: string }>(b.page, '/api/auth/me')).id];
+  await call(b.page, '/api/friends/requests', { userId: aId });
+  await call(page, `/api/friends/${bId}/accept`, {});
+  const { id: postId } = await call<{ id: string }>(b.page, '/api/board/posts', { title: 'E2E 친구의 글', body: '본문입니다.' });
+  const relation = `**/api/friends/${bId}/relation`;
+  const down = (r: Route) => r.fulfill({ status: 503, contentType: 'application/json', body: '{"error":{"code":"internal","message":"down"}}' });
+  const card = page.getByTestId('player-card');
+  const failed = card.getByTestId('relation-failed');
+  const befriend = card.getByTestId('player-befriend');
+
+  await page.goto(`/board/${postId}`);
+  await page.route(relation, down);
+  await page.getByTestId('author-name').first().click();
+  await expect(card).toContainText(b.nickname);
+  await expect(failed).toBeVisible();
+  await expect(befriend).toHaveCount(0);
+  // Still down: it says so again.
+  await card.getByTestId('relation-failed-retry').click();
+  await expect(failed).toBeVisible();
+  await expect(befriend).toHaveCount(0);
+  await page.unroute(relation, down);
+  await card.getByTestId('relation-failed-retry').click();
+  await expect(card.getByTestId('player-chat')).toBeVisible();
+  await expect(failed).toHaveCount(0);
+  await page.keyboard.press('Escape');
+
+  // Blocking stays possible while it is unknown, and settles it.
+  await page.route(relation, down);
+  await page.getByTestId('author-name').first().click();
+  await expect(failed).toBeVisible();
+  await card.getByTestId('player-block').click();
+  await card.getByTestId('block-confirm-yes').click();
+  await expect(card.getByTestId('player-blocked')).toBeVisible();
+  await expect(failed).toHaveCount(0);
+  await page.keyboard.press('Escape');
+
+  await page.getByTestId('author-name').first().click();
+  await expect(failed).toBeVisible();
+  await expect(befriend).toHaveCount(0);
+  await page.unroute(relation, down);
+  await card.getByTestId('relation-failed-retry').click();
+  await expect(card.getByTestId('player-unblock')).toBeVisible();
 });
 
 test('1:1 chat sync with the realtime socket down: no polling while the tab is hidden; coming back or reconnecting catches up at once', async ({ browser }) => {

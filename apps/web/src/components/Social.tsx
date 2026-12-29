@@ -8,6 +8,7 @@ import { useI18n, type MsgKey } from '../lib/i18n';
 import { lazyPart } from '../lib/lazyPart';
 import { blockUser, setMuted, unblockUser, useMuted } from '../lib/safety';
 import { refreshUnread } from '../lib/unread';
+import { LoadFailed } from './Loading';
 import { BOT_LEVEL_LABEL, MemberName, RoleBadge, VipBadge, vipOf } from './MemberName';
 
 // A seat's HUD, opened with the card at a table only; its figures and their text load then (game/SeatHud.tsx).
@@ -205,30 +206,35 @@ function BotStyleInfo({ style }: { style: BotStyle }) {
 /**
  * A player's name card: friend request / accept / message, block, and optionally a report button and (at a table)
  * a device-local mute for that player's table chat. Staff cannot be blocked, and the super admin cannot be reported
- * (the server refuses both); the card says so instead of offering the button.
+ * (the server refuses both); the card says so instead of offering the button. While it cannot be read how the two
+ * stand, the card says that and offers no friend request: the player may be a friend or blocked already.
  */
 export function PlayerCard({ user, onClose, onReport, newTab, chatMute, hud }: { user: PublicUserDto | null; onClose: () => void; onReport?: () => void; newTab?: boolean; chatMute?: boolean; hud?: HudScope }) {
   const { t, err } = useI18n();
   const { me } = useAuth();
   const [rel, setRel] = useState<RelationKind | null>(null);
+  const [failed, setFailed] = useState(false);
+  const [attempt, setAttempt] = useState(0);
   const [note, setNote] = useState<string | null>(null);
   const [busy, setBusy] = useState(false);
   const [confirmBlock, setConfirmBlock] = useState(false);
   const muted = useMuted(me?.id);
   useEffect(() => {
     setRel(null);
+    setFailed(false);
     setNote(null);
     setConfirmBlock(false);
     // My own card (my seat at a table): nobody to befriend, mute, block or report.
     if (!user || user.id === me?.id) return;
     let live = true;
+    // A block made while this was on its way is the later word.
     void api<RelationDto>(`/api/friends/${user.id}/relation`)
-      .then((r) => live && setRel(r.relation))
-      .catch(() => live && setRel('none'));
+      .then((r) => live && setRel((cur) => cur ?? r.relation))
+      .catch(() => live && setFailed(true));
     return () => {
       live = false;
     };
-  }, [user, me?.id]);
+  }, [user, me?.id, attempt]);
 
   async function run(fn: () => Promise<void>) {
     setBusy(true);
@@ -273,7 +279,8 @@ export function PlayerCard({ user, onClose, onReport, newTab, chatMute, hud }: {
   const self = !!user && user.id === me?.id;
   const isMuted = !!user && muted.has(user.id);
   const staff = !!user?.role;
-  const canBlock = rel !== null && rel !== 'blocked' && !confirmBlock && !staff;
+  const unknown = failed && rel === null;
+  const canBlock = (unknown || (rel !== null && rel !== 'blocked')) && !confirmBlock && !staff;
   return (
     <Modal open={!!user} onClose={onClose} title={user?.nickname ?? ''}>
       {user && (
@@ -296,13 +303,14 @@ export function PlayerCard({ user, onClose, onReport, newTab, chatMute, hud }: {
           {hud && self && <p className="text-xs text-ink-400" data-testid="hud-self-note">{t('hud.selfNote')}</p>}
           {note && <p className="text-sm text-gold-300" role="status">{note}</p>}
           {confirmBlock && <BlockConfirm name={user.nickname} busy={busy} onConfirm={block} onCancel={() => setConfirmBlock(false)} />}
+          {unknown && <LoadFailed className="py-2" testId="relation-failed" onRetry={() => setAttempt((n) => n + 1)} />}
           <div className="flex flex-wrap justify-end gap-2">
             {onReport && !self && user.role !== 'super_admin' && (
               <Button variant="ghost" className="mr-auto text-[#f0a0a2]" onClick={onReport} data-testid="player-report">
                 {t('report.action')}
               </Button>
             )}
-            {self ? null : rel === null ? (
+            {self || unknown ? null : rel === null ? (
               <Spinner className="size-5 self-center text-gold-400" />
             ) : rel === 'blocked' ? (
               <Button variant="outline" onClick={unblock} loading={busy} data-testid="player-unblock">{t('block.unblock')}</Button>
