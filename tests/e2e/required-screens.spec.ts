@@ -194,6 +194,8 @@ async function walk(browser: Browser, table: string, screens: Screen[]) {
     await say(`${line}번째 줄: 잘 치시네요, 다음 판도 부탁드립니다`);
     const bubble = p.locator('[data-testid^="chat-bubble-"]');
     await expect(bubble).toHaveCount(1);
+    // It pops in from a smaller size: measure it standing at its full one, not wherever the pop is just now.
+    await bubble.evaluate((el) => el.getAnimations().forEach((pop) => (pop.currentTime = 1_000)));
     if (!(await inside(p, '[data-testid^="chat-bubble-"]'))) found.push(`${sc.name} chat: the bubble is off the screen`);
     if (await over(p, '[data-testid^="chat-bubble-"]', '[data-testid=board] .jc-card[data-card], [data-testid=action-bar] button, [data-testid=action-bar] input')) found.push(`${sc.name} chat: the bubble lies over the board or the controls`);
     await shot('chat');
@@ -257,3 +259,69 @@ test('요구 화면(데스크톱, 125%·150% 확대): 차례·레이즈·이모�
   test.setTimeout(900_000);
   await walk(browser, 'e2e-req-wide', WIDE);
 });
+
+/** Where a bubble's left and right edges lie at the widest moment of its pop-in and at rest: [past the left, past the right], px. */
+const bubblePast = (p: Page, seat: number) =>
+  p.getByTestId(`chat-bubble-${seat}`).evaluate((el) => {
+    const pop = el.getAnimations()[0]!;
+    pop.pause();
+    return [200, 1_000].map((at) => {
+      pop.currentTime = at;
+      const r = el.getBoundingClientRect();
+      return { at, left: Math.max(0, Math.round(-r.left)), right: Math.max(0, Math.round(r.right - document.documentElement.clientWidth)) };
+    });
+  });
+
+/**
+ * Members write from seats at the table's sides (as seen from seat 0) with the browser's text enlarged, where the seats
+ * themselves reach past a phone's sides: each line has to be read whole.
+ */
+const SIDES = [
+  { table: 'e2e-req-text', seats: [1, 5], screens: [{ width: 390, height: 844, font: 24 }, { width: 360, height: 800, font: 32 }] },
+  { table: 'e2e-req-nine', seats: [1, 4, 5], screens: [{ width: 320, height: 568, font: 24 }, { width: 390, height: 844, font: 32 }] },
+];
+for (const { table, seats, screens } of SIDES) {
+  test(`큰 글자에서 양옆 좌석의 채팅 말풍선이 화면 밖으로 잘리지 않는다 (${table})`, async ({ browser }) => {
+    test.setTimeout(240_000);
+    const sit = async (p: Page, seat: number) => {
+      await p.goto(`/table/${table}`);
+      await p.getByTestId(`sit-${seat}`).click();
+      const confirm = p.getByTestId('buyin-confirm');
+      await confirm.click();
+      await expect(confirm).toHaveCount(0);
+    };
+    const me = (await signUp(browser)).page;
+    await sit(me, 0);
+    const writers: { page: Page; seat: number }[] = [];
+    for (const seat of seats) {
+      const { page } = await signUp(browser);
+      await sit(page, seat);
+      writers.push({ page, seat });
+    }
+    const state = await me.context().storageState();
+    await me.goto('/');
+    const past: string[] = [];
+    let line = 0;
+    for (const sc of screens) {
+      const ctx = await browser.newContext({ storageState: state, viewport: { width: sc.width, height: sc.height }, deviceScaleFactor: 2, isMobile: true, hasTouch: true });
+      const p = await ctx.newPage();
+      await (await ctx.newCDPSession(p)).send('Page.setFontSizes', { fontSizes: { standard: sc.font } });
+      await p.goto(`/table/${table}`);
+      await expect(p.getByTestId('seat-0')).toBeVisible();
+      for (const w of writers) {
+        const input = w.page.getByTestId('chat-input');
+        await w.page.waitForTimeout(1_100); // One line a second is the room's limit.
+        await input.fill(`${++line}번째 줄: 잘 치시네요, 다음 판도 부탁드립니다`);
+        await input.press('Enter');
+        await expect(p.getByTestId(`chat-bubble-${w.seat}`)).toBeVisible();
+        for (const x of await bubblePast(p, w.seat)) if (x.left > 1 || x.right > 1) past.push(`${sc.width}px/${sc.font}px 좌석 ${w.seat}: ${JSON.stringify(x)}`);
+        await p.screenshot({ path: test.info().outputPath(`bubble-${sc.width}-${w.seat}.png`) });
+      }
+      await ctx.close();
+    }
+    for (const w of writers) await standUp(w.page);
+    await me.goto(`/table/${table}`);
+    await standUp(me);
+    expect(past).toEqual([]);
+  });
+}
