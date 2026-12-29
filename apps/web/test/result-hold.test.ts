@@ -183,8 +183,8 @@ describe('why the hand ended as it did for me', () => {
       { seatIndex: 4, cards: ['7s', '7c'], rankClass: 'three-of-a-kind', bestFive: ['7s', '7c', '7d', '6h', '5d'] },
     ];
     const paid = [
-      { seatIndex: 1, amount: 800, potIds: ['side-1'] },
-      { seatIndex: 0, amount: 400, potIds: ['main'] },
+      { seatIndex: 1, amount: 800, potIds: ['pot-side-1'] },
+      { seatIndex: 0, amount: 400, potIds: ['pot-main-0'] },
     ];
     expect(outcomeFor({ winners: paid, showdown: shown } as never, paid, 4, 'allin')).toEqual({ kind: 'lost', winner: 0, hand: shown[0], mine: shown[2], sameRank: false });
   });

@@ -6,8 +6,10 @@ import { promoteSql } from '../support/grants';
 test('operations stats: empty until a day is rolled up, then totals, trends and a table by day, week and month in Korean and English', async ({ browser }) => {
   const op = await signUp(browser);
   sql(promoteSql(`email = '${op.email}'`));
-  // Nothing rolled up yet: every account in this run was created today, and today is rolled up tomorrow.
-  sql(`DELETE FROM daily_stats WHERE day = 0`);
+  // Nothing rolled up yet: no account older than today (Korean time), and today is rolled up tomorrow. A run that goes past
+  // Korean midnight has accounts of the day before, and that day would be rolled up when the page opens.
+  const dayStart = today() * 86_400_000 - 9 * 3_600_000;
+  sql(`DELETE FROM daily_stats WHERE day = 0; UPDATE users SET created_at = ${dayStart} WHERE created_at < ${dayStart}`);
   const page = await adminLogin(browser, op.email);
   await page.getByRole('link', { name: /^운영 통계$|^Operations stats$/ }).click();
   await expect(page).toHaveURL(`${ADMIN}/stats`);

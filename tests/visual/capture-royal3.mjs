@@ -204,13 +204,13 @@ async function shove(page) {
       const commit = bar.getByTestId("action-commit");
       await page.waitForTimeout(250);
       await commit.click({ timeout: 2_000 }).catch(() => {});
-      await page.waitForTimeout(200);
+      await page.waitForTimeout(400); // a sooner press counts as part of the first
       if (again.test((await commit.textContent().catch(() => "")) ?? "")) await commit.click({ timeout: 2_000 }).catch(() => {});
       return true;
     }
   }
   if ((await press(/^(콜|Call)/)) || (await press(/^(올인|All-in)/i))) {
-    await page.waitForTimeout(200);
+    await page.waitForTimeout(400);
     await press(again);
     return true;
   }
