@@ -23,6 +23,7 @@ import {
 import { and, eq } from 'drizzle-orm';
 import { Hono, type Context } from 'hono';
 import type { AppEnv } from '../env';
+import { recorded } from '../lib/audit';
 import { requireUser } from '../lib/auth';
 import { fail, isPreview, parseBody } from '../lib/http';
 import { notices } from '../lib/notices';
@@ -455,12 +456,10 @@ export const adminReportRoutes = new Hono<AppEnv>()
     if (looksPersonal(body)) fail(400, 'note_pii', 'notes must not hold e-mail addresses, phone, card or ID numbers');
     const eventId = crypto.randomUUID();
     const createdAt = Date.now();
-    const res = await c.env.DB.prepare(`INSERT INTO report_events (id, report_id, actor_id, kind, body, created_at) SELECT ?1, id, ?3, 'note', ?4, ?5 FROM reports WHERE id = ?2`)
-      .bind(eventId, id, c.var.user!.id, body, createdAt)
-      .run();
-    if (!res.meta.changes) fail(404, 'not_found', 'report not found');
+    const note = c.env.DB.prepare(`INSERT INTO report_events (id, report_id, actor_id, kind, body, created_at) SELECT ?1, id, ?3, 'note', ?4, ?5 FROM reports WHERE id = ?2`).bind(eventId, id, c.var.user!.id, body, createdAt);
     // The note is kept with the report; the audit row says who wrote one and when, not what it says.
-    await audit(c, 'report.note', { type: 'report', id }, { eventId, length: body.length });
+    const r = await recorded(c, note, { action: 'report.note', target: { type: 'report', id }, detail: { eventId, length: body.length } });
+    if (!r.changed) fail(404, 'not_found', 'report not found');
     return c.json({ id: eventId, createdAt }, 201);
   })
   /**

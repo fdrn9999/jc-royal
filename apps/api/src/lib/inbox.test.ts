@@ -205,6 +205,23 @@ describe('the list', () => {
     expect((await list())[0]!.state).toBe('expired');
   });
 
+  it('shows a private tournament invite as expired to someone its host blocked, unless they were in it before', async () => {
+    const { db, d1, list } = setup();
+    tournament(db, TID, 'registering');
+    db.prepare(`UPDATE tournaments SET is_private = 1, host_id = 'fr'`).run();
+    await inboxStatement(d1, 'me', { kind: 'tournament_invite', key: `tournament_private:${TID}`, actorId: 'fr', ref: TID, params: { name: 'Sunday' }, now: NOW - MIN }).run();
+    const state = async () => (await list()).map((i) => i.state);
+    expect(await state()).toEqual(['open']);
+    db.prepare(`INSERT INTO user_blocks (blocker_id, blocked_id) VALUES ('fr', 'me')`).run();
+    expect(await state()).toEqual(['expired']);
+    // A block of someone who is staff now has no effect.
+    db.prepare(`UPDATE users SET role = 'admin' WHERE id = 'me'`).run();
+    expect(await state()).toEqual(['open']);
+    db.prepare(`UPDATE users SET role = 'user' WHERE id = 'me'`).run();
+    db.prepare(`INSERT INTO tournament_entries (tournament_id, user_id, status, registered_at) VALUES (?1, 'me', 'unregistered', 1)`).run(TID);
+    expect(await state()).toEqual(['open']);
+  });
+
   it('lists the personal messages as one item, read by a marker until a newer one arrives', async () => {
     const { db, d1, one, unread } = setup();
     message(db, 'm1', NOW - 5 * MIN);

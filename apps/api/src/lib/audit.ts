@@ -1,41 +1,100 @@
-import { schema } from '@jc/db';
+import { IF_CHANGED, schema, type OutboxFill, type OutboxGuard } from '@jc/db';
 import type { Context, MiddlewareHandler } from 'hono';
 import type { AppEnv } from '../env';
 import { HttpError, isPreview } from './http';
+import { errorText } from './log';
 import { controlEvent } from './ops-watch';
 import { matchedRoute } from './permissions';
 import { clientIp } from './rate-limit';
 import { containsSql } from './search';
+
+type Target = { type: string; id: string };
+
+const auditRow = (c: Context<AppEnv>, action: string, target: Target | undefined, detail: unknown, outcome: 'ok' | 'failed') => ({
+  id: crypto.randomUUID(),
+  actorId: c.var.user?.id ?? 'anonymous',
+  action,
+  targetType: target?.type ?? null,
+  targetId: target?.id ?? null,
+  detail: detail === undefined ? null : JSON.stringify(detail),
+  ip: clientIp(c),
+  outcome,
+});
 
 /**
  * One admin_audit_log row (its id is returned). `failed`: an attempt that was refused or broke off. A table control is
  * also a line of the control center's operations log (ops_events, lib/ops-watch.ts), pointing back at this row; a
  * failure to write that line changes nothing here.
  */
-export async function audit(c: Context<AppEnv>, action: string, target?: { type: string; id: string }, detail?: unknown, outcome: 'ok' | 'failed' = 'ok'): Promise<string> {
-  const id = crypto.randomUUID();
-  await c.var.db.insert(schema.adminAuditLog).values({
-    id,
-    actorId: c.var.user?.id ?? 'anonymous',
-    action,
-    targetType: target?.type ?? null,
-    targetId: target?.id ?? null,
-    detail: detail === undefined ? null : JSON.stringify(detail),
-    ip: clientIp(c),
-    outcome,
-  });
+export async function audit(c: Context<AppEnv>, action: string, target?: Target, detail?: unknown, outcome: 'ok' | 'failed' = 'ok'): Promise<string> {
+  const row = auditRow(c, action, target, detail, outcome);
+  await c.var.db.insert(schema.adminAuditLog).values(row);
   c.set('audited', true);
   const line = controlEvent(action, target, detail, outcome);
   if (line) {
     try {
       await c.env.DB.prepare(`INSERT INTO ops_events (id, at, kind, code, severity, table_id, summary, correlation_id) VALUES (?1, ?2, 'admin_control', ?3, ?4, ?5, ?6, ?7)`)
-        .bind(crypto.randomUUID(), Date.now(), line.code, line.severity, line.tableId, line.summary, id)
+        .bind(crypto.randomUUID(), Date.now(), line.code, line.severity, line.tableId, line.summary, row.id)
         .run();
     } catch (e) {
-      console.error('ops log line not written', e instanceof Error ? e.message : String(e));
+      console.error('ops log line not written', errorText(e));
     }
   }
-  return id;
+  return row.id;
+}
+
+/** What a change's audit row says. `fills`: values of the detail that the batch itself reads. */
+export interface AuditRecord {
+  action: string;
+  target?: Target;
+  detail?: unknown;
+  fills?: OutboxFill[];
+}
+
+/** A drizzle query as a statement for a D1 batch (its rows then have the columns' own names). */
+type Query = { toSQL(): { sql: string; params: unknown[] } };
+export function statementOf(c: Context<AppEnv>, query: D1PreparedStatement | Query): D1PreparedStatement {
+  if (!('toSQL' in query)) return query;
+  const { sql, params } = query.toSQL();
+  return c.env.DB.prepare(sql).bind(...params);
+}
+
+/**
+ * The audit row of a change, for the change's own batch: both are there or neither is. By default it goes right after
+ * the change's statement and is written only when that one changed a row (`guard`). Not for a table control, whose
+ * operations log line only `audit` writes.
+ */
+export function auditStatement(c: Context<AppEnv>, { action, target, detail, fills = [] }: AuditRecord, guard: OutboxGuard = IF_CHANGED): { id: string; statement: D1PreparedStatement } {
+  const row = auditRow(c, action, target, detail, 'ok');
+  const filled = fills.length ? `json_set(?8, ${fills.map((f) => `'${f.path}', (${f.sql})`).join(', ')})` : '?8';
+  // The detail last: the plain `?` of the fills and of the guard are numbered from ?9 on, in the order they are written.
+  const statement = c.env.DB.prepare(`INSERT INTO admin_audit_log (id, actor_id, action, target_type, target_id, ip, outcome, detail) SELECT ?1, ?2, ?3, ?4, ?5, ?6, ?7, ${filled} WHERE (${guard.sql})`).bind(
+    row.id,
+    row.actorId,
+    row.action,
+    row.targetType,
+    row.targetId,
+    row.ip,
+    row.outcome,
+    row.detail,
+    ...fills.flatMap((f) => f.params ?? []),
+    ...(guard.params ?? []),
+  );
+  return { id: row.id, statement };
+}
+
+/**
+ * A change of one statement with its audit row right after it, then the statements that depend on it (`after`; an
+ * IF_CHANGED there holds exactly when the change was made), in one batch. `changed` false: nothing was changed, and
+ * nothing recorded.
+ */
+export async function recorded<T = unknown>(c: Context<AppEnv>, change: D1PreparedStatement | Query, record: AuditRecord, after: D1PreparedStatement[] = []) {
+  const { id, statement } = auditStatement(c, record);
+  const [done] = await c.env.DB.batch<T>([statementOf(c, change), statement, ...after]);
+  // A change with RETURNING is told by its rows.
+  const changed = !!(done!.meta.changes || done!.results.length);
+  if (changed) c.set('audited', true);
+  return { changed, rows: done!.results, auditId: id };
 }
 
 /** The audit page counts matches up to this many (a count over the whole log would read all of it). */
@@ -188,6 +247,6 @@ export const auditFailures: MiddlewareHandler<AppEnv> = async (c, next) => {
       'failed',
     );
   } catch (e) {
-    console.error('failure audit not written', e);
+    console.error('failure audit not written', errorText(e));
   }
 };

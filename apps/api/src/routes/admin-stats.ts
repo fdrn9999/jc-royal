@@ -6,6 +6,7 @@
 import { Hono } from 'hono';
 import type { AppEnv } from '../env';
 import { fail } from '../lib/http';
+import { errorText } from '../lib/log';
 import { operationsStats, rollup, STATS_UNITS, type StatsUnit } from '../lib/stats';
 
 /** Mounted inside the admin router (requireAdmin and the permission rules already applied). */
@@ -23,7 +24,7 @@ export const adminStatsRoutes = new Hono<AppEnv>().get('/stats', async (c) => {
     if (r.spans.length) rolled = { days: r.spans.reduce((s, x) => s + x.to - x.from + 1, 0), behind: r.behind };
   } catch (e) {
     // The page still shows what was rolled up before; it says the latest days are missing.
-    console.error('stats rollup failed', e instanceof Error ? e.message : String(e));
+    console.error('stats rollup failed', errorText(e));
     rolled = { failed: true };
   }
   const out = await operationsStats(c.env.DB, unit, n, at);

@@ -293,6 +293,7 @@ export const tableIssueLabel = labeler({
   seat_without_session: 'issueSeatWithoutSession',
   timer_unarmed: 'issueTimerUnarmed',
   tournament_unsynced: 'issueTournamentUnsynced',
+  tournament_chips: 'issueTournamentChips',
   tournament_unanswered: 'issueTournamentUnanswered',
 });
 /** Service notices and maintenance windows (the admin service page). */

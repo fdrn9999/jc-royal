@@ -4,6 +4,7 @@ import { and, eq, sql } from 'drizzle-orm';
 import { Hono } from 'hono';
 import { z } from 'zod';
 import type { AppEnv } from '../env';
+import { recorded } from '../lib/audit';
 import { sendMessages } from '../lib/community';
 import { fail, parseBody } from '../lib/http';
 import { inIds } from '../lib/in-ids';
@@ -44,37 +45,36 @@ export const adminCommunityRoutes = new Hono<AppEnv>()
   .post('/board/notices', async (c) => {
     const body = await parseBody(c, NoticeSchema);
     const id = crypto.randomUUID();
-    await c.var.db.insert(schema.posts).values({ id, authorId: c.var.user!.id, title: body.title, body: body.body, isNotice: true });
-    await audit(c, 'board.notice.create', { type: 'post', id }, { title: body.title });
+    const post = c.var.db.insert(schema.posts).values({ id, authorId: c.var.user!.id, title: body.title, body: body.body, isNotice: true });
+    await recorded(c, post, { action: 'board.notice.create', target: { type: 'post', id }, detail: { title: body.title } });
     return c.json({ id }, 201);
   })
   .patch('/board/notices/:id', async (c) => {
     const id = c.req.param('id');
     const body = await parseBody(c, NoticeSchema);
-    const r = await c.var.db
+    const edit = c.var.db
       .update(schema.posts)
       .set({ title: body.title, body: body.body, updatedAt: Date.now() })
-      .where(and(eq(schema.posts.id, id), eq(schema.posts.isNotice, true)))
-      .returning({ id: schema.posts.id });
-    if (!r[0]) fail(404, 'not_found', 'notice not found');
-    await audit(c, 'board.notice.update', { type: 'post', id });
+      .where(and(eq(schema.posts.id, id), eq(schema.posts.isNotice, true)));
+    const r = await recorded(c, edit, { action: 'board.notice.update', target: { type: 'post', id } });
+    if (!r.changed) fail(404, 'not_found', 'notice not found');
     return c.json({ ok: true });
   })
   .post('/board/posts/:id/status', async (c) => {
     const id = c.req.param('id');
     const body = await parseBody(c, StatusSchema);
-    const r = await c.var.db.update(schema.posts).set({ status: body.status, updatedAt: Date.now() }).where(eq(schema.posts.id, id)).returning({ id: schema.posts.id });
-    if (!r[0]) fail(404, 'not_found', 'post not found');
-    await audit(c, 'board.post.status', { type: 'post', id }, body);
+    const change = c.var.db.update(schema.posts).set({ status: body.status, updatedAt: Date.now() }).where(eq(schema.posts.id, id));
+    const r = await recorded(c, change, { action: 'board.post.status', target: { type: 'post', id }, detail: body });
+    if (!r.changed) fail(404, 'not_found', 'post not found');
     return c.json({ ok: true });
   })
   .post('/board/comments/:id/status', async (c) => {
     const id = c.req.param('id');
     const body = await parseBody(c, StatusSchema);
-    const r = await c.var.db.update(schema.comments).set({ status: body.status, updatedAt: Date.now() }).where(eq(schema.comments.id, id)).returning({ postId: schema.comments.postId });
-    if (!r[0]) fail(404, 'not_found', 'comment not found');
-    await recountComments(c, r[0].postId);
-    await audit(c, 'board.comment.status', { type: 'comment', id }, body);
+    const change = c.var.db.update(schema.comments).set({ status: body.status, updatedAt: Date.now() }).where(eq(schema.comments.id, id)).returning({ postId: schema.comments.postId });
+    const r = await recorded<{ post_id: string }>(c, change, { action: 'board.comment.status', target: { type: 'comment', id }, detail: body });
+    if (!r.rows[0]) fail(404, 'not_found', 'comment not found');
+    await recountComments(c, r.rows[0].post_id);
     return c.json({ ok: true });
   })
   // ---------------- one-way messages
