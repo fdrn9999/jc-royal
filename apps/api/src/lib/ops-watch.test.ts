@@ -15,6 +15,7 @@ import {
   watchOps,
   type OpenAlert,
   type Observation,
+  scopeOf,
 } from './ops-watch';
 import { d1Of, loadSqlite, migratedDb, type SqliteDb } from './test-sqlite';
 
@@ -382,6 +383,35 @@ describe('the log', () => {
     const open = db.prepare(`SELECT id, dedupe_key, code, severity, table_id, confirmed_at FROM ops_alerts`).all() as unknown as OpenAlert[];
     for (let i = 0; i < 2; i++) await d1.batch(changeStatements(d1, reconcile(open, [], new Set(['tables:seated']), id), NOW + MIN, id));
     expect(events().map((e) => e.kind)).toEqual(['alert_opened', 'alert_resolved']);
+  });
+
+  it('a slow check neither confirms nor replaces a ledger difference another check has seen change meanwhile', async () => {
+    const { d1, db, events } = setup();
+    let n = 0;
+    const id = () => `id${++n}`;
+    const off = (chips: number): Observation[] => [{ code: 'ledger_mismatch', severity: 'critical', tableId: 't1', detail: { ledger: 1000, room: 1000 + chips }, confirm: true }];
+    const scope = new Set([scopeOf('ledger_mismatch', 't1')]);
+    const open = () => db.prepare(`SELECT id, dedupe_key, code, severity, table_id, confirmed_at, first_seen_at, detail FROM ops_alerts WHERE resolved_at IS NULL`).all() as unknown as OpenAlert[];
+    const write = (from: OpenAlert[], chips: number, at: number) => d1.batch(changeStatements(d1, reconcile(from, off(chips), scope, id), at, id));
+    const now = () => open().map((r) => [r.confirmed_at, (JSON.parse(r.detail!) as { room: number }).room - 1000]);
+
+    await write([], 10, NOW);
+    const first = open();
+    await write(first, 20, NOW + MIN); // the check after it is through before a slow one, which still compares with +10
+    await write(first, 10, NOW + 2 * MIN);
+    expect(now()).toEqual([[null, 20]]);
+    await write(first, 15, NOW + 2 * MIN);
+    expect(now()).toEqual([[null, 20]]);
+    // +10 again, seen anew: the slow one saw another sighting of it.
+    await write(open(), 10, NOW + 3 * MIN);
+    await write(first, 10, NOW + 4 * MIN);
+    expect(now()).toEqual([[null, 10]]);
+    expect(events()).toEqual([]);
+
+    // Twice in a row, nothing between: an alert.
+    await write(open(), 10, NOW + 5 * MIN);
+    expect(now()).toEqual([[NOW + 5 * MIN, 10]]);
+    expect(events().map((e) => e.kind)).toEqual(['alert_opened']);
   });
 
   it('two checks raising an alert from the same view log the raise once, and a check that read it before never lowers it', async () => {

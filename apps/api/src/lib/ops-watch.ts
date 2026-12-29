@@ -173,6 +173,8 @@ export interface OpenAlert {
   severity: OpsSeverity;
   table_id: string | null;
   confirmed_at: number | null;
+  /** When what it holds was first seen: a `resight` starts it anew, so it also tells one unconfirmed sighting from another. */
+  first_seen_at: number;
   detail?: string | null;
 }
 
@@ -221,7 +223,8 @@ const rankSql = (x: string) => `CASE ${x} ${Object.entries(OPS_SEVERITY_RANK).ma
  * The statements for the changes, in one batch. Each log line is written only if its alert's write changed a row
  * (`changes()`), so a check that overlaps another (a slow one) neither opens a problem twice (the unique index on open
  * keys) nor logs what the other already did. A raise is logged only while the alert is still below it, and a count
- * keeps the higher severity of the row and the check: the other may have raised it since this one read it.
+ * keeps the higher severity of the row and the check: the other may have raised it since this one read it. A first
+ * sighting is confirmed, or replaced by another, only while it is still the one this check read.
  */
 export function changeStatements(d1: D1Database, changes: readonly Change[], now: number, newId: () => string): D1PreparedStatement[] {
   const out: D1PreparedStatement[] = [];
@@ -255,15 +258,15 @@ export function changeStatements(d1: D1Database, changes: readonly Change[], now
       case 'resight':
         out.push(
           d1
-            .prepare(`UPDATE ops_alerts SET first_seen_at = ?2, last_seen_at = ?2, summary = ?3, detail = ?4 WHERE id = ?1 AND confirmed_at IS NULL`)
-            .bind(c.alertId, now, summary, JSON.stringify(o!.detail)),
+            .prepare(`UPDATE ops_alerts SET first_seen_at = ?2, last_seen_at = ?2, summary = ?3, detail = ?4 WHERE id = ?1 AND confirmed_at IS NULL AND first_seen_at = ?5`)
+            .bind(c.alertId, now, summary, JSON.stringify(o!.detail), c.row!.first_seen_at),
         );
         break;
       case 'confirm':
         out.push(
           d1
-            .prepare(`UPDATE ops_alerts SET confirmed_at = ?2, last_seen_at = ?2, seen = seen + 1, severity = ?3, summary = ?4, detail = ?5 WHERE id = ?1 AND resolved_at IS NULL AND confirmed_at IS NULL`)
-            .bind(c.alertId, now, sev, summary, JSON.stringify(o!.detail)),
+            .prepare(`UPDATE ops_alerts SET confirmed_at = ?2, last_seen_at = ?2, seen = seen + 1, severity = ?3, summary = ?4, detail = ?5 WHERE id = ?1 AND resolved_at IS NULL AND confirmed_at IS NULL AND first_seen_at = ?6`)
+            .bind(c.alertId, now, sev, summary, JSON.stringify(o!.detail), c.row!.first_seen_at),
         );
         break;
       case 'seen':
@@ -340,7 +343,7 @@ export interface WatchResult {
 export async function watchOps(env: Env, now = Date.now(), ask: (id: string) => Promise<MonitorRoom | null> = (id) => probe(env, id)): Promise<WatchResult> {
   const started = Date.now();
   const d1 = env.DB;
-  const open = (await d1.prepare(`SELECT id, dedupe_key, code, severity, table_id, confirmed_at, detail FROM ops_alerts WHERE resolved_at IS NULL LIMIT 500`).all<OpenAlert>())
+  const open = (await d1.prepare(`SELECT id, dedupe_key, code, severity, table_id, confirmed_at, first_seen_at, detail FROM ops_alerts WHERE resolved_at IS NULL LIMIT 500`).all<OpenAlert>())
     .results;
   const alerted = [...new Set(open.filter((r) => scopeOf(r.code, r.table_id).startsWith('room:') && r.table_id).map((r) => r.table_id!))].slice(0, 90);
   const [stuck, closing, metrics, outbox, candidates, alertedRows, playing] = await d1.batch<Record<string, unknown>>([
