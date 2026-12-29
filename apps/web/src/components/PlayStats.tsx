@@ -6,10 +6,10 @@ import { useI18n, type MsgKey } from '../lib/i18n';
 import { Choice } from './Choice';
 
 const DAY = 86_400_000;
-const POS = 'text-[#9fd8b6]';
-const NEG = 'text-[#f0a0a2]';
+export const POS = 'text-[#9fd8b6]';
+export const NEG = 'text-[#f0a0a2]';
 
-function signed(n: number) {
+export function signed(n: number) {
   return `${n > 0 ? '+' : ''}${formatChips(n)}`;
 }
 
@@ -23,7 +23,7 @@ export const SMALL_BB100 = 1000;
 /** The position's code as shown: the early seats are named after their first, UTG. */
 export const posCode = (p: string) => (p === 'EP' ? 'UTG' : p);
 
-function signedBb(n: number) {
+export function signedBb(n: number) {
   return `${n > 0 ? '+' : ''}${n.toFixed(2)}`;
 }
 
@@ -168,8 +168,8 @@ const en: Record<keyof typeof ko, string> = {
   af: 'AF',
   afSub: 'After the flop: bets and raises {bets} / calls {calls}',
   bb100: 'BB/100',
-  bb100Sub: 'Big blinds won per 100 hands · {n} hands',
-  counted: 'These count the {n} hands recorded since they were added.',
+  bb100Sub: 'Big blinds won per 100 hands · hands: {n}',
+  counted: 'These count only hands recorded since they were added: {n}.',
   'defs.detail':
     'The 3-bet, c-bet, AF and BB/100 figures use the engine’s own counting, the one the bots read opponents with. Each ratio is over the hands where you had the chance (a 3-bet chance only with chips to raise). Hands recorded before these figures existed are not in them, and no chance shows as —, not 0%.',
   'defs.af': 'AF: bets and raises after the flop divided by calls; — without a call. BB/100: net chips over each hand’s big blind, summed and scaled to 100 hands.',
@@ -194,7 +194,7 @@ const en: Record<keyof typeof ko, string> = {
   trendHands: 'Hands: {hands}',
   posBb100: 'BB/100 by position',
   posBb100Note: 'Bars are big blinds won per 100 hands, the number beside them the sample. Under {n} hands they are faint.',
-  handsN: '{n} hands',
+  handsN: 'Hands: {n}',
   metric: 'Trend figure',
   'metric.net': 'Net',
   'metric.hands': 'Hands',
@@ -205,15 +205,15 @@ const en: Record<keyof typeof ko, string> = {
   'legend.bb100': 'Line running from the first day',
   trendAll: 'With All chosen the trend still shows the last 90 days.',
   'sel.hands': '{day} · hands {hands}',
-  'sel.bb100': '{day} · running BB/100 {v} · {n} hands',
-  'sel.vpip': '{day} · running VPIP {a} · PFR {b} · {n} hands',
-  'sel.showdown': '{day} · running went to showdown {a} · won at showdown {b} · {n} flops',
+  'sel.bb100': '{day} · running BB/100 {v} · hands: {n}',
+  'sel.vpip': '{day} · running VPIP {a} · PFR {b} · hands: {n}',
+  'sel.showdown': '{day} · running went to showdown {a} · won at showdown {b} · flops: {n}',
   'chart.hands': 'Hands per day as bars, {n} over the period',
   'chart.bb100': 'BB/100 running from the period’s first day as a line, {v} on the last day',
   'chart.vpip': 'VPIP and PFR running from the period’s first day as lines, VPIP {a} · PFR {b} on the last day',
   'chart.showdown': 'Went to showdown and won at showdown running from the period’s first day as lines, {a} · {b} on the last day',
 };
-const more = createTranslator({ ko, en });
+export const more = createTranslator({ ko, en });
 
 /** Aggression factor to one decimal, or a dash without a call to divide by. */
 export function aggressionFactor(a: StatsDto['aggression']) {

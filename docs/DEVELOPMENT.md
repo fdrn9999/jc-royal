@@ -11,7 +11,7 @@ cp apps/api/.dev.vars.example apps/api/.dev.vars          # INTERNAL_SECRET (두
 cp apps/game-worker/.dev.vars.example apps/game-worker/.dev.vars
 # 선택: apps/api/.dev.vars 에 ADMIN_BOOTSTRAP_TOKEN=<16자 이상> 추가 → 최초 관리자 생성
 pnpm db:migrate:local
-pnpm db:seed:local            # 개발용 샘플 테이블 4개
+pnpm db:seed:local            # 개발용 샘플 테이블 6개(봇 테이블 1개 포함), 로컬에서 봇·추천 정책 켜기
 ```
 
 ## 실행
@@ -36,8 +36,8 @@ curl -X POST http://localhost:5174/api/admin/auth/bootstrap -H "Origin: http://l
 | 명령 | 내용 |
 |---|---|
 | `pnpm typecheck` | 전체 타입 검사 |
-| `pnpm test` | 엔진 규칙 24 + 속성 2(4,000핸드) + 저장 크기 1 |
-| `pnpm test:integration` | 실제 workerd를 포트 8799에 띄워 REST·WS·DO·관리자·커뮤니티 42건 실행(재시작 테스트는 8811) |
+| `pnpm test` | 단위 테스트: 엔진(규칙·속성·저장 크기·봇), web, api, game-worker, admin |
+| `pnpm test:integration` | 실제 workerd를 포트 8799에 띄워 REST·WS·DO·관리자·커뮤니티 등을 실행(재시작·봇 등 일부 파일은 8811–8829 사이의 포트에 Worker를 따로 띄운다) |
 | `pnpm test:e2e` | Playwright(포트 8798, 관리자 5174). Playwright Chromium이 없으면 `PW_CHANNEL=chrome`. CI는 세 부분으로 나눠 돌린다(`ci.yml`): `E2E_PART=tables`는 `table-*.spec.ts`만, `E2E_PART=rest`는 나머지. 값이 없으면 전부 |
 | `node tests/visual/capture.mjs` | 실행 중인 개발 서버를 실제 Chrome으로 캡처(`tests/visual/out`) |
 
