@@ -288,7 +288,7 @@ export function PlayerNoteEditor({ me, player, note, writing: asked = false }: O
             </div>
           )}
           <div className="flex flex-wrap items-center gap-2">
-            <Button size="sm" className="min-h-11" onClick={() => void saveMemo()} loading={busy === 'memo'} disabled={!dirty} data-testid="note-save">
+            <Button size="sm" className="min-h-11" onClick={() => void saveMemo()} loading={busy === 'memo'} disabled={!dirty || busy !== null} data-testid="note-save">
               {busy === 'memo' ? m('saving') : m('save')}
             </Button>
             <Button

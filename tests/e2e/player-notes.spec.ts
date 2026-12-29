@@ -356,6 +356,24 @@ test('메모: 저장하는 동안 더 쓴 글이 남고, 다른 기기의 글이
   await expect(page.getByTestId('notes-empty')).toBeVisible();
 });
 
+test('메모: 색을 저장하는 동안에는 메모 저장이 눌리지 않는 상태로 보이고, 끝나면 눌러서 저장된다', async ({ browser }) => {
+  const a = await signUp(browser);
+  const { page } = await signUp(browser);
+  const id = await idOf(a.page);
+  await page.goto(`/players/${id}`);
+  await page.getByTestId('note-write').click();
+  await page.getByTestId('note-memo-input').fill('calls light');
+  const button = page.getByTestId('note-save');
+  await expect(button).toBeEnabled();
+  const go = await hold(page, `**/api/me/player-notes/${id}`);
+  await page.getByTestId('note-color-red').click();
+  await expect(button).toBeDisabled();
+  go();
+  await save(page);
+  await page.reload();
+  await expect(page.getByTestId('note-memo')).toHaveText('calls light');
+});
+
 test('메모: 저장이 끝나기 전에 닫았다 다시 연 편집기도 그 저장을 따라가고, 거르는 동안 고치거나 지운 것은 늦게 온 목록이 되돌리지 않는다', async ({ browser }) => {
   const a = await signUp(browser);
   const b = await signUp(browser);
