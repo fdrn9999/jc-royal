@@ -33,6 +33,13 @@ const SEVERITY: Record<TournamentRecoveryCode, OpsSeverity> = {
 export const TABLE_IDLE_SQL = `CASE WHEN tn.format = 'mtt' AND tn.status = 'running' THEN
   (SELECT MAX(e.updated_at) AS at FROM tournament_entries e WHERE e.tournament_id = tn.id AND e.status = 'playing' GROUP BY e.table_id ORDER BY at LIMIT 1) END`;
 
+/**
+ * The status of tournament `tn`'s table (`tt`, joined by tn.table_id). A multi-table one's row names no table, its tables
+ * name it: the status of one that is not closed (null: all are).
+ */
+export const TABLE_STATUS_SQL = `CASE WHEN tn.format = 'mtt'
+  THEN (SELECT t.status FROM tables t WHERE t.tournament_id = tn.id AND t.status != 'closed' LIMIT 1) ELSE tt.status END`;
+
 interface Row {
   id: string;
   status: TournamentStatus;
@@ -67,13 +74,14 @@ export async function watchTournaments(d1: D1Database, now: number, checked: Set
   const { results } = await d1
     .prepare(
       `SELECT tn.id, tn.status, tn.capacity, tn.auto_start, tn.pause_requested, tn.pause_changed_at, tn.paused_at, tn.room_seen_at, tn.started_at,
-         COALESCE(tn.finished_at, tn.aborted_at) AS ended_at, tn.updated_at, tt.status AS table_status,
+         COALESCE(tn.finished_at, tn.aborted_at) AS ended_at, tn.updated_at, ${TABLE_STATUS_SQL} AS table_status,
          CASE WHEN tn.status = 'registering' AND tn.auto_start = 1
            THEN (SELECT COUNT(*) FROM tournament_entries e WHERE e.tournament_id = tn.id AND e.status = 'registered') ELSE 0 END AS registered,
          tn.format, tn.table_seats, tn.turn_seconds, ${TABLE_IDLE_SQL} AS idle_since
        FROM tournaments tn LEFT JOIN tables tt ON tt.id = tn.table_id
        WHERE tn.status IN ('registering', 'running')
          OR tn.table_id IN (SELECT id FROM tables WHERE status IN ('open', 'closing') AND room_type = 'tournament')
+         OR tn.id IN (SELECT tournament_id FROM tables WHERE status IN ('open', 'closing') AND room_type = 'tournament' AND tournament_id IS NOT NULL)
        ORDER BY random() LIMIT ${TOURNAMENT_SCAN_MAX}`,
     )
     .all<Row>();

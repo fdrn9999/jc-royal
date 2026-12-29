@@ -167,7 +167,7 @@ registering ⇄ closed ──start──▶ running ──1명 남음──▶ f
 | `pause_stuck` | 일시정지를 요청한 지 10분이 지났는데 시계가 멈추지 않음 |
 | `resume_stuck` | 재개한 지 2분이 지났는데 룸이 재개를 읽었다는 답이 없고, 재개하기 전에 멈춘 시계가 그대로임. 룸이 재개를 읽은 뒤 핸드를 나눌 수 없어 멈춰 있는 것(남은 참가자 모두 자리비움)은 아니다 |
 | `stalled` | 일시정지 요청이 없는데 시계가 15분 넘게 멈춰 있음(남은 참가자 모두 자리비움, 긴 서비스 점검) |
-| `table_open` | 끝났거나 중단된 지 10분이 지났는데 테이블이 닫히지 않음 |
+| `table_open` | 끝났거나 중단된 지 10분이 지났는데 테이블이 닫히지 않음(MTT는 테이블 중 하나라도) |
 | `start_stuck` | 자동 시작 대회의 정원이 찼는데 2분이 지나도록 `registering`(서비스 점검 중이거나, 1분마다의 재시도까지 실패했거나, 마지막 등록에서 6시간이 지나 더 시도하지 않음) |
 | `table_stuck` | MTT만. 시계가 가는데(일시정지 요청도 점검도 아님) 참가자가 남은 테이블 하나에서 15분 넘게 핸드가 하나도 끝나지 않음. 모든 좌석이 네 스트리트마다 턴 시간을 다 쓰는 한 핸드(좌석 수 × 4 × 턴 시간)가 15분보다 길면 그 시간이 기준이다(9석·30초면 18분). 일시정지와 점검으로 멈춘 시간은 세지 않는다. 그 테이블 참가자가 모두 자리비움이거나, 룸이 조정자의 답을 받지 못했거나 멈춘 것이다 |
 
@@ -212,7 +212,7 @@ registering ⇄ closed ──start──▶ running ──1명 남음──▶ f
 |---|---|
 | `GET /api/admin/tournaments?status=&q=&recovery=1&limit=&offset=` | 목록(페이지네이션·상태 필터·이름 검색·복구 필요만), 상태별 개수 |
 | `POST /api/admin/tournaments` | 템플릿으로 대회 만들기(`preview: true`면 요약만) |
-| `GET /api/admin/tournaments/:id` | 상세: 구조·참가자·순위·시계·룸 상태·복구 사유·관리 이력 |
+| `GET /api/admin/tournaments/:id` | 상세: 구조·참가자·순위·시계·룸 상태·복구 사유·관리 이력. MTT는 룸 상태 대신 조정자와 테이블마다의 상태(`tables`: D1의 상태·마지막 진행 시각, 닫히지 않은 테이블은 룸의 답) |
 | `POST /api/admin/tournaments/:id/registration` | 등록 마감·다시 열기(`baseVersion`) |
 | `POST /api/admin/tournaments/:id/start` | 시작(`baseVersion`, 사유 선택). 자격·인원을 다시 읽고 한 번만 |
 | `POST /api/admin/tournaments/:id/cancel` | 시작 전 취소(재확인·사유) |
@@ -246,6 +246,8 @@ registering ⇄ closed ──start──▶ running ──1명 남음──▶ f
 자동 시작 재시도와 복구 필요 경고: 마이그레이션 없음. api(web 포함) → admin이고 game-worker는 바뀌지 않는다. 새 api의 첫 1분 크론은 정원이 찬 채 `registering`으로 남아 있던 자동 시작 대회 가운데 마지막 등록에서 6시간이 지나지 않은 것만 시작한다. 더 오래된 대회는 그대로 두고 `start_stuck` 경고를 연다. 운영자가 보고 시작하거나 취소한다. 되돌리면 재시도와 경고만 없어진다. 이전 콘솔과 섞인 동안의 모양은 `docs/CONTROL_CENTER.md` "배포"에 있다.
 
 MTT의 `table_stuck`: 마이그레이션 없음. game-worker → api → admin. 이전 game-worker의 조정자는 일시정지가 끝난 때를 참가자 기록에 남기지 않으므로, 15분 넘게 멈췄던 MTT는 재개 뒤 테이블마다 한 핸드가 끝날 때까지 잘못 표시될 수 있다. 이전 콘솔은 이름 대신 코드를 보인다.
+
+MTT의 `table_open`과 상세의 테이블 상태: 마이그레이션 없음. api → admin. 이전 콘솔은 새 값을 읽지 않고 조정자의 답만 보이며, 이전 api에 붙은 새 콘솔도 그렇다.
 
 ## 구현 상태
 

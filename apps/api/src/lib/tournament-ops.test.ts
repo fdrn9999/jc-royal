@@ -69,6 +69,16 @@ const tableOf = (db: SqliteDb, tn: string, status = 'open') =>
     .prepare(`INSERT INTO tables (id, name, max_seats, small_blind, big_blind, min_buy_in, max_buy_in, room_type, status) VALUES (?1, ?1, 6, 10, 20, 0, 0, 'tournament', ?2)`)
     .run(`sng-${tn}`, status);
 
+/** The tables of a multi-table tournament, one for each status: the tournament's row names none of them. */
+const tablesOf = (db: SqliteDb, tn: string, ...statuses: string[]) =>
+  statuses.forEach((status, i) =>
+    db
+      .prepare(
+        `INSERT INTO tables (id, name, max_seats, small_blind, big_blind, min_buy_in, max_buy_in, room_type, status, tournament_id) VALUES (?1, ?1, 6, 10, 20, 0, 0, 'tournament', ?2, ?3)`,
+      )
+      .run(`mtt-${tn}-${i + 1}`, status, tn),
+  );
+
 function entries(db: SqliteDb, tn: string, n: number, status = 'registered') {
   for (let i = 1; i <= n; i++) db.prepare(`INSERT INTO tournament_entries (tournament_id, user_id, status, registered_at) VALUES (?1, ?2, ?3, ?4)`).run(tn, `p${i}`, status, i);
 }
@@ -105,9 +115,9 @@ function startOf(db: SqliteDb, id = TN) {
 
 function setup() {
   const db = migratedDb();
-  /** Rooms that do not answer, and what happens in D1 while one is asked. */
+  /** Rooms that do not answer, what happens in D1 while one is asked, and what a room says. */
   const down = new Set<string>();
-  const rooms: { asked?: () => void } = {};
+  const rooms: { asked?: () => void; says?: (id: string) => object } = {};
   const hub = {
     idFromName: (name: string) => name,
     get: () => ({
@@ -121,7 +131,7 @@ function setup() {
       get: (id: string) => ({
         fetch: async () => {
           rooms.asked?.();
-          return down.has(id) ? new Response('no answer', { status: 500 }) : Response.json({ ok: true, handInProgress: false });
+          return down.has(id) ? new Response('no answer', { status: 500 }) : Response.json({ ok: true, handInProgress: false, seats: [], issues: [], ...rooms.says?.(id) });
         },
       }),
     },
@@ -206,6 +216,13 @@ function everyState(db: SqliteDb) {
         tournament(db, tn, { status, [`${status}_at`]: ended, table_id: `sng-${tn}` });
         if (table) tableOf(db, tn, table);
       }
+  for (const status of ['finished', 'aborted'])
+    for (const ended of ago(5, 11))
+      for (const tables of [[], ['closed', 'open'], ['closing', 'closed'], ['closed', 'closed']]) {
+        const tn = id();
+        tournament(db, tn, { format: 'mtt', table_seats: 6, status, [`${status}_at`]: ended });
+        tablesOf(db, tn, ...tables);
+      }
   for (const status of ['registering', 'closed', 'cancelled'])
     for (const auto_start of [0, 1])
       for (const taken of [1, 2])
@@ -284,6 +301,68 @@ describe('a resume', () => {
   });
 });
 
+describe('the page of a multi-table tournament', () => {
+  interface Page {
+    tournament: AdminTournamentRow;
+    entries: { userId: string; seat: number; tableId: string | null; connected: boolean | null }[];
+    coordinator: { answered: boolean };
+    tables: { id: string; status: string; lastAt: number | null; room: object | null }[];
+  }
+  const seat = (userId: string, state: string, connected: boolean) => ({ userId, state, connected, stack: 100, sitOutSince: state === 'sittingOut' ? NOW - MIN : null });
+
+  it('shows each of its tables as D1 and its room have it, and who sits where, while its coordinator does not answer', async () => {
+    const { db, down, rooms, call } = setup();
+    tournament(db, TN, { format: 'mtt', table_seats: 6 });
+    tablesOf(db, TN, 'open', 'open', 'closed');
+    atTable(db, TN, 1, NOW - MIN);
+    atTable(db, TN, 2, NOW - 16 * MIN);
+    down.add(`mtt-${TN}-2`);
+    rooms.says = () => ({
+      handNumber: 7,
+      status: 'waiting',
+      connections: 3,
+      issues: ['next_hand_overdue'],
+      seats: [seat('p1-1', 'waiting', true), seat('p1-2', 'sittingOut', false), { state: 'empty', connected: false, sitOutSince: null }],
+    });
+    const { body } = await call<Page>(`/tournaments/${TN}`);
+    expect(body.coordinator).toEqual({ answered: false });
+    expect(body.tables).toEqual([
+      {
+        id: `mtt-${TN}-1`,
+        status: 'open',
+        lastAt: NOW - MIN,
+        room: { answered: true, handInProgress: false, handNumber: 7, connections: 3, seated: 2, away: 1, issues: ['next_hand_overdue'] },
+      },
+      {
+        id: `mtt-${TN}-2`,
+        status: 'open',
+        lastAt: NOW - 16 * MIN,
+        room: { answered: false, handInProgress: null, handNumber: null, connections: null, seated: null, away: null, issues: [] },
+      },
+      { id: `mtt-${TN}-3`, status: 'closed', lastAt: null, room: null },
+    ]);
+    expect(Object.fromEntries(body.entries.map((e) => [e.userId, [e.tableId, e.connected]]))).toEqual({
+      'p1-1': [`mtt-${TN}-1`, true],
+      'p1-2': [`mtt-${TN}-1`, false],
+      'p2-1': [`mtt-${TN}-2`, null],
+      'p2-2': [`mtt-${TN}-2`, null],
+    });
+  });
+
+  it('reads D1 as often for ten tables as for two', async () => {
+    const reads = async (n: number) => {
+      const { db, env, call } = setup();
+      tournament(db, TN, { format: 'mtt', table_seats: 6 });
+      tablesOf(db, TN, ...Array.from({ length: n }, () => 'open'));
+      for (let k = 1; k <= n; k++) atTable(db, TN, k, NOW);
+      const prepare = vi.spyOn(env.DB, 'prepare');
+      expect((await call<Page>(`/tournaments/${TN}`)).body.tables).toHaveLength(n);
+      return prepare.mock.calls.length;
+    };
+    expect(await reads(10)).toBe(await reads(2));
+  });
+});
+
 describe('the alert of a tournament that needs an operator', () => {
   it('opens once, with the tournament and the code, and is over when the state is', async () => {
     const { db, check, alerts, events } = setup();
@@ -357,6 +436,20 @@ describe('the alert of a tournament that needs an operator', () => {
     // It has finished a hand.
     plays(NOW + 3 * MIN, '2');
     await check(NOW + 3 * MIN);
+    expect(await alerts()).toEqual([]);
+    expect(await needs()).toEqual({ codes: [], listed: false });
+  });
+
+  it('names a multi-table tournament that is over and has a table left open, until that one is closed', async () => {
+    const { db, check, alerts, needs } = setup();
+    tournament(db, TN, { format: 'mtt', table_seats: 6, status: 'finished', finished_at: NOW - 11 * MIN });
+    tablesOf(db, TN, 'closed', 'open', 'closed');
+    await check(NOW);
+    await check(NOW + MIN);
+    expect(await alerts()).toMatchObject([{ severity: 'warning', detail: { issue: 'table_open', tournament: TN } }]);
+    expect(await needs()).toEqual({ codes: ['table_open'], listed: true });
+    db.exec(`UPDATE tables SET status = 'closed' WHERE tournament_id = '${TN}'`);
+    await check(NOW + 2 * MIN);
     expect(await alerts()).toEqual([]);
     expect(await needs()).toEqual({ codes: [], listed: false });
   });
