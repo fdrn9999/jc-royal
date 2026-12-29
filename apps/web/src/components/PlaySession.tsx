@@ -87,7 +87,7 @@ function Curve({ curve }: { curve: PlaySessionReportDto['curve'] }) {
           viewBox={`0 0 ${W} ${H}`}
           preserveAspectRatio="none"
           // Up and down still scrolls the page on a touch screen; sideways moves along the hands.
-          className="h-40 w-full cursor-crosshair touch-pan-y sm:h-52"
+          className="h-40 w-full cursor-crosshair touch-pan-y overflow-visible sm:h-52"
           role="img"
           aria-label={m('curveChart', { net: signed(last.net) })}
           onPointerDown={pick}
@@ -128,7 +128,7 @@ function Curve({ curve }: { curve: PlaySessionReportDto['curve'] }) {
           data-testid="session-curve-pick"
         />
         {/* Two lines kept on a phone, so that the page below does not move while hands are picked. */}
-        <p className="min-h-10 text-sm leading-5 text-ivory tabular-nums sm:min-h-5" data-testid="session-curve-at">
+        <p className="mt-1.5 min-h-10 text-sm leading-5 text-ivory tabular-nums sm:min-h-5" data-testid="session-curve-at">
           {words}
         </p>
         {top && bottom && (
@@ -226,7 +226,7 @@ function Swings({ hands }: { hands: PlaySessionReportDto['swings'] }) {
                   <PlayingCard key={c} card={c as Card} size="1.6rem" />
                 ))}
               </span>
-              <span className="min-w-0 flex-1 text-xs text-ink-400">
+              <span className="min-w-0 flex-1 break-keep text-xs text-ink-400">
                 {[`#${x.handNumber}`, formatDate(x.endedAt, locale), x.position && t(`me.pos.${x.position}` as MsgKey)].filter(Boolean).join(' · ')}
               </span>
               <span className={cx('shrink-0 font-mono text-sm font-semibold tabular-nums', tone(x.net))}>{signed(x.net)}</span>

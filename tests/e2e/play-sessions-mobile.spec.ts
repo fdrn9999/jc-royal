@@ -27,6 +27,20 @@ test('mobile: the session list and the report fit the phone in Korean and Englis
   await expect(at).toContainText(signed(420));
   expect((await page.getByTestId('session-curve-pick').boundingBox())!.height).toBeGreaterThanOrEqual(44);
   expect(await widerThanDevice(page)).toBe(false);
+  // Lines of the hand list break between words, not inside "스몰 블라인드".
+  const broken = await page.getByTestId('session-swings').evaluate((ul) => {
+    const words: string[] = [];
+    const walk = document.createTreeWalker(ul, NodeFilter.SHOW_TEXT);
+    for (let n = walk.nextNode(); n; n = walk.nextNode())
+      for (const m of (n.textContent ?? '').matchAll(/\S+/g)) {
+        const r = document.createRange();
+        r.setStart(n, m.index);
+        r.setEnd(n, m.index + m[0].length);
+        if (r.getClientRects().length > 1) words.push(m[0]);
+      }
+    return words;
+  });
+  expect(broken).toEqual([]);
   await page.screenshot({ path: 'test-results/play-session-mobile.png', fullPage: true, animations: 'disabled' });
 
   await page.setViewportSize({ width: 360, height: 800 });

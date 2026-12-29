@@ -70,6 +70,10 @@ test('the running result is read with the mouse and the keyboard; the list comes
   await expect(pick).toHaveValue('0');
   await page.keyboard.press('End');
   await expect(at).toContainText(signed(net));
+  // The dot on the last hand is drawn whole, and the slider's focus ring (2 px, 2 px away) stays off the words below.
+  await expect.soft(page.getByTestId('session-curve-chart')).toHaveCSS('overflow', 'visible');
+  const slider = (await pick.boundingBox())!;
+  expect((await at.boundingBox())!.y - (slider.y + slider.height)).toBeGreaterThan(4);
   await page.screenshot({ path: 'test-results/play-session.png', fullPage: true, animations: 'disabled' });
 
   await page.goto('/me/sessions');
