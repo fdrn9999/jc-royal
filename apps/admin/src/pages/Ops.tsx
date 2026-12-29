@@ -28,10 +28,10 @@ import { useT, type Key } from '../i18n';
 import type { Tr } from '../labels';
 import { errText, hasGrant, useAdmin, useData } from '../lib';
 import { applyRooms, freshnessOf, levelOf, problemsOf, type RoomEntry } from '../monitor';
-import { HANDLING_KEY, metricLabel, opsAlertText, opsEventText, sevLevel } from '../opsText';
+import { HANDLING_KEY, metricLabel, opsAlertText, opsEventText, sevLevel, tournamentOf } from '../opsText';
 import { dayStart, Feedback, LoadError, Pager, PageState, type Note } from '../ui';
 import { Table } from './Console';
-import { ControlSection, LEVEL_KEY, LevelChip, TableHealth, useNow } from './ControlCenter';
+import { ControlSection, LEVEL_KEY, LevelChip, TableHealth, TournamentLink, useNow } from './ControlCenter';
 
 type Cursor = { at: number; id: string };
 const PAGE = 50;
@@ -77,9 +77,10 @@ function WatchLine({ watch, now }: { watch: OpsWatchDto | null; now: number }) {
   );
 }
 
-/** The table an alert or a line is about, or the service as a whole. */
-function TableCell({ id, name, onPick }: { id: string | null; name?: string | null; onPick?: (id: string) => void }) {
+/** The table or the tournament an alert or a line is about, or the service as a whole. */
+function TableCell({ id, name, tournament, onPick }: { id: string | null; name?: string | null; tournament: string | undefined; onPick?: (id: string) => void }) {
   const { t } = useT();
+  if (tournament) return <TournamentLink id={tournament} />;
   if (!id) return <span className="text-ink-300">{t('opsServiceWide')}</span>;
   return onPick ? (
     <button className="break-all text-left hover:underline" onClick={() => onPick(id)} title={t('auditOnlyThis')}>
@@ -262,7 +263,7 @@ export function OpsPage() {
                   <SevChip s={a.severity} />
                 </td>
                 <td className="px-2 py-1.5 text-sm max-sm:py-0.5 max-sm:text-right">
-                  <TableCell id={a.tableId} name={a.table?.name} onPick={(id) => set({ table: id })} />
+                  <TableCell id={a.tableId} name={a.table?.name} tournament={a.detail.tournament} onPick={(id) => set({ table: id })} />
                 </td>
                 <td className="px-2 py-1.5 text-sm max-sm:col-span-2 max-sm:py-0.5">
                   {opsAlertText(t, a)}
@@ -291,7 +292,7 @@ export function OpsPage() {
                 </td>
                 <td className="px-2 py-1.5 text-xs max-sm:py-0.5">{t(KIND_KEY[e.kind])}</td>
                 <td className="px-2 py-1.5 text-sm max-sm:py-0.5 max-sm:text-right">
-                  <TableCell id={e.tableId} name={e.tableName} onPick={(id) => set({ table: id })} />
+                  <TableCell id={e.tableId} name={e.tableName} tournament={tournamentOf(e)} onPick={(id) => set({ table: id })} />
                 </td>
                 <td className="px-2 py-1.5 text-sm max-sm:col-span-2 max-sm:py-0.5">
                   {opsEventText(t, e)}
@@ -408,7 +409,7 @@ export function OpsIncidentPage() {
           </dd>
           <dt className="text-ink-400">{t('colTable')}</dt>
           <dd data-testid="ops-incident-table">
-            <TableCell id={a.tableId} name={a.table?.name} />
+            <TableCell id={a.tableId} name={a.table?.name} tournament={a.detail.tournament} />
           </dd>
           <dt className="text-ink-400">{t('opsOpenedAt')}</dt>
           <dd className="tabular-nums">{formatDate(a.openedAt, locale)}</dd>
@@ -531,6 +532,7 @@ export function OpsIncidentPage() {
                 <Link to={`/ops/alerts/${r.id}`} className="min-w-0 break-words hover:underline">
                   {opsAlertText(t, r)}
                 </Link>
+                {r.detail.tournament && <TournamentLink id={r.detail.tournament} />}
                 <span className="text-xs text-ink-400 tabular-nums">
                   {formatDate(r.openedAt, locale)}
                   {r.resolvedAt ? ` → ${formatDate(r.resolvedAt, locale)}` : ` · ${t('opsStateOpen')}`}
