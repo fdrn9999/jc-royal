@@ -44,25 +44,28 @@ async function shot(page: Page, name: string, fullPage = false) {
 test('mobile: a finished hand replays action by action on the table, hiding the other hand until the showdown', async ({ browser }) => {
   // The hand to replay is found by playing (below, up to 150 s), so the test as a whole has room for that and the rest.
   test.setTimeout(240_000);
-  const a = await signUp(browser, { mobile: true });
-  const b = await signUp(browser);
-  await b.page.goto('/table/e2e-replay?sit=1');
-  await b.page.getByTestId('buyin-confirm').click();
-  await a.page.goto('/table/e2e-replay?sit=1');
-  await a.page.getByTestId('buyin-confirm').tap();
+  const one = await signUp(browser, { mobile: true });
+  const two = await signUp(browser, { mobile: true });
+  for (const { page } of [two, one]) {
+    await page.goto('/table/e2e-replay?sit=1');
+    await page.getByTestId('buyin-confirm').tap();
+  }
 
   // Check a hand down to the river: both hands are shown down. Auto-muck always applies, so the other hand is shown only
-  // when it won (or split) — about one hand in two, hence the wait; one's own hand is always one's own to see.
-  let hand: HandDetailDto | undefined;
+  // when it won (or split); one's own hand is always one's own to see. Whoever lost the hand therefore has both, and
+  // replays it: `a` below, the other player is `b`.
+  let found: { hand: HandDetailDto; a: typeof one; b: typeof one } | undefined;
   await expect(async () => {
-    (await checkOrCall(a.page)) || (await checkOrCall(b.page));
-    for (const s of (await call<HandSummaryDto[]>(a.page, '/api/me/hands')).filter((x) => x.board.length === 5)) {
-      const d = await call<HandDetailDto>(a.page, `/api/me/hands/${s.id}`);
-      if (d.players.length === 2 && d.players.every((p) => p.holeCards)) hand = d;
+    (await checkOrCall(one.page)) || (await checkOrCall(two.page));
+    for (const [a, b] of [[one, two], [two, one]] as const) {
+      for (const s of (await call<HandSummaryDto[]>(a.page, '/api/me/hands')).filter((x) => x.board.length === 5)) {
+        const d = await call<HandDetailDto>(a.page, `/api/me/hands/${s.id}`);
+        if (d.players.length === 2 && d.players.every((p) => p.holeCards)) found = { hand: d, a, b };
+      }
     }
-    expect(hand).toBeDefined();
+    expect(found).toBeDefined();
   }).toPass({ timeout: 150_000 });
-  const h = hand!;
+  const { hand: h, a, b } = found!;
   const me = h.players.find((p) => p.isYou)!.seatIndex;
   const opp = h.players.find((p) => !p.isYou)!.seatIndex;
 
@@ -137,15 +140,18 @@ test('mobile: a finished hand replays action by action on the table, hiding the 
   await a.page.waitForTimeout(1500);
   await expect(index).toHaveText(paused!);
 
-  // Shared as a hand review: anyone opens the same replay from the post, seen from the author's seat.
+  // Shared as a hand review: anyone opens the same replay from the post, seen from the author's seat. (The other player
+  // reads it on a desktop screen, in the same session.)
   const post = await call<{ id: string }>(a.page, '/api/board/posts', { title: '리플레이 확인', body: '이 핸드 어땠나요?', handIds: [h.id] });
-  await b.page.goto(`/board/${post.id}`);
-  await b.page.getByTestId('replay-toggle').click();
-  await expect(b.page.getByTestId('hand-replay')).toBeVisible();
-  expect(await faceUp(b.page, me)).toEqual({ board: 0, seat: 2 });
-  expect(await faceUp(b.page, opp)).toEqual({ board: 0, seat: 0 });
-  await b.page.getByTestId('replay-last').click();
-  await expect(b.page.getByTestId('replay-pots')).toBeVisible();
-  expect(await faceUp(b.page, opp)).toEqual({ board: 5, seat: 2 });
-  await shot(b.page, 'replay-review-desktop.png', true);
+  const desktop = await browser.newContext({ viewport: { width: 1440, height: 900 }, storageState: await b.page.context().storageState() });
+  const review = await desktop.newPage();
+  await review.goto(`/board/${post.id}`);
+  await review.getByTestId('replay-toggle').click();
+  await expect(review.getByTestId('hand-replay')).toBeVisible();
+  expect(await faceUp(review, me)).toEqual({ board: 0, seat: 2 });
+  expect(await faceUp(review, opp)).toEqual({ board: 0, seat: 0 });
+  await review.getByTestId('replay-last').click();
+  await expect(review.getByTestId('replay-pots')).toBeVisible();
+  expect(await faceUp(review, opp)).toEqual({ board: 5, seat: 2 });
+  await shot(review, 'replay-review-desktop.png', true);
 });
