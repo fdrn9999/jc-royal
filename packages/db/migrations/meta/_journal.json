@@ -344,6 +344,13 @@
       "when": 1798486576854,
       "tag": "0048_player_notes",
       "breakpoints": true
+    },
+    {
+      "idx": 49,
+      "version": "6",
+      "when": 1798509994141,
+      "tag": "0049_ledger_watch",
+      "breakpoints": true
     }
   ]
 }

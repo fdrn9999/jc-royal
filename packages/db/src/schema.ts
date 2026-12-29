@@ -868,6 +868,32 @@ export const opsWatch = sqliteTable('ops_watch', {
 });
 
 /**
+ * How far the minute check has compared the ledger (one row, id 1; apps/api/src/lib/ledger-watch.ts): `seq` is the rowid
+ * of the last chip_ledger row added into `table_chips`, `compared_at` the last check that compared the closed sessions with
+ * their cash-outs and stored what it found (null: none yet).
+ */
+export const ledgerWatch = sqliteTable('ledger_watch', {
+  id: integer('id').primaryKey(),
+  seq: integer('seq').notNull(),
+  comparedAt: integer('compared_at'),
+});
+
+/** Closed sessions whose cash-out is not as in the ledger: every one, looked at in each check until it is right. */
+export const ledgerUnlike = sqliteTable('ledger_unlike', {
+  sessionId: text('session_id').primaryKey(),
+});
+
+/**
+ * The chips each table has by the ledger: what went to it less what came back, as far as `ledger_watch.seq`. A running
+ * total for the comparison with the rooms, no source for anything else; a table with none has no row. An operator may
+ * put a known difference into it (docs/CONTROL_CENTER.md '원장과 다르다는 경고가 열렸을 때').
+ */
+export const tableChips = sqliteTable('table_chips', {
+  tableId: text('table_id').primaryKey(),
+  chips: integer('chips').notNull(),
+});
+
+/**
  * Days on which a member used the service (see stats.ts): the day and the member, nothing else. Kept for
  * ACTIVE_DAYS_RETENTION days by the daily housekeeping; deleted with the account.
  */
