@@ -79,8 +79,8 @@ export function winBanner(result: Result | null | undefined, won: Result['winner
  *  - `split`: I share a pot with another winner. `side`: I won a pot and another player won another.
  * Null: I won it all, or I was not in the hand.
  */
-/** The engine's id of the main pot (its side pots are `side-N`). */
-const MAIN_POT = 'main';
+/** The engine's id of the main pot (its side pots are `pot-side-N`). */
+const MAIN_POT = 'pot-main-0';
 export type Outcome =
   | { kind: 'lost'; winner: number; hand: Shown | null; mine: Shown | null; sameRank: boolean }
   | { kind: 'folded'; winner: number; hand: Shown | null }
