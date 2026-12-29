@@ -198,10 +198,19 @@ describe('decisionsOf: the viewer’s own decisions, from the record alone', () 
     expect(decisions(shove(500, null))[1]).toMatchObject({ toCall: 200, options: ['fold', 'call', 'raise'] });
     expect(decisions(shove(400, null))[1]).toMatchObject({ toCall: 100, options: ['fold', 'call'] });
 
-    // Facing a lone all-in the table still offers a raise (the engine's own options), so the record does too.
-    const lone = hand({ actions: [a(4, 'preflop', 'post-sb', 50), a(5, 'preflop', 'post-bb', 100), a(0, 'preflop', 'raise', 300), a(1, 'preflop', 'fold'), a(2, 'preflop', 'fold'), a(3, 'preflop', 'allin', 2000), a(4, 'preflop', 'fold'), a(5, 'preflop', 'fold'), a(0, 'preflop', 'call', 1700)] });
-    lone.players[3] = player(3, 2000);
-    expect(decisions(lone)[1]).toMatchObject({ toCall: 1700, options: ['fold', 'call', 'raise'] });
+    // Facing a lone all-in there is nobody left to answer a raise: the engine offers none, and neither does the record.
+    const lone = (last: ReturnType<typeof a>) => {
+      const h = hand({ actions: [a(4, 'preflop', 'post-sb', 50), a(5, 'preflop', 'post-bb', 100), a(0, 'preflop', 'raise', 300), a(1, 'preflop', 'fold'), a(2, 'preflop', 'fold'), a(3, 'preflop', 'allin', 2000), a(4, 'preflop', 'fold'), a(5, 'preflop', 'fold'), last] });
+      h.players[3] = player(3, 2000);
+      return decisions(h)[1];
+    };
+    expect(lone(a(0, 'preflop', 'call', 1700))).toMatchObject({ toCall: 1700, options: ['fold', 'call'], did: 'call' });
+    // Hands played while the table still offered one keep it where it was the choice made.
+    expect(lone(a(0, 'preflop', 'raise', 4000))).toMatchObject({ toCall: 1700, options: ['fold', 'call', 'raise'], did: 'raise' });
+    // With a player behind who has chips, it is a raise like any other.
+    const behind = hand({ actions: [a(4, 'preflop', 'post-sb', 50), a(5, 'preflop', 'post-bb', 100), a(0, 'preflop', 'raise', 300), a(1, 'preflop', 'fold'), a(2, 'preflop', 'fold'), a(3, 'preflop', 'allin', 2000), a(4, 'preflop', 'fold'), a(5, 'preflop', 'call', 1900), a(0, 'preflop', 'call', 1700)] });
+    behind.players[3] = player(3, 2000);
+    expect(decisions(behind)[1]).toMatchObject({ toCall: 1700, options: ['fold', 'call', 'raise'] });
   });
 
   it('marks a choice the clock made', () => {
