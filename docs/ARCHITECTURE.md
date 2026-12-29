@@ -8,6 +8,8 @@
   jc-royal.site        │  • Static assets: apps/web (React SPA, _headers CSP)            │
                        │  • /api/*  Hono REST  ── D1 (jc-royal-db)                        │
                        │  • /ws/tables/:id  session cookie check → TableRoom DO           │
+                       │  • /ws/realtime  session cookie check → RealtimeHub DO           │
+                       │  • /ws/admin/monitor  admin session check → AdminMonitorHub DO   │
                        │                                   │ (DO binding, script_name)   │
                        │ jc-royal-game (Worker, no public routes)                         │
                        │  • TableRoom Durable Object × N (1 per table, SQLite storage)    │
@@ -15,6 +17,7 @@
                        │                                                                  │
  Admin browser ───────►│ jc-royal-admin (Worker)                                          │
   admin.jc-royal.site  │  • Static assets: apps/admin   • /api/admin/* → API (service)    │
+                       │  • /ws/admin/monitor → API (service)                             │
                        └──────────────────────────────────────────────────────────────────┘
 ```
 
@@ -24,9 +27,9 @@
 | `packages/types` | 공용 타입, zod 스키마(WebSocket 메시지, REST 입력). 웹의 첫 로드가 쓰는 상수는 스키마를 만들지 않는 모듈에 둔다: 스키마 모듈에서는 상수 하나만 가져와도 그 모듈과 zod가 함께 온다(`tests/bundle-check.mjs`가 막는다) |
 | `packages/db` | Drizzle D1 스키마, 마이그레이션, 원장 함수(`applyLedger`) |
 | `packages/ui` | 디자인 토큰, 4개 테마, 공통 컴포넌트, 카드·칩 |
-| `packages/audio` | 카드·칩 녹음 효과음(Pixabay), 그 밖의 소리와 불러오기 전·실패 시에는 Web Audio 합성음 |
+| `packages/audio` | 카드·칩 녹음 효과음(Pixabay), 그 밖의 소리와 불러오기 전·실패 시에는 Web Audio 합성음, 테이블 배경 음악(BGM) 목록·음원·재생 |
 | `apps/api` | REST, 인증, WS 진입, 정적 사이트 |
-| `apps/game-worker` | TableRoom DO, 플랫폼 실시간 `RealtimeHub`·접속 상태 `PresenceHub`·관리자 관제 `AdminMonitorHub` DO |
+| `apps/game-worker` | TableRoom DO, 플랫폼 실시간 `RealtimeHub`·접속 상태 `PresenceHub`·관리자 관제 `AdminMonitorHub`·멀티 테이블 토너먼트 진행 `TournamentCoordinator` DO |
 | `apps/web` / `apps/admin` | 사용자 / 관리자 SPA. 관리 콘솔은 로그인 화면만 처음 번들에 두고 나머지 화면은 경로별로 늦게 불러온다(`React.lazy`, 셸의 `Suspense`) |
 
 ## 게임 흐름
@@ -45,7 +48,7 @@
 
 - **플레이어별 투영**: 본인 홀카드와 쇼다운에서 공개된 카드만 담는다. 덱, 시드, 다른 사람 카드는 서버 밖으로 나가지 않는다.
 - **연출 cue**: 칩 이동이나 카드 공개 같은 cue는 표시용이다. 화면은 항상 같이 받은 상태(TableView)를 그대로 그린다. 오래된 cue는 버린다.
-- **타이머**: DO 알람 하나로 처리한다. 턴 마감, 다음 핸드, 대기열 예약 만료, 장기 자리비움 일어서기 중 가장 빠른 시각에 알람을 건다.
+- **타이머**: DO 알람 하나로 처리한다. 턴 마감, 다음 핸드, 대기열 예약 만료, 장기 자리비움 일어서기, 빈 회원 방 자동 닫기, 닫힌 방의 채팅 삭제, 봇의 액션·착석·퇴장, 대회 테이블 닫기, 점검 시작·종료, 끝나지 않은 작업의 재시도 중 가장 빠른 시각에 알람을 건다.
 
 ## 상태와 복구
 
@@ -59,7 +62,8 @@
 | 대기 중 충전 | 좌석 `topUp.state: 'queued'` | 그대로 유지, 다음 정산(또는 핸드 시작 직전)에 적용 |
 | 차감 중 충전 | 좌석 `topUp.state: 'debiting'` | 재시작 시 D1 원장 키가 있으면 원장이 차감한 금액만큼 스택에 반영, 없으면 취소. 원장에 이미 있는 키로는 이 표시를 만들지 않음(한 번만 반영) |
 | 시간 은행 | DO storage `room`(회원별 남은 시간·이번 차례 마감) | 생성자에서 로드. 일어난 뒤 6시간·100명까지 보관해 다시 앉아도 늘지 않음(D1에 없음) |
-| 토너먼트 진행 | D1 `tournaments`·`tournament_entries` + DO storage `room`(대회 좌석·스택·레벨·다음 레벨 시각·순위) | 생성자에서 로드. 레벨 시계는 벽시계 시각이라 재시작 뒤 첫 핸드에서 지난 레벨까지 오름(`docs/TOURNAMENT.md` 서버 재시작·장애) |
+| 토너먼트 진행(SNG) | D1 `tournaments`·`tournament_entries` + DO storage `room`(대회 좌석·스택·레벨·다음 레벨 시각·순위) | 생성자에서 로드. 레벨 시계는 벽시계 시각이라 재시작 뒤 첫 핸드에서 지난 레벨까지 오름(`docs/TOURNAMENT.md` 서버 재시작·장애) |
+| 토너먼트 진행(MTT) | `TournamentCoordinator`의 DO storage `mtt`(진행 중에는 이쪽이 앞서고 D1은 사본) | 첫 호출이나 알람에서 로드. storage가 없으면 D1의 사본으로 다시 만듦(`docs/TOURNAMENT_MTT.md`) |
 
 ## 칩 경제
 
@@ -75,6 +79,7 @@
   | 자동 리바이 | `rebuy:<tableSession>:<handId>` |
   | 자동 충전 | `autotop:<tableSession>:<handId>` |
   | 관리자 조정 | `admin:<key>` |
+  | 정합성 해결 | `reconcile:<event>:record`(차이를 원장에 기록하고 지갑은 그대로 둠), 되돌릴 때는 같은 batch에서 `reconcile:<event>:revert`도 쓰고 지갑을 그만큼 되돌림 |
   | 무료 칩 보충 | `refill:<user>:<seq>` |
   | 추천 보상 | `referral:<referral>:invitee`, `referral:<referral>:referrer` |
   | 봇 기금 지급 | `botfund:<tableSession>`(봇 지갑을 바이인 금액까지 채우고, 같은 batch에서 `bot_fund.issued`를 정책 한도 안에서 올림) |
@@ -90,18 +95,18 @@
 
 ## 데이터 모델 (D1)
 
-정의는 `packages/db/src/schema.ts`, 마이그레이션은 `packages/db/migrations/`(`0000`–`0042`, 배포 순서는 `docs/DEPLOYMENT.md` 3절).
+정의는 `packages/db/src/schema.ts`, 마이그레이션은 `packages/db/migrations/`(`0000`–`0047`, 배포 순서는 `docs/DEPLOYMENT.md` 3절).
 
 | 영역 | 테이블 |
 |---|---|
 | 계정 | `users`, `sessions`, `password_resets`, `email_verifications`, `user_settings` |
 | 칩·게임 | `chip_ledger`, `tables`, `table_sessions`, `hands`, `hand_players`, `hand_notes`, `reconciliation_events` |
 | 정책(버전으로 쌓고 최신 행이 현재 정책) | `refill_policies`, `bot_policies`, `time_bank_policies`, `social_policies`, `referral_policies` |
-| 무료 칩·봇·추천 | `refill_claims`, `bot_fund`, `bot_events`, `referral_codes`, `referrals` |
+| 무료 칩·봇·추천 | `refill_claims`, `bot_fund`, `bot_profiles`, `bot_events`, `referral_codes`, `referrals` |
 | 토너먼트 | `tournament_templates`, `tournaments`, `tournament_entries` |
 | 커뮤니티·소셜 | `posts`, `post_hands`, `comments`, `messages`, `friendships`, `user_blocks`, `player_notes`(다른 플레이어에 대한 내 메모·색, 본인만), `direct_messages`, `reports`, `report_events` |
 | 아카데미·업적·도전과제 | `academy_progress`, `academy_gto_progress`(고급 GTO 진도), `user_badges`(아카데미 배지와 `play:` 업적), `academy_stats`, `challenge_completions`(일일·주간 도전과제 완료, 회원·코드·기간마다 한 행) |
-| 알림·실시간 | `notifications`(알림함), `realtime_outbox`(놓치면 안 되는 실시간 이벤트) |
+| 알림·실시간 | `notifications`(알림함), `notification_settings`, `notification_consents`, `push_subscriptions`, `notification_events`(푸시 큐), `realtime_outbox`(놓치면 안 되는 실시간 이벤트) |
 | 운영 | `admin_audit_log`, `admin_permissions`, `admin_notes`, `service_notices`, `maintenance_windows`, `ops_metrics`, `ops_alerts`·`ops_events`·`ops_watch`(지속 운영 경고·기록·매분 점검), `table_chips`·`ledger_watch`·`ledger_unlike`(원장이 말하는 테이블별 칩, 어디까지 맞춰 봤는지, 원장과 다른 착석), `active_days`, `daily_stats`, `rate_limits` |
 
 **D1 한도**: 문장 하나에 바인드 값은 100개까지, `LIKE` 패턴은 50바이트(`%` 두 개 사이에 한글 16자)까지다. 넘으면 문장이 실패해 요청이 500으로 끝난다. 사람이 입력한 글자로 찾을 때는 `LIKE`가 아니라 `apps/api/src/lib/search.ts`의 `instr` 조건을 쓴다(`%`·`_`도 그 글자 그대로 찾는다). id 목록은 90개씩 나누거나 JSON 하나로 묶어 `json_each`로 푼다.
