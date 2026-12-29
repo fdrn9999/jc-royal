@@ -139,6 +139,7 @@ test('bet sizing toggle: opening and shutting sends nothing, Bet/Raise always be
   await expect(commit).toHaveText(/^(한 번 더|Press again).* 600$/);
   await expect(toggle).toHaveAttribute('aria-expanded', 'false');
   expect(aSent.length).toBe(n);
+  await a.page.waitForTimeout(400); // a sooner press counts as part of the first
   await commit.evaluate((el: HTMLButtonElement) => {
     el.click();
     el.click();
@@ -155,6 +156,8 @@ test('bet sizing toggle: opening and shutting sends nothing, Bet/Raise always be
   // B calls (over half of B's stack: two presses); on A's next turn the sizing starts shut at the new minimum.
   await b.page.waitForTimeout(400);
   await barB.getByRole('button', { name: /^(콜|Call)/ }).click();
+  await expect(barB.getByRole('button', { name: /^(한 번 더|Press again)/ })).toBeVisible();
+  await b.page.waitForTimeout(400);
   await barB.getByRole('button', { name: /^(한 번 더|Press again)/ }).click();
   // The flop: B, first to act after it, has no call to make.
   await expect(barB.getByRole('button', { name: /^(콜|Call|한 번 더|Press again)/ })).toHaveCount(0, { timeout: 10_000 });

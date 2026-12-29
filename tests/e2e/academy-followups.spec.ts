@@ -105,7 +105,10 @@ test('free practice: rule-based bots, any legal action, several hands, still off
         await ((await pass.count()) ? pass.first() : fold).click();
         // A big call asks for a second tap (risky-action guard); confirm it before the arm expires.
         const again = bar.getByRole('button', { name: /^(한 번 더|Press again)/ });
-        if (await again.first().isVisible().catch(() => false)) await again.first().click();
+        if (await again.first().isVisible().catch(() => false)) {
+          await p.waitForTimeout(400); // a sooner press counts as part of the first
+          await again.first().click();
+        }
       }
       await expect(p.getByTestId('free-result')).toBeVisible({ timeout: 1500 });
     }).toPass({ timeout: 60_000 });

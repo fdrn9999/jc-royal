@@ -47,7 +47,7 @@ import { outcomeFor } from '../game/showdown';
 import { wonFrom } from '../game/won';
 import { EndingNote, RecoveryNote } from '../game/RecoveryNote';
 import { realTableOptions, useShortScreen } from '../game/short';
-import { amountChars, TableScene, useBoxSize, useTableLayout, useTableStatus } from '../game/TableScene';
+import { amountChars, StatusText, TableScene, useBoxSize, useTableLayout, useTableStatus } from '../game/TableScene';
 import { RequestError, useTableSocket } from '../game/useTableSocket';
 import { api, ApiError } from '../lib/api';
 import { useAuth } from '../lib/auth';
@@ -1010,7 +1010,7 @@ export function TablePage() {
               // Kept while empty (out of the column's flow, so it takes no gap), so a screen reader hears it as it changes.
               <div className={cx('pointer-events-none rounded-xl text-center text-ink-200', tableStatus.status || tableStatus.sidePots ? 'bg-black/45 px-2 py-1' : 'sr-only')} data-testid="table-status" aria-live="polite">
                 {tableStatus.status ? (
-                  <span className="text-xs tracking-[0.06em]">{tableStatus.status}</span>
+                  <StatusText status={tableStatus.status} counting={tableStatus.counting} />
                 ) : tableStatus.sidePots ? (
                   <span className="block text-[10px] leading-3" data-testid="side-pots">
                     {tableStatus.sidePots}

@@ -3,7 +3,9 @@ import { randomToken, sha256 } from '../../api/src/lib/crypto';
 import { loadSqlite } from '../../api/src/lib/test-sqlite';
 import { challengeWindows } from '@jc/db';
 import { HandEngine } from '@jc/poker-engine';
+import { mttAnswer, mttCall, mttClock, mttSeed, mttStale, type MttCall, type MttState } from './mtt';
 import { flush, roomClock, RoomHarness, type Player } from './room-harness';
+import { toTournamentRow, tournamentJson } from './tournament';
 
 let h: RoomHarness;
 
@@ -19,6 +21,9 @@ afterEach(() => {
   vi.unstubAllGlobals();
   vi.restoreAllMocks();
 });
+
+/** What a tournament takes over from its template. */
+const RULES = 'capacity, min_players, start_stack, levels, level_ms, turn_seconds, tb_enabled, tb_initial_ms, tb_max_ms, tb_unit_ms, tb_refill_hands, tb_refill_ms, min_hands, require_verified, auto_start';
 
 const actor = (...ps: Player[]) => ps.find((p) => p.state.hand && p.state.hand.actorSeat === p.state.you.seatIndex)!;
 
@@ -292,6 +297,56 @@ describe('a wallet movement whose answer was lost', () => {
     await h.alarm();
     expect(a.state.hand).not.toBeNull();
     expect(h.balance('b')).toBe(10_000 - 500);
+  });
+});
+
+describe('open seats while one is held for the head of the waitlist', () => {
+  let left: Player[];
+  /** A full table of six with `waiting` in line; then as many players leave as `open` says. */
+  const freed = async (waiting: string[], open: number) => {
+    const players = [];
+    for (let i = 0; i < 6; i++) players.push(await h.seat(`p${i}`, i));
+    const line = [];
+    for (const id of waiting) {
+      line.push(h.member(id));
+      expect(await line.at(-1)!.send({ t: 'waitlist', join: true, reqId: `waitlist-${id}` })).toMatchObject({ t: 'ack' });
+    }
+    left = players.slice(0, open);
+    for (const [i, p] of left.entries()) expect(await p.send({ t: 'leave', reqId: `leave-request-${i}` })).toMatchObject({ t: 'ack' });
+    return line;
+  };
+  const sit = (p: Player, seatIndex: number) => p.send({ t: 'sit', seatIndex, buyIn: 500, reqId: `sit-request-${p.state.you.userId}-${seatIndex}` });
+  const check = (userId: string) => (h.room as unknown as { seatCheck(id: string): unknown }).seatCheck(userId);
+  /** The seat the control room marks as held. */
+  const heldSeat = () => (h.room as unknown as { room: { reservation: { seatIndex: number } | null } }).room.reservation?.seatIndex;
+
+  it('are for anyone once there are more than members waiting; the last one stays the head\'s', async () => {
+    const [w] = await freed(['w'], 2);
+    expect(w!.state.reservation).toMatchObject({ nickname: 'w' });
+    const [n, m] = [h.member('n'), h.member('m')];
+    for (const p of [n, m]) await p.send({ t: 'sync' });
+    expect(n.state.you.canSit).toBe(true);
+    expect(check('n')).toMatchObject({ ok: true });
+    // Even the very seat the hold was made for: the head may take any open one, and the hold moves to one that is left.
+    expect(heldSeat()).toBe(1);
+    expect(await sit(n, 1)).toMatchObject({ t: 'ack' });
+    expect(heldSeat()).toBe(0);
+    expect(m.state.you.canSit).toBe(false);
+    expect(check('m')).toEqual({ ok: false, code: 'seat_taken' });
+    expect(await sit(m, 0)).toMatchObject({ t: 'error', code: 'seat_taken' });
+    expect(w!.state).toMatchObject({ reservation: { nickname: 'w' }, waitlist: ['w'], you: { canSit: true } });
+    expect(await sit(w!, 0)).toMatchObject({ t: 'ack' });
+    expect(w!.state).toMatchObject({ reservation: null, waitlist: [] });
+  });
+
+  it('are for the next in line too, as far as they go', async () => {
+    const [w, x, y] = await freed(['w', 'x', 'y'], 2);
+    expect(w!.state.reservation).toMatchObject({ nickname: 'w' });
+    expect([w!, x!, y!].map((p) => p.state.you.canSit)).toEqual([true, true, false]);
+    expect(await sit(y!, 1)).toMatchObject({ t: 'error', code: 'seat_taken' });
+    expect(await sit(x!, 1)).toMatchObject({ t: 'ack' });
+    expect(w!.state).toMatchObject({ reservation: { nickname: 'w' }, waitlist: ['w', 'y'], you: { canSit: true } });
+    expect(y!.state.you.canSit).toBe(false);
   });
 });
 
@@ -724,7 +779,6 @@ describe("a private tournament's table", () => {
 });
 
 describe('a Sit & Go played at its table', () => {
-  const RULES = 'capacity, min_players, start_stack, levels, level_ms, turn_seconds, tb_enabled, tb_initial_ms, tb_max_ms, tb_unit_ms, tb_refill_hands, tb_refill_ms, min_hands, require_verified, auto_start';
   const PUSH = /INTO notification_events/;
   const BADGE = /INTO user_badges[^;]*tournament_win/;
   const winner = () => h.db.prepare('SELECT status, winner_id AS w, finished_at AS at FROM tournaments').all()[0] as { status: string; w: string; at: number };
@@ -874,5 +928,136 @@ describe("a multi-table tournament's table woken by its coordinator", () => {
     expect(h.storage.alarm).not.toBeNull();
     expect(h.storage.alarm! - Date.now()).toBeGreaterThan(0);
     expect(h.storage.alarm! - Date.now()).toBeLessThanOrEqual(15_000);
+  });
+});
+
+describe("a multi-table tournament's table that restarts while its coordinator answers", () => {
+  /** The coordinator, by its own rules (mtt.ts): it has two tables, this one (t-1) and t-2. */
+  let s: MttState;
+  let asked: number[];
+  let players: Map<string, Player>;
+  const call = (c: MttCall) => mttCall(s, c, Date.now(), () => 0);
+  const mtt = () => (h.storage.map.get('room') as { mtt: { due: boolean } }).mtt;
+  const issues = async () => ((await (await h.internal('monitor')).json()) as { issues: string[] }).issues;
+  const tableStatus = () => h.db.prepare(`SELECT status AS s FROM tables WHERE id = 't-1'`).all()[0]!.s;
+  const seated = () => [...players].filter(([, p]) => p.state.you.seatIndex !== null).map(([id, p]) => [id, p.state.you.seatIndex]);
+  const inCoordinator = () => Object.values(s.players).filter((p) => p.table === 't-1' && !p.moving).map((p) => [p.userId, p.seat]);
+
+  async function begin(here: string[], there: string[]) {
+    h = new RoomHarness({ turnSeconds: 20 });
+    asked = [];
+    players = new Map([...here, ...there].map((id) => [id, h.member(id)]));
+    const entries = [...here.map((id, i) => [id, 't-1', i]), ...there.map((id, i) => [id, 't-2', i])];
+    h.db.exec(`INSERT INTO tables (id, name, max_seats, small_blind, big_blind, min_buy_in, max_buy_in, turn_seconds) VALUES ('t-2', 't', 6, 5, 10, 100, 1000, 20);
+      UPDATE tables SET room_type = 'tournament', tournament_id = 'tn-1';
+      INSERT INTO tournaments (id, name, template_id, status, format, table_seats, ${RULES})
+        SELECT 'tn-1', 'cup', id, 'running', 'mtt', 6, ${RULES} FROM tournament_templates WHERE id = 'sng-6-default';
+      INSERT INTO tournament_entries (tournament_id, user_id, status, table_id, seat_index, stack, registered_at)
+        VALUES ${entries.map(([id, table, seat]) => `('tn-1', '${id}', 'playing', '${table}', ${seat}, 1500, 1)`).join(', ')}`);
+    const row = toTournamentRow(h.db.prepare(`SELECT (${tournamentJson(`tn.id = 'tn-1'`)}) AS t`).all()[0]!.t as string)!;
+    s = mttSeed(row, [{ id: 't-1', open: true }, { id: 't-2', open: true }], 6, Date.now());
+    mttClock(s, true, Date.now());
+    h.coordinator = async (c) => {
+      asked.push(c.applied);
+      call(c);
+      return { ...mttAnswer(s, 't-1'), seq: s.tables['t-1']!.seq };
+    };
+  }
+
+  /** The room is gone at the `n`th write of `fn` (not kept), and one woken from what it had stored takes over. False: `fn` was done before. */
+  async function crashAt(n: number, fn: () => Promise<unknown>): Promise<boolean> {
+    let writes = 0;
+    const put = h.storage.put.bind(h.storage);
+    const gone = new Promise<boolean>((resolve) => {
+      h.storage.put = (...a: Parameters<typeof put>) => (++writes < n ? put(...a) : (resolve(true), new Promise<never>(() => undefined)));
+    });
+    const crashed = await Promise.race([gone, fn().then(() => false)]);
+    h.storage.put = put;
+    if (crashed) await h.wake();
+    return crashed;
+  }
+
+  /** What wakes a table by itself, until `done`: its alarm, and the coordinator's for tables it knows to be behind. */
+  async function later(done: () => boolean) {
+    for (let i = 0; i < 12 && !done(); i++) {
+      if (h.storage.alarm !== null) await h.alarm();
+      if (mttStale(s).includes('t-1')) await h.internal('mtt-poke');
+    }
+  }
+
+  /** The final table (a, b) waits for c, who has now left t-2: seats are drawn, and the coordinator wakes it. */
+  async function finalTableDrawn() {
+    await begin(['a', 'b'], ['c']);
+    call({ table: 't-2', applied: 0 });
+    await h.wake();
+    await h.internal('mtt-poke');
+    expect([seated().length, s.final]).toEqual([2, { table: 't-1', drawn: false }]);
+    expect(call({ table: 't-2', applied: s.tables['t-2']!.rev })).toEqual(['t-1']);
+  }
+
+  it('seats who was moved here, once, and deals: wherever the restart came', async () => {
+    const stuck: number[] = [];
+    let n = 1;
+    for (; ; n++) {
+      await finalTableDrawn();
+      const crashed = await crashAt(n, () => h.internal('mtt-poke'));
+      await later(() => !!players.get('c')!.ws.sent.length && !!players.get('c')!.state.hand);
+      if (seated().length === 3) expect(seated()).toEqual(inCoordinator());
+      else stuck.push(n);
+      if (!crashed) break;
+    }
+    expect(n).toBeGreaterThan(2);
+    expect(stuck).toEqual([]);
+  });
+
+  it('closes once it is broken up and empty: wherever the restart came', async () => {
+    const stuck: number[] = [];
+    let n = 1;
+    for (; ; n++) {
+      await begin(['a'], ['b', 'c']);
+      const crashed = await crashAt(n, () => h.wake());
+      await later(() => tableStatus() === 'closed');
+      if (tableStatus() !== 'closed') stuck.push(n);
+      expect(s.players.a).toMatchObject({ table: 't-2', moving: null });
+      if (!crashed) break;
+    }
+    expect(n).toBeGreaterThan(2);
+    expect(stuck).toEqual([]);
+  });
+
+  it('asks once for an answer that changes nothing, and not at all while a hand is played', async () => {
+    await begin(['a', 'b'], ['c']);
+    call({ table: 't-2', applied: 0 });
+    await h.wake();
+    await h.internal('mtt-poke');
+    const n = asked.length;
+    // The final table waits for c, whose own table has not let them go yet.
+    await h.internal('mtt-poke');
+    expect([asked.length, mtt().due, h.storage.alarm, await issues()]).toEqual([n + 1, false, null, []]);
+
+    call({ table: 't-2', applied: s.tables['t-2']!.rev });
+    await h.internal('mtt-poke');
+    await later(() => !!players.get('c')!.state.hand);
+    const dealt = asked.length;
+    await h.internal('mtt-poke');
+    expect([asked.length, mtt().due, await issues()]).toEqual([dealt, false, []]);
+  });
+
+  it('asks one question at a time: no answer is taken on after a newer one', async () => {
+    await finalTableDrawn();
+    const answer = h.coordinator!;
+    const n = asked.length;
+    let release = () => undefined as void;
+    h.coordinator = async (c) => {
+      const a = await answer(c);
+      if (asked.length === n + 1) await new Promise<void>((r) => (release = r));
+      return a;
+    };
+    const both = [h.internal('mtt-poke'), h.internal('mtt-poke')];
+    await flush();
+    expect(asked.length).toBe(n + 1);
+    release();
+    await Promise.all(both);
+    expect([asked.length, seated()]).toEqual([n + 2, inCoordinator()]);
   });
 });

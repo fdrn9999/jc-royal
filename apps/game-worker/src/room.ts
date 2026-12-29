@@ -97,6 +97,7 @@ import {
   muckOf,
   mustRefuse,
   nextBankRules,
+  openSeatFor,
   openSeats,
   OVERDUE_MS,
   revealedSeats,
@@ -1133,13 +1134,9 @@ export class TableRoom extends DurableObject<Env> {
     if (this.room.seats[seatIndex] || handHolds(this.hand, seatIndex)) throw new CommandError('seat_taken', 'seat taken');
   }
 
-  /** A held reservation or a waitlist that covers every open seat keeps others out. */
+  /** Members waiting before `userId` who cover every open seat keep them out. */
   private assertNoWaitlistPriority(userId: string) {
-    const res = this.room.reservation;
-    if (res && res.until > Date.now() && res.userId !== userId) throw new CommandError('seat_taken', 'a seat is reserved for the waitlist');
-    if (!res && this.room.waitlist.length > 0 && this.room.waitlist[0]!.userId !== userId && openSeats(this.room, this.hand) <= this.room.waitlist.length) {
-      throw new CommandError('seat_taken', 'waitlist has priority');
-    }
+    if (!openSeatFor(this.room, this.hand, userId)) throw new CommandError('seat_taken', 'waitlist has priority');
   }
 
   /**
@@ -1214,6 +1211,9 @@ export class TableRoom extends DurableObject<Env> {
     const guard = signInGuard(a.sessionId);
     // Reserve the seat durably before touching the wallet (crash safety).
     this.room.seats[seatIndex] = seat;
+    // Taken by someone else (`openSeatFor`): the hold is for one of the seats left.
+    const held = this.room.reservation;
+    if (held?.seatIndex === seatIndex && held.userId !== a.userId) held.seatIndex = this.room.seats.findIndex((s, i) => !s && !handHolds(this.hand, i));
     await this.save();
     // If this throws, the outcome is unknown: the seat stays pending and the retry alarm asks the ledger
     // (recoverPendingSeats).
@@ -2232,15 +2232,21 @@ export class TableRoom extends DurableObject<Env> {
 
   /**
    * Calls the tournament's coordinator (coordinator.ts) between hands, with the last hand's report and the roster this
-   * table last seated, and seats what it answers. A call that fails stays due (`unfinishedWork` retries it) and the
-   * table deals nothing until one is answered. A table that let players go calls again at once, so they can sit down at
-   * their new table.
+   * table last seated, and seats what it answers. A call stays due from before it is made until its answer is kept
+   * (`unfinishedWork` retries it): the coordinator takes a table it answered as told and does not wake it for that again,
+   * whether the answer failed or the room restarted before it kept it. The table deals nothing until one is answered. A
+   * table that let players go calls again at once, so they can sit down at their new table.
    */
   private async mttSync(): Promise<boolean> {
     const m = this.room.mtt;
     const tn = this.room.tourney;
     if (!m || !tn || !this.tableId || (this.hand && !this.hand.isSettled)) return false;
     for (let pass = 0; pass < 3; pass++) {
+      if (!m.due) {
+        m.due = true;
+        await this.save();
+        await this.schedule();
+      }
       const read = ++this.maintReads;
       let a: MttAnswer & { seq: number; maintenance?: Maintenance | null };
       try {
@@ -2254,10 +2260,6 @@ export class TableRoom extends DurableObject<Env> {
         if (!res.ok) throw new Error(`coordinator: ${res.status}`);
         a = await res.json();
       } catch (e) {
-        if (!m.due) {
-          m.due = true;
-          await this.save();
-        }
         this.fault('tournament coordinator call failed; will retry', e);
         return false;
       }
@@ -2267,6 +2269,7 @@ export class TableRoom extends DurableObject<Env> {
       if (a.maintenance !== undefined && this.takeMaint(a.maintenance, read)) void this.run(() => this.maintenanceChanged());
       this.broadcast(cues);
       if ((a.closed || a.status === 'aborted') && !this.room.closing) {
+        m.due = false;
         await this.beginClose();
         return true;
       }
@@ -2324,7 +2327,8 @@ export class TableRoom extends DurableObject<Env> {
     m.tables = a.tables;
     if (m.report && (a.seq >= m.report.seq || a.status !== 'running')) m.report = null;
     m.ready = !a.hold && !m.report;
-    m.due = false;
+    // An answer that closes the table is done with once the close has begun (kept with it, in `mttSync`).
+    m.due = (a.closed || a.status === 'aborted') && !this.room.closing;
     return cues;
   }
 

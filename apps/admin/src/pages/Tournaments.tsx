@@ -446,6 +446,8 @@ interface Entry {
   eliminatedHand: number | null;
   updatedAt: number;
   connected: boolean | null;
+  /** Of a multi-table tournament: the table the entrant sits at. */
+  tableId?: string | null;
 }
 interface LiveSeat { seatIndex: number; userId: string; nickname: string; stack: number; connected: boolean; sittingOut: boolean; inHand: boolean; timeouts: number; timeBank: { ms: number } | null }
 interface Live { answered: boolean; handInProgress: boolean | null; handNumber: number | null; connections: number | null; issues: string[]; seats: LiveSeat[]; alarmAt: number | null }
@@ -453,7 +455,9 @@ interface HistoryItem { id: string; action: string; outcome: 'ok' | 'failed'; cr
 interface CoordTable { id: string; broken: boolean; players: number; leaving: number; behind: boolean; hands: number }
 /** A multi-table tournament's coordinator as it answered this load (null: not yet started; false: it did not answer). */
 interface Coordinator { answered: boolean | null; level?: number; paused?: boolean; hands?: number; playersLeft?: number; final?: { table: string; drawn: boolean } | null; tables?: CoordTable[] }
-interface DetailData { now: number; tournament: DetailRow; entries: Entry[]; live: Live | null; coordinator?: Coordinator; history: HistoryItem[] }
+/** One of its tables by D1, with its room as it answered this load (null: a closed table's is not asked). */
+interface MttTable { id: string; status: string; lastAt: number | null; room: { answered: boolean; handInProgress: boolean | null; handNumber: number | null; connections: number | null; seated: number | null; away: number | null; issues: string[] } | null }
+interface DetailData { now: number; tournament: DetailRow; entries: Entry[]; live: Live | null; coordinator?: Coordinator; tables?: MttTable[]; history: HistoryItem[] }
 
 type Act = 'close' | 'open' | 'start' | 'cancel' | 'pause' | 'resume' | 'abort' | 'recover';
 /** What each control asks: a reason (required, optional or none) and, to abort, the name typed again. */
@@ -604,7 +608,7 @@ export function TournamentDetailPage() {
   if (r.status === 'running') actions.push(btn(r.pauseRequested ? 'resume' : 'pause', r.pauseRequested ? 'gold' : 'outline'), btn('recover'), btn('abort', 'danger'));
   if ((r.status === 'finished' || r.status === 'aborted') && r.tableId && r.tableStatus && r.tableStatus !== 'closed') actions.push(btn('recover'));
   // A multi-table one has no single table: its tables are asked again while one is left open or the coordinator was silent.
-  if ((r.status === 'finished' || r.status === 'aborted') && r.mtt && (data.coordinator?.answered === false || !!data.coordinator?.tables?.some((x) => !x.broken))) actions.push(btn('recover'));
+  if ((r.status === 'finished' || r.status === 'aborted') && r.mtt && ((!!r.tableStatus && r.tableStatus !== 'closed') || data.coordinator?.answered === false || !!data.coordinator?.tables?.some((x) => !x.broken))) actions.push(btn('recover'));
   const ended = r.status === 'finished' || r.status === 'cancelled' || r.status === 'aborted';
   return (
     <div className="flex flex-col gap-6">
@@ -668,7 +672,7 @@ export function TournamentDetailPage() {
         <EntriesTable entries={data.entries} running={r.status === 'running'} />
       </Panel>
       {data.live && <LivePanel live={data.live} tableId={r.tableId} tableStatus={r.tableStatus} />}
-      {data.coordinator && data.coordinator.answered !== null && <CoordinatorPanel c={data.coordinator} />}
+      {data.coordinator && data.coordinator.answered !== null && <CoordinatorPanel c={data.coordinator} tables={data.tables} ended={ended} />}
       <Panel title={t('audit')} actions={<Link to={`/audit?targetType=tournament&targetId=${encodeURIComponent(r.id)}`} className="text-sm text-gold-300 hover:underline" data-testid="tn-audit-link">{t('tnAllHistory')} →</Link>}>
         <HistoryTable items={data.history} />
       </Panel>
@@ -731,7 +735,7 @@ function EntriesTable({ entries, running }: { entries: Entry[]; running: boolean
               {running && e.status === 'playing' && e.connected === false && <Badge className="ml-1">{t('offline')}</Badge>}
             </td>
             <td className={td}><Badge tone={ENTRY_TONE[e.status]}>{tnEntryStatusLabel(t, e.status)}</Badge></td>
-            <td className={`${td} font-mono max-sm:text-right`}>{e.seat === null ? '—' : `#${e.seat + 1}`}</td>
+            <td className={`${td} font-mono max-sm:text-right`}>{e.seat === null ? '—' : `${e.tableId ? `${t('tnTableN', { n: e.tableId.split('-').pop()! })} · ` : ''}#${e.seat + 1}`}</td>
             <td className={`${td} font-mono`}>{e.stack === null ? '—' : formatChips(e.stack)}</td>
             <td className={`${td} font-mono max-sm:text-right`}>{e.place === null ? '—' : t('tnPlaceN', { n: e.place })}</td>
             <td className={`${td} text-xs text-ink-400 max-sm:col-span-2`}>
@@ -784,34 +788,55 @@ function LivePanel({ live, tableId, tableStatus }: { live: Live; tableId: string
   );
 }
 
-/** A multi-table tournament's tables as its coordinator answered: players seated, moves under way, a table behind. No card. */
-function CoordinatorPanel({ c }: { c: Coordinator }) {
-  const { t } = useT();
+/**
+ * A multi-table tournament's tables: what its coordinator answered (players seated, moves under way, a table behind), and
+ * what D1 and each room say, also while the coordinator is silent (an older api sends the coordinator's view only). No card.
+ */
+function CoordinatorPanel({ c, tables, ended }: { c: Coordinator; tables?: MttTable[]; ended: boolean }) {
+  const { t, locale } = useT();
+  const rows: { id: string; x?: CoordTable; d1?: MttTable }[] = tables
+    ? tables.map((d1) => ({ id: d1.id, d1, x: c.tables?.find((x) => x.id === d1.id) }))
+    : (c.tables ?? []).map((x) => ({ id: x.id, x }));
   return (
     <Panel title={t('tnCoordinator')}>
       <div className="flex flex-col gap-3 text-sm" data-testid="tn-coordinator" data-answered={c.answered}>
         {!c.answered ? (
           <p className="text-danger">{t('tnCoordSilent')}</p>
         ) : (
-          <>
-            <p>{t('tnCoordLine', { left: c.playersLeft ?? 0, hands: c.hands ?? 0, level: (c.level ?? 0) + 1 })}{c.final?.drawn ? ` · ${t('tnFinalTable')}` : ''}</p>
-            <ul className="divide-y divide-white/5">
-              {(c.tables ?? []).map((x) => (
-                <li key={x.id} className="flex justify-between gap-2 py-1.5" data-testid="tn-coord-table" data-broken={x.broken}>
-                  <span className="flex min-w-0 flex-wrap items-center gap-1">
-                    {x.broken ? <span className="font-mono text-ink-400">{x.id}</span> : <Link to={`/tables/${x.id}`} className="font-mono text-gold-300 hover:underline">{x.id}</Link>}
-                    {x.broken && <Badge>{t('tnTableBroken')}</Badge>}
-                    {c.final?.table === x.id && <Badge tone="gold">{t('tnFinalTable')}</Badge>}
-                    {x.leaving > 0 && <Badge tone="gold">{t('tnLeavingN', { n: x.leaving })}</Badge>}
-                    {x.behind && <Badge tone="red">{t('tnTableBehind')}</Badge>}
-                  </span>
-                  <span className="shrink-0 text-ink-300">{t('tnCoordTableLine', { n: x.players, hands: x.hands })}</span>
-                </li>
-              ))}
-            </ul>
-            <p className="text-xs text-ink-400">{t('tnCoordNote')}</p>
-          </>
+          <p>{t('tnCoordLine', { left: c.playersLeft ?? 0, hands: c.hands ?? 0, level: (c.level ?? 0) + 1 })}{c.final?.drawn ? ` · ${t('tnFinalTable')}` : ''}</p>
         )}
+        {rows.length > 0 && (
+          <ul className="divide-y divide-white/5">
+            {rows.map(({ id, x, d1 }) => {
+              const closed = d1 ? d1.status === 'closed' : !!x?.broken;
+              return (
+                <li key={id} className="flex flex-col gap-1 py-1.5" data-testid="tn-coord-table" data-broken={x?.broken ?? closed}>
+                  <div className="flex justify-between gap-2">
+                    <span className="flex min-w-0 flex-wrap items-center gap-1">
+                      {closed ? <span className="font-mono text-ink-400">{id}</span> : <Link to={`/tables/${id}`} className="font-mono text-gold-300 hover:underline">{id}</Link>}
+                      {x?.broken && <Badge>{t('tnTableBroken')}</Badge>}
+                      {d1 && !closed && (x?.broken || ended) && <Badge tone="red">{t('tnTableNotClosed')}</Badge>}
+                      {c.final?.table === id && <Badge tone="gold">{t('tnFinalTable')}</Badge>}
+                      {!!x?.leaving && <Badge tone="gold">{t('tnLeavingN', { n: x.leaving })}</Badge>}
+                      {x?.behind && <Badge tone="red">{t('tnTableBehind')}</Badge>}
+                    </span>
+                    {x && <span className="shrink-0 text-ink-300">{t('tnCoordTableLine', { n: x.players, hands: x.hands })}</span>}
+                  </div>
+                  {d1?.room && !d1.room.answered && <p className="text-xs text-danger">{t('tnRoomSilent')}</p>}
+                  {d1?.room?.answered && (
+                    <p className="text-xs text-ink-300">
+                      {t('tnLiveLine', { hand: d1.room.handNumber ?? 0, state: d1.room.handInProgress ? t('inHand') : t('idleState'), ws: d1.room.connections ?? 0 })}
+                      {!!d1.room.away && ` · ${t('tnAwayOf', { n: d1.room.away, total: d1.room.seated ?? 0 })}`}
+                    </p>
+                  )}
+                  {!closed && !ended && !!d1?.lastAt && <p className="text-xs text-ink-400">{t('tnLastProgress', { time: formatDate(d1.lastAt, locale) })}</p>}
+                  {d1?.room?.issues.map((i) => <p key={i} className="flex items-start gap-2 text-xs text-danger"><span aria-hidden>●</span><span>{tableIssueLabel(t, i)}</span></p>)}
+                </li>
+              );
+            })}
+          </ul>
+        )}
+        <p className="text-xs text-ink-400">{t('tnCoordNote')}</p>
       </div>
     </Panel>
   );
