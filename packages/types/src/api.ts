@@ -2,6 +2,7 @@ import { z } from 'zod';
 import type { PublicRole } from './social';
 import type { VipColor } from './vip';
 import { PushConsentSchema } from './notifications';
+import { passwordOk } from './password';
 import { BOT_TABLE_STYLES, type BotTableStyle } from './bots';
 import { BOT_LEVELS, SUPPORTED_MAX_SEATS, type BotLevel } from './table';
 import { BGM_IDS, DEFAULT_BGM } from './bgm';
@@ -9,15 +10,6 @@ import { BGM_IDS, DEFAULT_BGM } from './bgm';
 export const NICKNAME_RE = /^[\p{L}\p{N}_]{2,16}$/u;
 
 export const EmailSchema = z.string().trim().toLowerCase().email().max(254);
-/** New-password policy. The API enforces it and the web forms show it as a live checklist. */
-export const PASSWORD_RULES = [
-  { id: 'length', test: (p: string) => p.length >= 8 },
-  // Any English letter; upper and lower case are not both required.
-  { id: 'letter', test: (p: string) => /[A-Za-z]/.test(p) },
-  { id: 'digit', test: (p: string) => /[0-9]/.test(p) },
-  { id: 'special', test: (p: string) => /[!-\/:-@\[-`{-~]/.test(p) },
-] as const;
-export const passwordOk = (p: string) => PASSWORD_RULES.every((r) => r.test(p));
 export const PasswordSchema = z.string().max(128).refine(passwordOk, 'password must have 8+ characters with a letter, a digit and a symbol');
 export const NicknameSchema = z.string().trim().regex(NICKNAME_RE);
 
