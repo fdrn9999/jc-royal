@@ -431,6 +431,7 @@ function spill(p: Page) {
       text: btn.textContent!.replace(/\s+/g, ' ').trim(),
       size: `${Math.round(b.width)}x${Math.round(b.height)}`,
       faces: lines.map((s) => getComputedStyle(s).fontSize),
+      letters: lines.map((s) => getComputedStyle(s).textRendering),
       container: getComputedStyle(btn).containerType,
       caption: caption ? `${caption.textContent} ${getComputedStyle(caption).fontSize}` : '',
       captionFace: caption ? parseFloat(getComputedStyle(caption).fontSize) : null,
@@ -507,7 +508,7 @@ test('Bet/Raise의 긴 BB 금액: 좁은 가로 열, 320px 휴대폰, 데스크�
     { name: '1366x768', viewport: { width: 1366, height: 768 } },
     { name: '1366x768', viewport: { width: 1366, height: 768 }, locale: 'en' },
   ];
-  const seen: { screen: string; state: string; text: string; size: string; faces: string[]; container: string; caption: string; captionFace: number | null; chips: string | null; out: string[] }[] = [];
+  const seen: { screen: string; state: string; text: string; size: string; faces: string[]; letters: string[]; container: string; caption: string; captionFace: number | null; chips: string | null; out: string[] }[] = [];
   const deep: { screen: string; text: string; size: string; h: number; drawn: { face: number; rows: number }[]; out: string[] }[] = [];
 
   for (const sc of screens) {
@@ -574,7 +575,7 @@ test('Bet/Raise의 긴 BB 금액: 좁은 가로 열, 320px 휴대폰, 데스크�
           ['411,522 BB', '(1,234,566)'],
           ['133,333,333.33 BB', '(400,000,000)'],
         ]
-      : [['411,522 BB (1,234,566)'], ['133,333,333.33 BB (400,000,000)']];
+      : [['3,333.67 BB (10,001)'], ['411,522 BB (1,234,566)'], ['133,333,333.33 BB (400,000,000)']];
     deep.push(...(await deepButton(p, cases, touch ? 11 : 14)).map((d) => ({ screen: tag, ...d })));
     await press(commit); // half the stack or more: armed, nothing sent
     await expect(commit).toHaveText(/^(한 번 더|Confirm|Press again)/);
@@ -628,6 +629,8 @@ test('Bet/Raise의 긴 BB 금액: 좁은 가로 열, 320px 휴대폰, 데스크�
     // Only a refused amount typed far past the most may make it taller: the chips under it wrap, kept inside it.
     if (s.state.startsWith('huge')) expect(Number(s.size.split('x')[1]), `${s.screen} ${s.state}: Bet/Raise at 48px or more`).toBeGreaterThanOrEqual(48);
     else expect(s.size, `${s.screen} ${s.state}: Bet/Raise stays 48px high`).toMatch(/x48$/);
+    // Its amount is set by the width of its letters: rounded to whole pixels, as Chrome on Linux does, twenty of them wrap.
+    for (const l of s.letters) expect(l, `${s.screen} ${s.state}: the amount’s letters keep their width`).toBe('geometricprecision');
     for (const f of s.faces) expect(parseFloat(f), `${s.screen} ${s.state}: an amount line of ${f}`).toBeGreaterThanOrEqual(MIN_FACE - 0.01);
     if (s.captionFace !== null) expect(s.captionFace, `${s.screen} ${s.state}: the line under it`).toBeGreaterThanOrEqual(MIN_FACE - 0.01);
   }
@@ -640,7 +643,7 @@ test('Bet/Raise의 긴 BB 금액: 좁은 가로 열, 320px 휴대폰, 데스크�
   for (const d of deep) {
     expect(d.out, `${d.screen} ${d.text}`).toEqual([]);
     for (const x of d.drawn) expect(x.face, `${d.screen} ${d.text}`).toBeGreaterThanOrEqual(MIN_FACE - 0.01);
-    if (d.text.includes('1,234,566')) expect(d.h, `${d.screen} ${d.text}`).toBe(48);
+    if (/\((10,001|1,234,566)\)/.test(d.text)) expect(d.h, `${d.screen} ${d.text}`).toBe(48);
   }
 
   await page.goto('/table/e2e-deep');
