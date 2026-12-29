@@ -169,6 +169,39 @@ describe('private tournaments', () => {
     expect(errCode(await g.client.post('/api/tournaments/join', { code: renewed.body.code }))).toBe('tournament_code_invalid');
   }, 120_000);
 
+  it('is hidden again from someone invited once they or the host block the other, but not from who is in it', async () => {
+    const [a, b, c, d] = await Promise.all([newUser(), newUser(), newUser(), newUser()]);
+    const { id } = await host(a);
+    for (const u of [b, c, d]) {
+      await befriend(a, u);
+      expect((await a.client.post(`/api/tournaments/${id}/invite`, { userId: u.me.id })).status).toBe(201);
+      expect((await detail(u, id)).status).toBe(200);
+      expect((await invites(u))[0]).toMatchObject({ state: 'open' });
+    }
+    expect((await d.client.post(`/api/tournaments/${id}/register`)).status).toBe(200);
+
+    expect((await a.client.req('PUT', `/api/blocks/${b.me.id}`)).status).toBe(200);
+    expect((await c.client.req('PUT', `/api/blocks/${a.me.id}`)).status).toBe(200);
+    for (const [who, u] of [['blocked by the host', b], ['blocked the host', c]] as const) {
+      expect([who, await listed(u, id)]).toEqual([who, undefined]);
+      expect([who, (await detail(u, id)).status]).toEqual([who, 404]);
+      const r = await u.client.post(`/api/tournaments/${id}/register`);
+      expect([who, r.status, errCode(r)]).toEqual([who, 404, 'tournament_not_found']);
+    }
+    // The bell offers no way in either: over for who was blocked (as when it is full or cancelled), gone for who blocked.
+    expect((await invites(b)).map((i) => i.state)).toEqual(['expired']);
+    expect(await invites(c)).toEqual([]);
+
+    // Registered before the block: still in it, and it stays theirs to see.
+    expect((await a.client.req('PUT', `/api/blocks/${d.me.id}`)).status).toBe(200);
+    expect((await detail(d, id)).body).toMatchObject({ me: { status: 'registered' }, registered: 2 });
+
+    // The block taken back: the invite was never withdrawn.
+    expect((await a.client.req('DELETE', `/api/blocks/${b.me.id}`)).status).toBe(200);
+    expect((await detail(b, id)).status).toBe(200);
+    expect((await invites(b))[0]).toMatchObject({ state: 'open' });
+  }, 60_000);
+
   it('plays on a table its players alone may enter, and stays out of the official records', async () => {
     const [a, b, c, outsider] = await Promise.all([newUser(), newUser(), newUser(), newUser()]);
     const { id, code } = await host(a);

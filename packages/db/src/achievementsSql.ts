@@ -8,7 +8,7 @@
  * - After each recorded hand (apps/game-worker/src/settlement.ts, tried a few more times when it fails, like the hand
  *   statistics): the hand's members only, from their row of that hand. A made hand counts only when it was face up for
  *   the table (shown, or a showdown recorded before mucking existed): a mucked hand stays private.
- * - After a tournament's finish (apps/game-worker/src/tournament.ts): its winner.
+ * - After a tournament's finish (apps/game-worker/src/tournament.ts, a Sit & Go's tried a few more times too): its winner.
  * - Daily (apps/api/src/lib/housekeeping.ts, before old active days are deleted): seven days in a row of use.
  * - Migration 0042 gave the same for the hands and tournaments recorded before.
  *
@@ -17,7 +17,7 @@
 
 const INSERT = 'INSERT OR IGNORE INTO user_badges (user_id, badge, awarded_at)';
 const MEMBER = 'JOIN users u ON u.id = hp.user_id AND u.is_bot = 0';
-/** A hand may be counted, or counted again, after one of its members withdrew, which deleted what they had (POST /api/auth/me/delete). */
+/** A hand or a tournament's finish may be counted, or counted again, after one of its members withdrew, which deleted what they had (POST /api/auth/me/delete). */
 const STILL_MEMBER = `${MEMBER} AND u.status != 'deleted'`;
 
 /** For user_badges: a hand counted after later ones (it reached D1, or its count did, only on another try) sets the time back. */
@@ -51,7 +51,7 @@ export const ACHIEVEMENT_HAND_SQL: readonly string[] = [
 
 /** The winner of a finished tournament (`?1`); not of a private one, which is no official record (docs/TOURNAMENT.md "비공개 대회"). */
 export const ACHIEVEMENT_TOURNAMENT_SQL = `${INSERT}
-  SELECT t.winner_id, 'play:tournament_win', t.finished_at FROM tournaments t JOIN users u ON u.id = t.winner_id AND u.is_bot = 0
+  SELECT t.winner_id, 'play:tournament_win', t.finished_at FROM tournaments t JOIN users u ON u.id = t.winner_id AND u.is_bot = 0 AND u.status != 'deleted'
    WHERE t.id = ?1 AND t.status = 'finished' AND t.finished_at IS NOT NULL AND t.is_private = 0`;
 
 /**

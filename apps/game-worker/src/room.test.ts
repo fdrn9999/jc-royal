@@ -665,6 +665,130 @@ describe("a private tournament's table", () => {
   });
 });
 
+describe('a Sit & Go played at its table', () => {
+  const RULES = 'capacity, min_players, start_stack, levels, level_ms, turn_seconds, tb_enabled, tb_initial_ms, tb_max_ms, tb_unit_ms, tb_refill_hands, tb_refill_ms, min_hands, require_verified, auto_start';
+  const PUSH = /INTO notification_events/;
+  const BADGE = /INTO user_badges[^;]*tournament_win/;
+  const winner = () => h.db.prepare('SELECT status, winner_id AS w, finished_at AS at FROM tournaments').all()[0] as { status: string; w: string; at: number };
+  const wins = () => h.db.prepare(`SELECT user_id AS u, awarded_at AS at FROM user_badges WHERE badge = 'play:tournament_win'`).all();
+  const pushes = () => h.db.prepare(`SELECT user_id AS u FROM notification_events WHERE type = 'tournament_result' ORDER BY 1`).all().map((r) => r.u);
+  const tableStatus = () => h.db.prepare('SELECT status AS s FROM tables').all()[0]!.s;
+  const lastIssue = () => h.db.prepare('SELECT last_issue AS s FROM tables').all()[0]!.s;
+  const issues = async () => ((await (await h.internal('monitor')).json()) as { issues: string[] }).issues;
+
+  /** Members who want every push, 1,500 chips each, at the table of a tournament everybody may see. */
+  async function begin(...ids: string[]): Promise<Player[]> {
+    const players = ids.map((id) => h.member(id));
+    h.db.exec(`UPDATE tables SET room_type = 'tournament' WHERE id = 't-1';
+      INSERT INTO tournaments (id, name, table_id, template_id, status, ${RULES})
+        SELECT 'tn-1', 'cup', 't-1', id, 'running', ${RULES} FROM tournament_templates WHERE id = 'sng-6-default';
+      INSERT INTO tournament_entries (tournament_id, user_id, status, seat_index, stack, registered_at) VALUES ${ids.map((id, i) => `('tn-1', '${id}', 'playing', ${i}, 1500, 1)`).join(', ')};
+      INSERT INTO notification_settings (user_id, service, night) VALUES ${ids.map((id) => `('${id}', 1, 1)`).join(', ')};
+      INSERT INTO push_subscriptions (id, user_id, session_id, endpoint, endpoint_hash, p256dh, auth)
+        SELECT 'p-' || id, id, 's-' || id, 'https://push.test/' || id, id, 'k', 'k' FROM users WHERE id IN (${ids.map((id) => `'${id}'`).join(', ')})`);
+    await h.internal('reload');
+    return players;
+  }
+  /** All in, hand after hand, until one of them has every chip; with three in, the third folds. `each`: after every step. */
+  async function playOut(players: Player[], each: () => Promise<void> = async () => undefined) {
+    const next = () => players.find((p) => p.state.hand?.actorSeat != null && p.state.hand.actorSeat === p.state.you.seatIndex);
+    for (let i = 0; i < 100 && winner().status === 'running'; i++) {
+      await h.alarm();
+      await each();
+      for (let p = next(); p; p = next()) {
+        const folds = p === players[2] && players.every((x) => x.state.you.seatIndex !== null);
+        const r = await p.act(folds ? 'fold' : 'allin');
+        if (r?.t === 'error') expect(await p.act('call')).toMatchObject({ t: 'ack' });
+        await each();
+      }
+    }
+    expect(winner().status).toBe('finished');
+  }
+
+  it('gives the achievement and queues the pushes at once when D1 takes them', async () => {
+    await playOut(await begin('a', 'b'));
+    expect([wins(), pushes()]).toEqual([[{ u: winner().w, at: winner().at }], ['a', 'b']]);
+  });
+
+  it.each([
+    ['achievement', BADGE],
+    ['push', PUSH],
+  ])('writes the %s D1 refused with the next retry, once, and closes in time', async (_what, sql) => {
+    const players = await begin('a', 'b');
+    h.d1Refuses = (s) => sql.test(s);
+    await playOut(players);
+    expect(sql === BADGE ? wins() : pushes()).toEqual([]);
+
+    h.d1Refuses = null;
+    const { w, at } = winner();
+    await h.alarm();
+    expect([wins(), pushes()]).toEqual([[{ u: w, at }], ['a', 'b']]);
+    for (let i = 0; i < 6 && tableStatus() !== 'closed'; i++) await h.alarm();
+    expect([wins(), pushes(), tableStatus()]).toEqual([[{ u: w, at }], ['a', 'b'], 'closed']);
+    expect(Date.now() - at).toBeLessThanOrEqual(61_000);
+    expect(h.db.prepare(`SELECT COUNT(*) AS n FROM notifications WHERE kind = 'tournament_result'`).all()).toEqual([{ n: 2 }]);
+  });
+
+  it('gives nothing back to a winner who withdrew in between', async () => {
+    const players = await begin('a', 'b');
+    h.d1Refuses = (s) => BADGE.test(s);
+    await playOut(players);
+    h.db.prepare(`UPDATE users SET status = 'deleted' WHERE id = ?`).run(winner().w);
+    h.d1Refuses = null;
+    await h.alarm();
+    expect(wins()).toEqual([]);
+  });
+
+  it('is given up on after a few tries, says so, and still closes in time', async () => {
+    const players = await begin('a', 'b');
+    let tries = 0;
+    h.d1Refuses = (s) => BADGE.test(s) && ++tries > 0;
+    await playOut(players);
+    for (let i = 0; i < 10 && tableStatus() !== 'closed'; i++) await h.alarm();
+    expect([tries, wins(), pushes(), tableStatus()]).toEqual([4, [], ['a', 'b'], 'closed']);
+    expect(Date.now() - winner().at).toBeLessThanOrEqual(61_000);
+    expect(lastIssue()).toContain('tournament result not fully written: achievement');
+  });
+
+  it('has nothing to say of its chips while they add up: in a hand, after one went out, and to the end', async () => {
+    const seen = new Set<string>();
+    await playOut(await begin('a', 'b', 'c'), async () => void (await issues()).forEach((x) => seen.add(x)));
+    for (let i = 0; i < 6 && tableStatus() !== 'closed'; i++) {
+      (await issues()).forEach((x) => seen.add(x));
+      await h.alarm();
+    }
+    expect(h.db.prepare(`SELECT place FROM tournament_entries ORDER BY place`).all().map((x) => x.place)).toEqual([1, 2, 3]);
+    expect([[...seen], lastIssue(), tableStatus()]).toEqual([[], null, 'closed']);
+  });
+
+  it('reports chips that do not add up, from the first moment until it closes', async () => {
+    const players = await begin('a', 'b');
+    // Ten chips each that nobody brought.
+    const state = structuredClone(h.storage.map.get('room')) as { seats: ({ stack: number } | null)[] };
+    for (const s of state.seats) if (s) s.stack += 10;
+    h.storage.map.set('room', state);
+    await h.wake();
+    expect(await issues()).toEqual(['tournament_chips']);
+    await playOut(players, async () => expect(await issues()).toEqual(['tournament_chips']));
+    expect(lastIssue()).toContain('tournament chips do not add up: 3020 of 3000');
+    // Once its table has closed there is nothing left to look at.
+    for (let i = 0; i < 6 && tableStatus() !== 'closed'; i++) await h.alarm();
+    expect([await issues(), tableStatus()]).toEqual([[], 'closed']);
+  });
+
+  it('does not ask it of a table of a multi-table tournament, whose chips are at other tables too', async () => {
+    ['a', 'b', 'c'].forEach((id) => h.member(id));
+    h.db.exec(`UPDATE tables SET room_type = 'tournament' WHERE id = 't-1';
+      INSERT INTO tournaments (id, name, table_id, template_id, status, format, ${RULES})
+        SELECT 'tn-1', 'cup', 't-1', id, 'running', 'mtt', ${RULES} FROM tournament_templates WHERE id = 'sng-6-default';
+      INSERT INTO tournament_entries (tournament_id, user_id, status, table_id, seat_index, stack, registered_at)
+        VALUES ('tn-1', 'a', 'playing', 't-1', 0, 1500, 1), ('tn-1', 'b', 'playing', 't-1', 1, 1500, 1), ('tn-1', 'c', 'playing', 't-2', 0, 1500, 1)`);
+    await h.internal('reload');
+    // Two of the three sit here. (There is no coordinator in this test, which is all it has to say.)
+    expect(await issues()).toEqual(['tournament_unanswered']);
+  });
+});
+
 describe('a friend who sits down', () => {
   it('is at the table as it is called now, whatever the room still calls it', async () => {
     const a = h.member('a');
