@@ -145,7 +145,10 @@ async function act(p: Page, nickname: string) {
     if (name.source.includes('콜') && (await number(b)) * 8 > stack) continue;
     await b.click().catch(() => {});
     const again = bar.getByRole('button', { name: /^(한 번 더|Press again)/ });
-    if (await again.isVisible().catch(() => false)) await again.click().catch(() => {});
+    if (await again.isVisible().catch(() => false)) {
+      await p.waitForTimeout(400); // a sooner press counts as part of the first
+      await again.click().catch(() => {});
+    }
     return;
   }
 }

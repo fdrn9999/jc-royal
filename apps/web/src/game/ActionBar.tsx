@@ -40,14 +40,15 @@ import { Fragment, useEffect, useId, useLayoutEffect, useMemo, useRef, useState,
 import { amounts as chipAmounts, type Amounts } from '../lib/amount';
 import { useI18n } from '../lib/i18n';
 import { usePrefs } from '../lib/prefs';
-import { armSig, commitAction, decideTap, isRisky, potRaise, shortcutFor, type ArmKey, type Armed } from './actionSafety';
+import { armSig, commitAction, decideTap, isRisky, potRaise, shortcutFor, sizeAt, sizeSteps, stepOf, type ArmKey, type Armed } from './actionSafety';
 import { captionFace, lineFace, wrapPoints } from './amountFit';
 import { TimerBar } from './Seat';
 
 /** Ignore taps this long after the bar (re)appears: a finger may already be on the screen. */
 const APPEAR_GUARD_MS = 350;
-/** A first tap on a risky action stays armed this long. */
+/** A first tap on a risky action stays armed this long, and is confirmed by a tap this long after it at the soonest. */
 const ARM_MS = 2_500;
+const CONFIRM_GUARD_MS = 350;
 
 function haptic(ms: number) {
   try {
@@ -218,7 +219,7 @@ export function ActionBar({
     const decision = decideTap({ key, sig, risky, confirmRisky: prefs.confirmRisky, armed, busy, now, readyAt: readyAt.current });
     if (decision === 'ignore') return;
     if (decision === 'arm') {
-      setArmed({ key, sig, until: now + ARM_MS });
+      setArmed({ key, sig, from: now + CONFIRM_GUARD_MS, until: now + ARM_MS });
       haptic(8);
       return;
     }
@@ -232,8 +233,6 @@ export function ActionBar({
     setAmount(v);
   };
   const clampAmt = (v: number) => (window_ ? Math.min(window_.max, Math.max(window_.min, v)) : v);
-  /** Slider values snap to big-blind steps; min and max stay reachable. */
-  const snap = (v: number) => (!window_ || v >= window_.max ? (window_?.max ?? v) : clampAmt(window_.min + Math.round((v - window_.min) / bb) * bb));
 
   const presets = useMemo(() => {
     if (!window_ || !state.hand) return [];
@@ -488,11 +487,11 @@ export function ActionBar({
         // a narrow phone does not): the amount is set by the steps, the presets and the field there, and the buttons
         // under them stay where they are.
         className={cx('jc-range min-w-0 flex-1', !column && '@max-[15.5rem]:hidden')}
-        min={window_.min}
-        max={window_.max}
+        min={0}
+        max={sizeSteps(window_, bb)}
         step={1}
-        value={clampAmt(amount)}
-        onChange={(e) => pick(snap(Number(e.target.value)))}
+        value={stepOf(window_, bb, amount)}
+        onChange={(e) => pick(sizeAt(window_, bb, Number(e.target.value)))}
         aria-label={amountLabel}
         aria-valuetext={a.fmt(clampAmt(amount))}
       />
