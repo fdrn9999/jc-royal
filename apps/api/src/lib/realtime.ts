@@ -27,11 +27,18 @@ import type { SignOutScope } from './presence';
  * least once: a page that gets one twice handles it once (its eventId).
  */
 
+/**
+ * How long a hub may take to answer. One that never does counts as one that could not be reached, so the minute cron goes
+ * on to its other work, and two calls one after another end within the claim of an outbox run (OUTBOX_LEASE_MS).
+ */
+const HUB_TIMEOUT_MS = 10_000;
+
 const hubFetch = (env: Env, shard: number, op: 'publish' | 'publish-batch' | 'revoke', body: unknown): Promise<Response> =>
   env.REALTIME.get(env.REALTIME.idFromName(realtimeHubName(shard))).fetch(`https://realtime/${op}`, {
     method: 'POST',
     headers: { [INTERNAL_HEADER]: env.INTERNAL_SECRET, 'content-type': 'application/json' },
     body: JSON.stringify(body),
+    signal: AbortSignal.timeout(HUB_TIMEOUT_MS),
   });
 
 const hubPost = async (env: Env, shard: number, op: 'publish' | 'revoke', body: unknown): Promise<void> => {
