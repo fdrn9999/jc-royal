@@ -41,6 +41,11 @@ export function opsAlertText(t: Tr, a: Pick<OpsAlertDto, 'code' | 'detail'>): st
       return d.issue ? tableIssueLabel(t, d.issue) : t('opsARoomIssue');
     case 'outbox_backlog':
       return t('opsAOutboxBacklog', { n: d.n ?? 0 });
+    case 'ledger_mismatch':
+      return (
+        [d.ledger !== undefined ? t('opsALedgerChips', { ledger: d.ledger.toLocaleString(), room: (d.room ?? 0).toLocaleString() }) : '', d.sessions ? t('opsALedgerSessions', { n: d.n ?? 0 }) : ''].filter(Boolean).join(' · ') ||
+        t('opsCode_ledger_mismatch')
+      );
     case 'settlement_failed':
     case 'recovery_failed':
     case 'server_errors':
@@ -74,7 +79,7 @@ export function opsEventText(t: Tr, e: Pick<OpsEventDto, 'kind' | 'code' | 'summ
   }
   return t(e.kind === 'alert_opened' ? 'opsEvOpened' : e.kind === 'alert_raised' ? 'opsEvRaised' : 'opsEvResolved', { what: subject });
 }
-const OPS_CODE_KEYS = new Set(['seated_on_closed', 'close_overdue', 'table_stale', 'room_issue', 'settlement_failed', 'recovery_failed', 'server_errors', 'delivery_failed', 'reconnect_surge', 'outbox_backlog']);
+const OPS_CODE_KEYS = new Set(['seated_on_closed', 'close_overdue', 'table_stale', 'room_issue', 'settlement_failed', 'recovery_failed', 'server_errors', 'delivery_failed', 'reconnect_surge', 'outbox_backlog', 'ledger_mismatch']);
 export const HANDLING_KEY = { new: 'opsHandlingNew', ack: 'opsHandlingAck', investigating: 'opsHandlingInvestigating', dismissed: 'opsHandlingDismissed' } as const satisfies Record<OpsAlertDto['handling'], Key>;
 
 // ------------------------------------------------------------------ one table's health
@@ -143,6 +148,7 @@ export function healthOf(o: { table: MonitorTable; entry: RoomEntry | undefined;
 
   const settleIssue = issues.find((i) => SETTLE_ISSUES.includes(i));
   if (table.flags.includes('seated_on_closed')) out.push({ key: 'settlement', state: 'bad', code: 'seated_on_closed' });
+  else if (alerts.some((a) => a.code === 'ledger_mismatch')) out.push({ key: 'settlement', state: 'bad', code: 'ledger_mismatch' });
   else if (settleIssue) out.push({ key: 'settlement', state: settleIssue === 'cashing_seat' || settleIssue === 'topup_debiting' ? 'warn' : 'bad', code: settleIssue });
   else out.push(room ? { key: 'settlement', state: 'ok' } : unknown('settlement'));
 

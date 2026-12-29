@@ -24,7 +24,7 @@ const NOW = Date.parse('2026-11-02T03:00:00Z');
 const MIN = 60_000;
 
 type Answer = MonitorRoom | null | Error;
-const room = (...issues: string[]) => ({ status: 'waiting', issues }) as unknown as MonitorRoom;
+const room = (...issues: string[]) => ({ status: 'waiting', tournament: null, seats: [], issues }) as unknown as MonitorRoom;
 
 function setup() {
   const db = migratedDb();

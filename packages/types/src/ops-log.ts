@@ -25,6 +25,8 @@ export const OPS_SEVERITY_RANK: Record<OpsSeverity, 1 | 2 | 3 | 4> = { info: 1, 
  * - `delivery_failed`: realtime events the hubs did not take, retried or given up.
  * - `reconnect_surge`: table connections reopened or dropped past a threshold.
  * - `outbox_backlog`: realtime outbox events still waiting long after they were written.
+ * - `ledger_mismatch`: a table whose chips are not what the ledger says went there, or a closed session whose cash-out is
+ *   not its ledger row's (apps/api/src/lib/ledger-watch.ts).
  */
 export const OPS_ALERT_CODES = [
   'seated_on_closed',
@@ -37,6 +39,7 @@ export const OPS_ALERT_CODES = [
   'delivery_failed',
   'reconnect_surge',
   'outbox_backlog',
+  'ledger_mismatch',
 ] as const;
 export type OpsAlertCode = (typeof OPS_ALERT_CODES)[number];
 
@@ -62,8 +65,12 @@ export type OpsHandling = (typeof OPS_HANDLINGS)[number];
 export const OPS_EVENT_KINDS = ['alert_opened', 'alert_raised', 'alert_resolved', 'alert_handled', 'admin_control'] as const;
 export type OpsEventKind = (typeof OPS_EVENT_KINDS)[number];
 
-/** Numbers and codes an alert carries: a metric's count in the window, the room's issue, how long a close is late. */
-export type OpsAlertDetail = Partial<Record<'issue' | 'metric', string>> & Partial<Record<'n' | 'threshold' | 'windowMs' | 'sinceMs', number>>;
+/**
+ * Numbers and codes an alert carries: a metric's count in the window, the room's issue, how long a close is late; the chips
+ * the ledger says are at the table (`ledger`) and those its room holds (`room`), and the ids of the table sessions whose
+ * cash-out is not their ledger row's (`sessions`, comma separated, the first ten of `n`).
+ */
+export type OpsAlertDetail = Partial<Record<'issue' | 'metric' | 'sessions', string>> & Partial<Record<'n' | 'threshold' | 'windowMs' | 'sinceMs' | 'ledger' | 'room', number>>;
 
 export interface OpsAlertDto {
   id: string;

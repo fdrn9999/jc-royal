@@ -57,6 +57,6 @@ test('mobile: the ops log, an alert’s screen and the control center’s alerts
     expect(ack.height).toBeGreaterThanOrEqual(32);
     await page.screenshot({ path: `test-results/ops-incident-${width}.png`, fullPage: true });
   }
-  sql(`UPDATE table_sessions SET status = 'closed', cash_out = 100, closed_at = ${Date.now()} WHERE id = '${id}-s'`);
+  sql(`UPDATE table_sessions SET status = 'closed', cash_out = 0, closed_at = ${Date.now()} WHERE id = '${id}-s'`);
   await check();
 });

@@ -115,7 +115,7 @@ test('ops log: a problem the minute check finds is on the control center without
   // The seat is settled: the next check ends the alert, and the control center lets it go without a reload.
   await page.goto(`${ADMIN}/control-center`);
   await expect(ours).toBeVisible();
-  sql(`UPDATE table_sessions SET status = 'closed', cash_out = 100, closed_at = ${Date.now()} WHERE id = '${stuck}-s'`);
+  sql(`UPDATE table_sessions SET status = 'closed', cash_out = 0, closed_at = ${Date.now()} WHERE id = '${stuck}-s'`);
   await check();
   await expect(ours).toHaveCount(0);
 });

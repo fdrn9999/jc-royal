@@ -1961,7 +1961,7 @@ function healthValue(t: Tr, h: HealthItem, now: number, locale: string): string 
       if (h.code) return h.n ? `${tableIssueLabel(t, h.code)} · ${t('ccOverdue', { s: secs(h.n) })}` : tableIssueLabel(t, h.code);
       return t('ccLeft', { s: secs(h.n ?? 0) });
     case 'settlement':
-      return h.code === 'seated_on_closed' ? t('ccPSeatedOnClosed') : h.code ? tableIssueLabel(t, h.code) : t('healthSettleOk');
+      return h.code === 'seated_on_closed' ? t('ccPSeatedOnClosed') : h.code === 'ledger_mismatch' ? t('opsCode_ledger_mismatch') : h.code ? tableIssueLabel(t, h.code) : t('healthSettleOk');
     case 'lastGood':
       return h.at ? (h.code === 'd1' ? t('healthD1At', { time: timeOf(h.at, locale) }) : ago(h.at)) : t('healthUnknown');
   }

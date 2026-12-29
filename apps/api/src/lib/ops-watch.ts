@@ -12,6 +12,7 @@ import {
 } from '@jc/types';
 import type { Env } from '../env';
 import { sendToAdmins } from './admin-monitor';
+import { countLedger, sameMismatch, watchLedger } from './ledger-watch';
 import { roomCallEnv, SWEEP_CLOSING_AFTER_MS } from './room';
 
 /**
@@ -30,6 +31,7 @@ import { roomCallEnv, SWEEP_CLOSING_AFTER_MS } from './room';
  *   play.
  * - A finished hand D1 does not have yet outlives the game: a room that failed at something lately is asked also when
  *   nobody is at its table, and one with such hands goes on being asked, closed or not, until they are recorded.
+ * - The chips those rooms say they hold are compared with the ledger (lib/ledger-watch.ts).
  * - Nothing here acts on a table: an administrator does, from the console, with the usual permission and password.
  */
 
@@ -71,7 +73,7 @@ export const dedupeKeyOf = (o: Pick<Observation, 'code' | 'tableId' | 'detail'>)
  * table scans are scopes of their own: one cut at its limit leaves the other's alerts to it.
  */
 export const scopeOf = (code: OpsAlertCode, tableId: string | null) =>
-  code === 'room_issue' || code === 'table_stale' ? `room:${tableId}` : code === 'seated_on_closed' ? 'tables:seated' : code === 'close_overdue' ? 'tables:closing' : 'metrics';
+  code === 'room_issue' || code === 'table_stale' ? `room:${tableId}` : code === 'ledger_mismatch' ? `ledger:${tableId}` : code === 'seated_on_closed' ? 'tables:seated' : code === 'close_overdue' ? 'tables:closing' : 'metrics';
 
 /** A short English line for the log (the console words it from the code and the detail). Numbers and codes only. */
 export function summaryOf(o: Pick<Observation, 'code' | 'detail'>): string {
@@ -89,6 +91,8 @@ export function summaryOf(o: Pick<Observation, 'code' | 'detail'>): string {
       return `close unfinished for ${Math.round((d.sinceMs ?? 0) / 60_000)} min`;
     case 'outbox_backlog':
       return `${d.n} realtime events pending over ${Math.round(OUTBOX_BACKLOG_MS / 60_000)} min`;
+    case 'ledger_mismatch':
+      return [d.ledger !== undefined ? `ledger ${d.ledger}, table ${d.room}` : 'ledger and table differ', ...(d.sessions ? [`cash-outs not as in the ledger${n}`] : [])].join(', ');
     default:
       return `${d.metric ?? o.code}${n}${win}`;
   }
@@ -161,11 +165,15 @@ export interface OpenAlert {
   severity: OpsSeverity;
   table_id: string | null;
   confirmed_at: number | null;
+  detail?: string | null;
 }
 
-/** The writes one check makes: alerts opened, counted, raised, resolved, and their log lines. */
+/**
+ * The writes one check makes: alerts opened, counted, raised, resolved, and their log lines. `resight`: what was seen once
+ * is there again, but not the same (a ledger difference of other chips): a first sighting anew.
+ */
 export interface Change {
-  kind: 'open' | 'sight' | 'confirm' | 'seen' | 'raise' | 'resolve' | 'drop';
+  kind: 'open' | 'sight' | 'resight' | 'confirm' | 'seen' | 'raise' | 'resolve' | 'drop';
   key: string;
   alertId: string;
   obs?: Observation;
@@ -186,7 +194,7 @@ export function reconcile(open: readonly OpenAlert[], seen: readonly Observation
     keys.add(key);
     const r = byKey.get(key);
     if (!r) out.push({ kind: o.confirm ? 'sight' : 'open', key, alertId: newId(), obs: o });
-    else if (r.confirmed_at === null) out.push({ kind: 'confirm', key, alertId: r.id, obs: o, row: r });
+    else if (r.confirmed_at === null) out.push({ kind: o.code === 'ledger_mismatch' && !sameMismatch(o, r) ? 'resight' : 'confirm', key, alertId: r.id, obs: o, row: r });
     else out.push({ kind: OPS_SEVERITY_RANK[o.severity] > OPS_SEVERITY_RANK[r.severity] ? 'raise' : 'seen', key, alertId: r.id, obs: o, row: r });
   }
   for (const r of open) {
@@ -232,6 +240,13 @@ export function changeStatements(d1: D1Database, changes: readonly Change[], now
                VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?8, 1)`,
             )
             .bind(c.alertId, c.key, o!.code, sev, o!.tableId, summary, JSON.stringify(o!.detail), now, c.kind === 'open' ? now : null),
+        );
+        break;
+      case 'resight':
+        out.push(
+          d1
+            .prepare(`UPDATE ops_alerts SET first_seen_at = ?2, last_seen_at = ?2, summary = ?3, detail = ?4 WHERE id = ?1 AND confirmed_at IS NULL`)
+            .bind(c.alertId, now, summary, JSON.stringify(o!.detail)),
         );
         break;
       case 'confirm':
@@ -315,7 +330,7 @@ export interface WatchResult {
 export async function watchOps(env: Env, now = Date.now(), ask: (id: string) => Promise<MonitorRoom | null> = (id) => probe(env, id)): Promise<WatchResult> {
   const started = Date.now();
   const d1 = env.DB;
-  const open = (await d1.prepare(`SELECT id, dedupe_key, code, severity, table_id, confirmed_at FROM ops_alerts WHERE resolved_at IS NULL LIMIT 500`).all<OpenAlert>())
+  const open = (await d1.prepare(`SELECT id, dedupe_key, code, severity, table_id, confirmed_at, detail FROM ops_alerts WHERE resolved_at IS NULL LIMIT 500`).all<OpenAlert>())
     .results;
   const alerted = [...new Set(open.filter((r) => scopeOf(r.code, r.table_id).startsWith('room:') && r.table_id).map((r) => r.table_id!))].slice(0, 90);
   const [stuck, closing, metrics, outbox, candidates, alertedRows, playing] = await d1.batch<Record<string, unknown>>([
@@ -349,6 +364,8 @@ export async function watchOps(env: Env, now = Date.now(), ask: (id: string) => 
   const stillAlerted = alerted.filter((id) => alertedInPlay.has(id) || unrecorded.has(id));
   const asked = [...new Set([...stillAlerted, ...failed.map((r) => r.id), ...inPlay])].slice(0, OPS_WATCH_ROOMS_MAX);
   const skipped = Math.max(0, Number(playing?.results[0]?.n ?? 0) - asked.filter((id) => inPlay.has(id)).length);
+  // Before the rooms are asked: chips that move from here on are seen as moving (lib/ledger-watch.ts).
+  const counted = await countLedger(d1);
   const rooms = new Map<string, MonitorRoom | null>();
   await Promise.all(asked.map(async (id) => rooms.set(id, await ask(id).catch(() => null))));
   const input: WatchInput = {
@@ -367,7 +384,8 @@ export async function watchOps(env: Env, now = Date.now(), ask: (id: string) => 
   const scans = [['tables:seated', stuck], ['tables:closing', closing]] as const;
   const full = scans.filter(([, r]) => (r?.results.length ?? 0) < OPS_TABLE_SCAN_MAX).map(([scope]) => scope);
   const checked = new Set([...full, 'metrics', ...answered.map((id) => `room:${id}`), ...input.idle.map((id) => `room:${id}`)]);
-  const changes = reconcile(open, observe(input, staleSince), checked, () => crypto.randomUUID());
+  const ledger = await watchLedger(d1, { now, counted, rooms, open }, checked);
+  const changes = reconcile(open, [...observe(input, staleSince), ...ledger], checked, () => crypto.randomUUID());
   const unanswered = [...rooms.values()].filter((r) => r === null).length;
   const stmts = [
     ...changeStatements(d1, changes, now, () => crypto.randomUUID()),
