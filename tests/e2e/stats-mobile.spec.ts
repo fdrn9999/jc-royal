@@ -94,4 +94,11 @@ test('mobile: my statistics, positions and the daily trend fit the phone in Kore
   expect(await widerThanDevice(m.page)).toBe(false);
   await m.page.getByTestId('stats').scrollIntoViewIfNeeded();
   await m.page.screenshot({ path: 'test-results/me-stats-mobile-en.png', fullPage: true, animations: 'disabled' });
+
+  // A period refused for too many requests says so, within the phone's width.
+  await m.page.route('**/api/me/stats?days=30&*', (r) => r.fulfill({ status: 429, headers: { 'retry-after': '30' }, json: { error: { code: 'rate_limited', message: 'too many requests' } } }));
+  await m.page.getByTestId('stats-days-30').tap();
+  await expect(m.page.getByText('Too many requests. Please try again shortly.')).toBeVisible();
+  expect(await widerThanDevice(m.page)).toBe(false);
+  await m.page.screenshot({ path: 'test-results/me-stats-limited-mobile-en.png', animations: 'disabled' });
 });

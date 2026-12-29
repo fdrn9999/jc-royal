@@ -1,7 +1,7 @@
 import { TREND_DAYS, type PositionStatsDto, type StatRatio, type StatsDto, type StatsTrendDto, type TrendDays } from '@jc/types';
 import { ChevronDownIcon, createTranslator, cx, Empty, Figure, formatChips, Stat } from '@jc/ui';
 import { useEffect, useState } from 'react';
-import { api } from '../lib/api';
+import { api, ApiError } from '../lib/api';
 import { useI18n, type MsgKey } from '../lib/i18n';
 import { Choice } from './Choice';
 
@@ -256,24 +256,25 @@ const zone = () => -new Date().getTimezoneOffset();
 
 /**
  * The figures of a period, from the one statistics route: all of them are the ones the page already read; a shorter
- * period is read again with its days (`?days=&tz=`), by the same counting.
+ * period is read again with its days (`?days=&tz=`), by the same counting. `failed` says why it could not be read.
  */
-export function usePeriodStats(all: StatsDto | null, period: StatsPeriod): { data: StatsDto | null; failed: boolean } {
+export function usePeriodStats(all: StatsDto | null, period: StatsPeriod): { data: StatsDto | null; failed: string | null } {
+  const { t, err } = useI18n();
   const [data, setData] = useState<StatsDto | null>(null);
-  const [failed, setFailed] = useState(false);
+  const [failed, setFailed] = useState<string | null>(null);
   const tz = zone();
   useEffect(() => {
     if (period === 'all') return;
     let live = true;
-    setFailed(false);
+    setFailed(null);
     api<StatsDto>(`/api/me/stats?days=${period}&tz=${tz}`)
       .then((d) => live && setData(d))
-      .catch(() => live && setFailed(true));
+      .catch((x: unknown) => live && setFailed(x instanceof ApiError && x.code === 'rate_limited' ? err(x.code) : t('common.error')));
     return () => {
       live = false;
     };
-  }, [period, tz]);
-  if (period === 'all') return { data: all, failed: false };
+  }, [period, tz]); // eslint-disable-line react-hooks/exhaustive-deps
+  if (period === 'all') return { data: all, failed: null };
   return { data: data && data.days === period ? data : null, failed };
 }
 
