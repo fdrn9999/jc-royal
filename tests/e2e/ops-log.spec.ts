@@ -44,11 +44,15 @@ test('ops log: a problem the minute check finds is on the control center without
 
   // A table in play beside it, to read one table's health from its room.
   const live = uid('e2e-ops-');
-  sql(`INSERT INTO tables (id, name, max_seats, small_blind, big_blind, min_buy_in, max_buy_in, turn_seconds) VALUES ('${live}', 'E2E Ops Live', 6, 5, 10, 100, 1000, 30)`);
+  sql(`INSERT INTO tables (id, name, max_seats, small_blind, big_blind, min_buy_in, max_buy_in, turn_seconds) VALUES ('${live}', 'E2E Ops Live', 6, 5, 10, 100, 1000, 120)`);
   const a = await signUp(browser);
   const b = await signUp(browser);
   await sitWith(a.page, live, 500);
   await sitWith(b.page, live, 500);
+  // A hand is dealt there before the console reads that room, and nobody acts in it (120 s a turn): the room is read when
+  // its table is opened and then every 60 s, so a hand dealt after that read would be in none of the bodies checked below.
+  const toAct = async () => (await a.page.getByTestId('action-bar').isVisible()) || (await b.page.getByTestId('action-bar').isVisible());
+  await expect.poll(toAct).toBe(true);
 
   const page = await adminLogin(browser, op.email);
   await page.setViewportSize({ width: 1920, height: 1080 });
