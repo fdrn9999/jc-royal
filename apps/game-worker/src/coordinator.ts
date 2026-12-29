@@ -1,4 +1,5 @@
 import { DurableObject } from 'cloudflare:workers';
+import { opsBucket, opsUpserts } from '@jc/db';
 import { mttAbort, mttAnswer, mttCall, mttClock, mttSeed, mttStale, tick, type MttAnswer, type MttBank, type MttCall, type MttReport, type MttState } from './mtt';
 import { publishToAll, publishToUsers } from './realtime-publish';
 import type { Env } from './room';
@@ -20,6 +21,8 @@ import { syncTournament, toTournamentRow, tournamentJson } from './tournament';
 
 /** How often the coordinator moves the level clock on and looks for a table that missed its wake-up (ms). */
 export const MTT_TICK_MS = 15_000;
+/** How often a finish whose pushes or achievement D1 refused is written again, one alarm apart (as a Sit & Go's room does). */
+const RECOUNTS_MAX = 3;
 const KEY = 'mtt';
 const TOURNAMENT = /^[a-z0-9]{12}$/;
 const TABLE = /^mtt-[a-z0-9]{12}-\d{1,3}$/;
@@ -112,7 +115,7 @@ export class TournamentCoordinator extends DurableObject<Env> {
       tick(s, now);
       await this.save(s);
       const wake = mttStale(s);
-      await this.persist(s, now);
+      await this.persist(s, now, true);
       this.wake(wake);
       await this.arm(s);
     });
@@ -141,9 +144,10 @@ export class TournamentCoordinator extends DurableObject<Env> {
     await this.ctx.storage.put(KEY, s);
   }
 
-  /** The next alarm, while the tournament runs or a table still has to hear how it ended. */
+  /** The next alarm, while the tournament runs, a table still has to hear how it ended or D1 lacks a part of the finish. */
   private async arm(s: MttState) {
-    const open = s.t.status === 'running' || Object.values(s.tables).some((t) => t.rev > t.told);
+    const recounts = s.t.recounts ?? 0;
+    const open = s.t.status === 'running' || Object.values(s.tables).some((t) => t.rev > t.told) || (recounts > 0 && recounts <= RECOUNTS_MAX);
     if (!open) return;
     if ((await this.ctx.storage.getAlarm()) === null) await this.ctx.storage.setAlarm(Date.now() + MTT_TICK_MS);
   }
@@ -184,9 +188,9 @@ export class TournamentCoordinator extends DurableObject<Env> {
    * Writes what D1 does not have yet (syncTournament: places, stacks, the clock, the finish; and each moved player's
    * table and seat), then takes on what D1 answers: an abort, the pause request, a maintenance. The clock stops while
    * either keeps the tables from dealing, and runs again once both are over. A failed write is retried by the alarm
-   * (false: D1 has not got it).
+   * (false: D1 has not got it), which says so with `retry`.
    */
-  private async persist(s: MttState, now: number): Promise<boolean> {
+  private async persist(s: MttState, now: number, retry = false): Promise<boolean> {
     for (let pass = 0; pass < 2; pass++) {
       if (!s.t.dirty && s.touched.length === 0 && pass > 0) break;
       const db = this.env.DB;
@@ -236,6 +240,7 @@ export class TournamentCoordinator extends DurableObject<Env> {
       else {
         s.t.confirmed = s.t.places.length;
         if (s.t.status === 'running') s.t.pauseRequested = r.pauseRequested;
+        else if (r.status === 'finished') await this.finishWritten(s, r.failed, now, retry);
       }
       const m = this.maint;
       // The clock as D1 now has it changes only when a pause or a maintenance began or ended: written on the second pass.
@@ -243,6 +248,37 @@ export class TournamentCoordinator extends DurableObject<Env> {
       await this.save(s);
     }
     return true;
+  }
+
+  /**
+   * D1 has the finish, and `failed` of what follows it (the pushes, the achievement). `recounts` in the state: 0 once it
+   * has all of it, else the tries that failed. The first counts whoever made it, then only the alarm's: the tables' own
+   * calls come within a moment. After the last one it is the final table's latest problem, counted like a room's
+   * (TableRoom.fault).
+   */
+  private async finishWritten(s: MttState, failed: string[], now: number, retry: boolean) {
+    const before = s.t.recounts;
+    if (before === 0 || !failed.length) {
+      s.t.recounts = 0;
+      return;
+    }
+    if (before !== undefined && (!retry || before > RECOUNTS_MAX)) return;
+    s.t.recounts = (before ?? 0) + 1;
+    if (s.t.recounts <= RECOUNTS_MAX) return;
+    const issue = `tournament result not fully written: ${failed.join(', ')}`;
+    console.error(issue, s.t.id);
+    try {
+      await this.env.DB.batch([
+        this.env.DB
+          .prepare(`UPDATE tables SET last_issue = ?2 WHERE id = (SELECT table_id FROM tournament_entries WHERE tournament_id = ?1 AND status = 'won')`)
+          .bind(s.t.id, `${new Date(now).toISOString()} ${issue}`),
+        ...opsUpserts(this.env.DB, [{ bucket: opsBucket(now), metric: 'room_error', n: 1 }]),
+      ]);
+    } catch (e) {
+      // Tried again with the next alarm, like the finish itself.
+      s.t.recounts = before;
+      console.error('tournament problem not reported', e instanceof Error ? e.message : String(e));
+    }
   }
 
   /** Wakes `tables` (after the answer, never while a call is being taken). */
