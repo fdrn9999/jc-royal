@@ -8,7 +8,7 @@ export const LONG_HANDS = 40;
 export const SHORT_SESSIONS = 25;
 
 /**
- * Closed sessions of `hero` on a closed 5/10 table, stored the way the game worker stores them: the newest is two hours
+ * Closed sessions of `hero` on a closed 5/10 table, stored the way the game worker stores them, oldest first: the newest is two hours
  * and ten minutes of LONG_HANDS hands against `villain`, SHORT_SESSIONS older ones had no hand. Returns the long one's
  * id, the running result after each of its hands, and its result.
  */
@@ -27,7 +27,7 @@ export function seedSessions(hero: string, villain: string) {
   sql(
     `INSERT INTO tables (id, name, max_seats, small_blind, big_blind, min_buy_in, max_buy_in, status, room_type) VALUES ('${key}', 'E2E Session Report', 2, 5, 10, 100, 1000, 'closed', 'official');` +
       `INSERT INTO table_sessions (id, table_id, user_id, seat_index, buy_in, cash_out, status, created_at, closed_at) VALUES ` +
-      [session(`${key}-long`, 1000 + net, start, end), ...Array.from({ length: SHORT_SESSIONS }, (_, i) => session(`${key}-s${i}`, 1000, start - (i + 1) * HOUR, start - (i + 1) * HOUR + 5 * MIN))].join(', ') +
+      [session(`${key}-long`, 1000 + net, start, end), ...Array.from({ length: SHORT_SESSIONS }, (_, i) => session(`${key}-s${i}`, 1000, start - (i + 1) * HOUR, start - (i + 1) * HOUR + 5 * MIN))].reverse().join(', ') +
       ';' +
       `INSERT INTO hands (id, table_id, hand_number, started_at, ended_at, board, pot_total, engine_version, event_log) VALUES ` +
       hands.map((h) => `('${h.id}', '${key}', ${h.no}, ${h.at - MIN}, ${h.at}, '[]', ${2 * Math.abs(h.n)}, 'e2e', '{"actions":[]}')`).join(', ') +
