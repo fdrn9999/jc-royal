@@ -184,6 +184,19 @@ export function revealedSeats(room: RoomState, h: HandEngine): Set<number> {
 }
 
 /**
+ * The chips at a Sit & Go's table and what its players started with together. A hand only moves them (a seat keeps its
+ * stack until the hand settles) and nobody brings or takes any, so the two are the same until the table closes. Null
+ * where this table does not have them all: a multi-table tournament's, an aborted or closing one, and a finished one
+ * whose winner no longer sits there.
+ */
+export function sitAndGoChips(room: RoomState): { held: number; started: number } | null {
+  const tn = room.tourney;
+  if (!tn || room.mtt || tn.status === 'aborted' || room.closing || room.closed) return null;
+  if (tn.status === 'finished' && room.seats.every((s) => !s)) return null;
+  return { held: room.seats.reduce((n, s) => n + (s?.stack ?? 0), 0), started: Object.keys(tn.players).length * tn.startStack };
+}
+
+/**
  * Work a failed D1 call left behind: a buy-in, top-up, leave or cash-out cut short, a close, a finished hand not yet
  * recorded. (A top-up's chips join no stack mid-hand: one cut short waits for the hand.)
  */

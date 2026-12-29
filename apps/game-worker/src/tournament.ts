@@ -198,6 +198,8 @@ export interface TourneyState {
   tb: TournamentTimeBank;
   /** Progress D1 does not have yet (retried until it does). */
   dirty: boolean;
+  /** Writes after the one that took the finish, for the pushes or the achievement D1 refused then (absent: none). */
+  recounts?: number;
   /** 'sng' or 'mtt' (absent in a state kept by an older build: its hands are not recorded). */
   format?: 'sng' | 'mtt';
   /** Its hands go to the hand history (tournaments.record_hands; absent: not recorded). */
@@ -365,6 +367,8 @@ export interface TourneySyncResult {
   standings: boolean;
   /** This write took the finish: the members' notification inboxes have the result. */
   finished: boolean;
+  /** What of a finish D1 has did not go through after it ('push', 'achievement'): writing it again brings it, once. */
+  failed: string[];
 }
 
 /**
@@ -450,6 +454,7 @@ export async function syncTournament(
   const status = back && STATUSES.includes(back.status as TournamentStatus) ? (back.status as TournamentStatus) : null;
   const finished = finish && (res[tourneyAt]?.meta?.changes ?? 0) > 0;
   const standings = finished || res.slice(0, busts).some((x) => (x.meta?.changes ?? 0) > 0);
+  const failed: string[] = [];
   if (finish && status === 'finished') {
     // The result's push (apps/api/src/lib/notify.ts sends it, the minute cron), after the finish is saved and never with
     // it: once per member however often this is written, and only for a finish of the last hour.
@@ -465,14 +470,16 @@ export async function syncTournament(
         night: isKstNight(now),
       }).run();
     } catch (e) {
+      failed.push('push');
       console.warn('tournament result push not queued', e instanceof Error ? e.message : String(e));
     }
     try {
       // The winner's achievement (packages/db/src/achievementsSql.ts); idempotent, so a finish written again changes nothing.
       await achievementForTournament(d1, t.id).run();
     } catch (e) {
+      failed.push('achievement');
       console.warn('tournament achievement not written', e instanceof Error ? e.message : String(e));
     }
   }
-  return { status, pauseRequested: back?.pauseRequested === 1, maintenance: toMaintenance(res[res.length - 1]?.results[0] as Maintenance | undefined), standings, finished };
+  return { status, pauseRequested: back?.pauseRequested === 1, maintenance: toMaintenance(res[res.length - 1]?.results[0] as Maintenance | undefined), standings, finished, failed };
 }
