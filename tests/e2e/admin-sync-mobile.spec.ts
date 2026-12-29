@@ -72,7 +72,22 @@ test('on a phone: the notice of another administrator’s VIP change fits the op
   await notice.scrollIntoViewIfNeeded();
   await two.screenshot({ path: 'test-results/admin-sync-mobile.png' });
 
+  // A reading that fails says so where it was asked for, in the dialog, and can be asked for again.
+  const reading = (u: URL) => u.pathname === `/api/admin/users/${memberId}/vip`;
+  await two.route(reading, (route) =>
+    route.fulfill({ status: 503, contentType: 'application/json', body: JSON.stringify({ error: { code: 'internal', message: 'refused by the test' } }) }),
+  );
   await two.getByTestId('vip-changed-modal-refresh').click();
+  const why = two.getByRole('dialog').getByRole('alert');
+  await expect(why).toBeVisible();
+  await expect(why).toBeInViewport({ ratio: 1 });
+  await expect(two.getByRole('alert')).toHaveCount(1);
+  await expect(notice).toBeVisible();
+  await expect(reason).toHaveValue('E2E 휴대폰에서 다시 확인');
+  await two.unroute(reading);
+
+  await two.getByTestId('vip-changed-modal-refresh').click();
+  await expect(why).toHaveCount(0);
   await expect(notice).toBeHidden();
   await expect(change).toHaveAttribute('data-from', 'cyan');
   await expect(change).toHaveAttribute('data-to', 'emerald');

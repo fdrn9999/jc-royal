@@ -3,6 +3,7 @@
 import { vi } from 'vitest';
 import type { ClientMessage, ServerMessage, TableView } from '@jc/types';
 import { d1Of, migratedDb, type SqliteDb } from '../../api/src/lib/test-sqlite';
+import type { MttCall } from './mtt';
 import type { Env } from './room';
 
 vi.mock('cloudflare:workers', () => ({
@@ -39,7 +40,7 @@ class FakeSocket {
   }
 }
 
-class FakeStorage {
+export class FakeStorage {
   readonly map = new Map<string, unknown>();
   alarm: number | null = null;
   puts = 0;
@@ -131,7 +132,9 @@ export class RoomHarness {
   /** Set: a D1 call with a statement it says yes to fails, and nothing of the call is carried out. */
   d1Refuses: ((sql: string, params: unknown[]) => boolean) | null = null;
   d1Calls = 0;
-  private readonly d1: D1Database;
+  /** Answers a tournament table's call (JSON) instead of its coordinator (null: there is none to reach). Taken on by `wake`. */
+  coordinator: ((call: MttCall) => Promise<unknown>) | null = null;
+  readonly d1: D1Database;
 
   constructor(o: TableOptions = {}) {
     this.db.exec(`INSERT INTO tables (id, name, max_seats, small_blind, big_blind, min_buy_in, max_buy_in, turn_seconds)
@@ -177,7 +180,9 @@ export class RoomHarness {
     } as unknown as DurableObjectState;
     const stub = { fetch: async () => Response.json({ ok: true }) };
     const REALTIME = { idFromName: (n: string) => n, get: () => stub } as unknown as DurableObjectNamespace;
-    const env: Env = { DB: this.d1, INTERNAL_SECRET: 'secret', ENVIRONMENT: 'test', REALTIME };
+    const mtt = { fetch: async (_url: string, init: RequestInit) => Response.json(await this.coordinator!(JSON.parse(String(init.body)) as MttCall)) };
+    const TOURNAMENTS = { idFromName: (n: string) => n, get: () => mtt } as unknown as DurableObjectNamespace;
+    const env: Env = { DB: this.d1, INTERNAL_SECRET: 'secret', ENVIRONMENT: 'test', REALTIME, ...(this.coordinator ? { TOURNAMENTS } : {}) };
     this.room = new TableRoom(ctx, env);
     await ready;
     if (!this.storage.map.has('tableId')) await this.internal('status');

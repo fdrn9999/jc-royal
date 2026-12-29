@@ -366,6 +366,7 @@ export const tnRecoveryLabel = labeler({
   stalled: 'tnRcStalled',
   table_open: 'tnRcTableOpen',
   start_stuck: 'tnRcStartStuck',
+  table_stuck: 'tnRcTableStuck',
 });
 /** `end_reason` (completed | cancelled | aborted), or the status when it has none. */
 export const tnEndReasonLabel = labeler({ completed: 'tnStFinished', finished: 'tnStFinished', cancelled: 'tnStCancelled', aborted: 'tnStAborted' });
