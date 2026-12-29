@@ -94,7 +94,7 @@ const en: Record<keyof typeof ko, string> = {
   invitedBy: "You signed up with {name}'s referral code.",
   invitedByGone: 'You signed up with a referral code.',
   ownPaid: 'You received a {amount}-chip referral reward ({at}).',
-  ownHands: 'Finish {n} more hands to receive a {amount}-chip referral reward.',
+  ownHands: 'Hands left to finish: {n}. You then receive a {amount}-chip referral reward.',
   ownWait: 'Your {amount}-chip referral reward is waiting: {why}',
   ownNone: 'No referral reward was paid: {why}',
   recent: 'Recent sign-ups',
