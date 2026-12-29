@@ -6,13 +6,13 @@
 
 - `apps/web`, `apps/admin`: 화면. `apps/api`: Cloudflare Worker(Hono) + D1. `apps/game-worker`: 테이블마다 Durable Object `TableRoom`(`room.ts`), MTT 조정자(`coordinator.ts`, `mtt.ts`).
 - `packages/poker-engine`: `poker-engine-ts` 어댑터. 교체하지 않는다.
-- 돈의 길은 하나다: 지갑(`users.balance`)과 `chip_ledger`는 바이인·캐시아웃·지급에서만 바뀐다. **대회 칩은 지갑 칩이 아니고 원장에 닿지 않는다.**
+- 돈의 길은 하나다: 지갑(`users.balance`)과 `chip_ledger`는 바이인·스택 충전·캐시아웃·지급(가입·보충·추천·봇 기금)과 봇 기금 반환, 관리자 조정·정합성 해결에서만 바뀐다. **대회 칩은 지갑 칩이 아니고 원장에 닿지 않는다.**
 
 ## 2. 핸드 기록의 길 (V4 Phase 2에서 대회로 넓힘)
 
 ```
 settle()
-  ├─ 캐시:  정산(원장) + UnrecordedHand 를 룸 저장소에 함께 저장
+  ├─ 캐시:  좌석 스택 + UnrecordedHand 를 룸 저장소에 함께 저장 (원장은 여기서 쓰지 않고, 그 뒤의 충전·캐시아웃에서 쓴다)
   └─ 대회:  순위(bustOut / mttReport) + [record_hands 인 대회만] UnrecordedHand{tournament} 저장
         ↓  (브로드캐스트 뒤)
 retryUnrecorded() → recordHand()  ── INSERT OR IGNORE hands / hand_players (+ tournament_id, tournament JSON)

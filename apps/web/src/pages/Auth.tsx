@@ -1,30 +1,20 @@
 import type { MeDto } from '@jc/types';
 import { Button, Field, Input } from '@jc/ui';
 import { useState, type FormEvent } from 'react';
-import { Link, useLocation, useNavigate } from 'react-router';
+import { Link, useLocation } from 'react-router';
 import { AuthLayout } from '../components/AppShell';
 import { PasswordInput } from '../components/PasswordFields';
 import { api, ApiError } from '../lib/api';
 import { useAuth } from '../lib/auth';
 import { useI18n } from '../lib/i18n';
 
-export function useAfterLogin() {
-  const nav = useNavigate();
-  const loc = useLocation();
-  const { setMe } = useAuth();
-  return (me: MeDto) => {
-    setMe(me);
-    const to = (loc.state as { from?: string } | null)?.from ?? '/';
-    nav(to, { replace: true });
-  };
-}
-
 /** The last "자동 로그인" choice on this device, so the box comes back as the member left it. */
 const REMEMBER_KEY = 'jc.remember';
 
 export function LoginPage() {
   const { t, err } = useI18n();
-  const done = useAfterLogin();
+  const { setMe } = useAuth();
+  const { state } = useLocation();
   const [email, setEmail] = useState('');
   const [password, setPassword] = useState('');
   const [remember, setRemember] = useState(() => {
@@ -47,7 +37,7 @@ export function LoginPage() {
       } catch {
         /* the choice is only a convenience for next time */
       }
-      done(me);
+      setMe(me);
     } catch (x) {
       setError(err(x instanceof ApiError ? x.code : null));
     } finally {
@@ -71,10 +61,10 @@ export function LoginPage() {
           {t('auth.login')}
         </Button>
         <div className="flex items-center justify-between text-sm">
-          <Link to="/register" className="jc-tap -my-2.5 inline-flex min-h-10 items-center text-gold-300 hover:underline">
+          <Link to="/register" state={state} className="jc-tap -my-2.5 inline-flex min-h-10 items-center text-gold-300 hover:underline">
             {t('nav.register')}
           </Link>
-          <Link to="/reset" className="jc-tap -my-2.5 inline-flex min-h-10 items-center text-ink-300 hover:text-ivory">
+          <Link to="/reset" state={state} className="jc-tap -my-2.5 inline-flex min-h-10 items-center text-ink-300 hover:text-ivory">
             {t('auth.forgot')}
           </Link>
         </div>

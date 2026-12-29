@@ -10,12 +10,14 @@ export const idOf = (page: Page) => page.evaluate(async () => ((await (await fet
  * Four finished hands of `hero` (with `villain` in each) on a closed 5/10 table, stored the way the game worker stores
  * them. A: the newest, on the button, called pre-flop and on the flop, folded to the turn bet (the villain's cards stay
  * hidden): the replay's pot odds are 3 : 1 (25%), 2 : 1 (33%) and, at the fold, 2.5 : 1 (29%). B: big blind, +200, a 40 BB pot. C: button, +50, a
- * 120 BB pot. D: 40 days ago, small blind, −20, a 10 BB pot. Returns the hands' ids.
+ * 120 BB pot. D: 40 days ago, small blind, −20, a 10 BB pot. Returns the hands' ids: short ones, or with `asPlayed` such
+ * as the game worker makes, `<table>:<number>:<random>`.
  */
-export function seedHands(hero: string, villain: string) {
+export function seedHands(hero: string, villain: string, asPlayed = false) {
   const key = `e2e-hn-${hero.slice(0, 8)}`;
   const now = Date.now();
-  const ids = { A: `${key}-a`, B: `${key}-b`, C: `${key}-c`, D: `${key}-d` };
+  const id = (name: string, n: number) => (asPlayed ? `${key}:${n}:0a1b2c3${name}` : `${key}-${name}`);
+  const ids = { A: id('a', 1), B: id('b', 2), C: id('c', 3), D: id('d', 4) };
   const actions = [
     [0, 'preflop', 'post-sb', 5],
     [1, 'preflop', 'post-bb', 10],
