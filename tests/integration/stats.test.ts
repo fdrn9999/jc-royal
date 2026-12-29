@@ -214,9 +214,12 @@ describe('play statistics', () => {
     const ids = [u0.me.id, u1.me.id, u2.me.id];
     const at = (rec: HandRecord, days: number): HandRecord => ({ ...rec, endedAt: Date.now() - days * 86_400_000 });
     // Contested pots of 25 (30 of p0's 40 uncalled), 700 (300 + 400, p1's last 200 uncalled) and 200 (split).
-    await store(at(await play([1000, 1000, 1000], [['p0', 'raise', 40], ['p1', 'fold'], ['p2', 'fold']]), 0), ids);
-    await store(at(await play([100, 500, 300], [['p0', 'allin'], ['p1', 'allin'], ['p2', 'allin']]), 20), ids);
-    await store(at(await play([1000, 1000], [['p0', 'raise', 100], ['p1', 'call']], { holes: ['2c 3d', '4c 5d'], board: 'As Ks Qs Js Ts' }), 60), ids);
+    const recs = [
+      at(await play([1000, 1000, 1000], [['p0', 'raise', 40], ['p1', 'fold'], ['p2', 'fold']]), 0),
+      at(await play([100, 500, 300], [['p0', 'allin'], ['p1', 'allin'], ['p2', 'allin']]), 20),
+      at(await play([1000, 1000], [['p0', 'raise', 100], ['p1', 'call']], { holes: ['2c 3d', '4c 5d'], board: 'As Ks Qs Js Ts' }), 60),
+    ];
+    for (const rec of recs) await store(rec, ids);
 
     const pots = async (u: { client: Client }, qs: string) => {
       const { largestPot, avgPot } = (await u.client.get(`/api/me/stats${qs}`)).body as StatsDto;
@@ -230,8 +233,21 @@ describe('play statistics', () => {
       }
       expect(await pots(u2, ''), when).toEqual({ largestPot: 700, avgPot: 363 });
     };
-    expect(await stats(u0)).toMatchObject({ handsPlayed: 3, winRate: null }); // no pot_won yet
-    await check('not filled');
+    // Whenever any table records a hand, the game worker fills these figures for every hand still without them, and
+    // tables left by earlier test files keep playing. They are filled once and never emptied, so rows empty after the
+    // reads were empty during them; rows filled meanwhile are emptied for another try.
+    const mine = `hand_id IN (${recs.map((r) => q(r.handId)).join(', ')})`;
+    for (let attempt = 1; ; attempt++) {
+      const before = await stats(u0);
+      await check('not filled');
+      const [left] = await d1<{ n: number }>(`SELECT COUNT(*) AS n FROM hand_players WHERE ${mine} AND pot_won IS NULL`);
+      if (left!.n === recs.reduce((n, r) => n + r.players.length, 0)) {
+        expect(before).toMatchObject({ handsPlayed: 3, winRate: null });
+        break;
+      }
+      expect(attempt, 'another table filled the figures during every try').toBeLessThan(10);
+      await d1(`UPDATE hand_players SET position = NULL, vpip = NULL, pfr = NULL, saw_flop = NULL, pot_won = NULL WHERE ${mine}`);
+    }
     await d1(HAND_STATS_SQL);
     expect((await stats(u0)).winRate).not.toBeNull();
     await check('filled');
