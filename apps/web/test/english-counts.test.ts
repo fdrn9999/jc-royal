@@ -15,6 +15,8 @@ const EXCUSED: Record<string, string> = {
   'PlayStats.tsx smallBb100': 'a fixed sample size',
   'PlayStats.tsx posBb100Note': 'a fixed sample size',
   'SeatHud.tsx small': 'a fixed sample size',
+  'playSessions.ts hands': 'one hand has a text of its own',
+  'playSessions.ts sampled': 'shown only for a long session, drawn with many points',
   'Referral.tsx termsHands': 'the number of hands the site asks for',
   'ReferralField.tsx rewardHands': 'the number of hands the site asks for',
   'tournament-text.ts levelCountN': 'a tournament has many blind levels',
