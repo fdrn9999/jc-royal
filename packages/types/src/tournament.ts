@@ -312,8 +312,8 @@ export interface PrivateTemplateDto {
 }
 
 /**
- * When a tournament is shown to operators as needing recovery (docs/TOURNAMENT.md "복구 필요 표시"). Shown only:
- * nothing is changed by it.
+ * When a tournament is shown to operators as needing recovery (docs/TOURNAMENT.md "복구 필요 표시"), in the console's list
+ * and by a persistent alert (`tournament_issue`, ops-log.ts). Shown only: nothing is changed by it.
  */
 export const TOURNAMENT_RECOVERY_MS = {
   /** A running room with its clock running that has not written for this long. */
@@ -322,7 +322,7 @@ export const TOURNAMENT_RECOVERY_MS = {
   firstWrite: 2 * 60_000,
   /** A pause asked for this long ago, and the clock still running. */
   pauseStuck: 10 * 60_000,
-  /** A resume asked for this long ago, and the clock still stopped. */
+  /** A resume asked for this long ago that the room has not said it read, and the clock its pause stopped still stopped. */
   resumeStuck: 2 * 60_000,
   /** Ended this long ago, and the table still not closed. */
   tableOpen: 10 * 60_000,
@@ -338,6 +338,7 @@ export type TournamentRecoveryCode = (typeof TOURNAMENT_RECOVERY_CODES)[number];
 export interface TournamentRecoveryInput {
   status: TournamentStatus;
   pauseRequested: boolean;
+  /** When the pause or the resume was asked for (null: neither, or a resume the room has read). */
   pauseChangedAt: number | null;
   /** When the level clock stopped (null: running). */
   pausedAt: number | null;
@@ -363,7 +364,8 @@ export function tournamentRecovery(t: TournamentRecoveryInput, now: number): Tou
     )
       codes.push('room_silent');
     if (t.pauseRequested && t.pauseChangedAt !== null && t.pauseChangedAt < now - R.pauseStuck && t.pausedAt === null) codes.push('pause_stuck');
-    if (!t.pauseRequested && t.pauseChangedAt !== null && t.pauseChangedAt < now - R.resumeStuck && t.pausedAt !== null) codes.push('resume_stuck');
+    if (!t.pauseRequested && t.pauseChangedAt !== null && t.pauseChangedAt < now - R.resumeStuck && t.pausedAt !== null && t.pausedAt <= t.pauseChangedAt)
+      codes.push('resume_stuck');
     if (!t.pauseRequested && t.roomSeenAt !== null && t.pausedAt !== null && t.pausedAt < now - R.stalled) codes.push('stalled');
   }
   if ((t.status === 'finished' || t.status === 'aborted') && t.endedAt !== null && t.endedAt < now - R.tableOpen && t.tableStatus !== null && t.tableStatus !== 'closed')
