@@ -35,7 +35,7 @@
 | `autoBuy` | `reqId, policy` | 좌석의 자동 칩 정책을 바꿈(한 번에 하나, 새 정책이 이전 정책을 대체, 기본 꺼짐). `policy`: `{mode:'off'}` / `{mode:'rebuy', amount, cap, consent:true}`(스택이 0으로 끝난 핸드 뒤 `amount` 리바이) / `{mode:'topup', target, trigger?, partial?, cap, consent:true}`(스택이 `trigger`(없으면 `target`) 미만으로 끝난 핸드 뒤 `target`까지 부족분만 충전, `partial`이면 지갑이 부족할 때 가진 만큼). `amount`·`target`은 바이인 범위, `trigger`는 `target` 이하, `cap`(이 좌석에서 쓸 총 한도)은 1회분(`amount`·`target`) 이상 5배 이하. 바꾸면 사용액이 0부터 시작. 착석한 플레이어만(`forbidden`), 토너먼트 테이블은 `tournament_table`. 정책은 좌석이 유지되는 동안(재접속·다른 탭 포함)만 있고 일어서면 사라짐 |
 | `autoRebuy` | `reqId, on, amount?, cap?, consent?` | 이전 페이지가 보내는 자동 리바이. 켜려면 `consent: true`, 1회 금액 `amount`(바이인 범위), 총 한도 `cap`(`amount` 이상, `amount`×5 이하)이 모두 필요하고 자동 충전을 대체. 끄면 자동 리바이만 끄고 자동 충전은 그대로. 다시 켜면 사용액이 0부터 시작 |
 | `sitOut` / `sitIn` | `reqId?` | 자리 비움과 복귀. `reqId` 재전송은 멱등 처리 |
-| `waitlist` | `join, reqId?` | 대기열 등록·취소. `reqId` 재전송은 멱등 처리 |
+| `waitlist` | `join, reqId?` | 대기열 등록·취소. `reqId` 재전송은 멱등 처리. 빈자리는 앞에서 기다리는 회원 수만큼만 남겨 둔다: 그보다 많으면 누구나(뒤 순번 포함) 바로 앉을 수 있고(`you.canSit`), 첫 순번은 `reservation`이 있는 동안에도 어느 빈자리든 고를 수 있다 |
 | `action` | `intentId, handId, seq, type, amount?` | `type`: fold/check/call/bet/raise/allin. bet·raise의 `amount`는 이번 스트리트 총액("to"). `seq`는 현재 `hand.seq`와 같아야 함. 적용되면 `intentId`로 `ack` |
 | `preAction` | `reqId, handId, stage, toCall, kind` | 사전 액션: 다른 사람 차례 동안 이번 스트리트의 내 다음 액션을 예약. `kind`: `check`·`checkFold`·`fold`, `null`이면 취소. `handId`·`stage`·`toCall`은 고를 때 본 화면 값. 아래 '사전 액션' 참고 |
 | `muck` | `reqId, on` | 이전 페이지가 보내는 자동 머크 설정. 자동 머크는 항상 적용되므로(2026-10-19) 착석한 플레이어에게 `ack`만 보내고 아무것도 바꾸지 않음(착석하지 않았으면 `forbidden`). 아래 '쇼다운 머크' 참고 |
