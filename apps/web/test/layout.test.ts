@@ -17,7 +17,7 @@ interface Box {
 /**
  * Every part a plan places, rebuilt from the sizes Seat.tsx and TableScene.tsx draw (not from the planner's own
  * boxes): each seat from the top of what rises over its cards to the bottom of its status line, each bet's chips and
- * label, the pot (its row draws only the pot, in the middle) and the board with the status line under it.
+ * label, the pot (its row draws only the pot, about the plan's `pot`) and the board with the status line under it.
  */
 function parts(plan: TablePlan, p: PlanInput): Box[] {
   const d = DIMS[plan.density];
@@ -37,7 +37,7 @@ function parts(plan: TablePlan, p: PlanInput): Box[] {
   }
   const k = plan.block;
   const potW = d.potChip + 18 + p.chars.pot * 6.6;
-  out.push({ name: 'pot', l: k.x + k.w / 2 - potW / 2, t: k.y, r: k.x + k.w / 2 + potW / 2, b: k.y + plan.potRowH });
+  out.push({ name: 'pot', l: plan.pot.x - potW / 2, t: k.y, r: plan.pot.x + potW / 2, b: k.y + plan.potRowH });
   out.push({ name: 'board', l: k.x, t: k.y + plan.potRowH + 8, r: k.x + k.w, b: k.y + k.h });
   return out;
 }
@@ -278,6 +278,29 @@ describe('table layout: every seat, bet and the board in a place of its own', ()
     const over = parts(plan, p).filter((x) => x.name.startsWith('bet-') && Math.min(x.r, cards.r) - Math.max(x.l, cards.l) > 0.5 && Math.min(x.b, cards.b) - Math.max(x.t, cards.t) > 0.5);
     expect(over.map((x) => x.name)).toEqual([]);
     expect(astray(plan, p)).toEqual([]);
+  });
+
+  it('where nothing fits, draws the pot beside a bet that lies in its row, still over the board', () => {
+    // A 320×568 phone upright, waiting: the six-seat table has 312×320 (the dock's room is kept for the raise panel). The
+    // bet of the seat over the pot has its place right of it, 30px into the room of a five-digit pot; after the flop
+    // “POT 63” lay over the bet's chips by 3px (TEST_REPORT).
+    for (const [w, h] of [[312, 320], [312, 332], [320, 320], [304, 344]] as const) {
+      const p = input(6, { footer: true, meTop: 28 });
+      const plan = planTable(w, h, p, SMALL);
+      expect(plan.overlap).toBeGreaterThan(0);
+      expect(problems(plan, p).filter((x) => /^bet-\d × pot$/.test(x)), `${w}×${h}`).toEqual([]);
+      const pot = parts(plan, p).find((x) => x.name === 'pot')!;
+      expect(pot.l).toBeGreaterThanOrEqual(plan.block.x);
+      expect(pot.r).toBeLessThanOrEqual(plan.block.x + plan.block.w);
+    }
+  });
+
+  it('keeps the pot in the middle over the board where everything has its own room', () => {
+    for (const n of [2, 6, 9]) {
+      const plan = planTable(1280, 620, input(n), ALL);
+      expect(plan.overlap).toBe(0);
+      expect(plan.pot.x).toBeCloseTo(plan.block.x + plan.block.w / 2, 6);
+    }
   });
 
   it('keeps the fixed seat ring the Academy lessons draw', () => {
