@@ -261,6 +261,24 @@ describe('needs recovery', () => {
     expect(codes({ pauseChangedAt: null, pausedAt: asked - MIN })).toEqual([]);
   });
 
+  it('flags a multi-table tournament with a table that finishes no hand while the clock runs', () => {
+    /** Its longest waiting table finished its last hand `ago` ms ago. */
+    const idle = (ago: number, turnSeconds = 20, tableSeats = 9) => ({ mtt: { idleSince: now - ago, tableSeats, turnSeconds } });
+    expect(codes(idle(R.tableStuck + 1))).toEqual(['table_stuck']);
+    expect(codes(idle(R.tableStuck - 1000))).toEqual([]);
+    // One hand in which each of nine players uses the whole turn clock on each of the four streets.
+    const longest = 9 * 4 * 60_000;
+    expect(longest).toBeGreaterThan(R.tableStuck);
+    expect(codes(idle(longest - 1000, 60))).toEqual([]);
+    expect(codes(idle(longest + 1, 60))).toEqual(['table_stuck']);
+    // Paused or in a maintenance no table deals; and what never had a table (or a Sit & Go) has none that waits.
+    const long = idle(24 * 60 * MIN);
+    expect(codes({ ...long, pauseRequested: true, pauseChangedAt: now - MIN })).toEqual([]);
+    expect(codes({ ...long, pausedAt: now - MIN })).toEqual([]);
+    expect(codes({ ...long, status: 'finished', endedAt: now - MIN })).toEqual([]);
+    expect(codes({ mtt: { idleSince: null, tableSeats: 9, turnSeconds: 20 } })).toEqual([]);
+  });
+
   it('flags a table left open after the end, and an automatic start that did not happen', () => {
     expect(codes({ status: 'aborted', endedAt: now - R.tableOpen - 1, tableStatus: 'playing' })).toEqual(['table_open']);
     expect(codes({ status: 'aborted', endedAt: now - R.tableOpen - 1, tableStatus: null })).toEqual([]);
