@@ -35,6 +35,7 @@ import { z } from 'zod';
 import type { AppEnv } from '../env';
 import { audit, recorded, searchAudit } from '../lib/audit';
 import { fail, isPreview, parseBody } from '../lib/http';
+import { errorText } from '../lib/log';
 import { queuePush } from '../lib/notify';
 import { pick } from '../lib/pick';
 import { roomCall } from '../lib/room';
@@ -94,7 +95,7 @@ const RECOVERY_SQL = `(
   (tn.status = 'running' AND tn.pause_requested = 0
     AND ((tn.room_seen_at IS NULL AND tn.started_at < ?) OR (tn.room_seen_at IS NOT NULL AND tn.paused_at IS NULL AND tn.room_seen_at < ?)))
   OR (tn.status = 'running' AND tn.pause_requested = 1 AND tn.pause_changed_at < ? AND tn.paused_at IS NULL)
-  OR (tn.status = 'running' AND tn.pause_requested = 0 AND tn.pause_changed_at < ? AND tn.paused_at IS NOT NULL)
+  OR (tn.status = 'running' AND tn.pause_requested = 0 AND tn.pause_changed_at < ? AND tn.paused_at <= tn.pause_changed_at)
   OR (tn.status = 'running' AND tn.pause_requested = 0 AND tn.room_seen_at IS NOT NULL AND tn.paused_at < ?)
   OR (tn.status IN ('finished', 'aborted') AND tn.created_at > ? AND COALESCE(tn.finished_at, tn.aborted_at) < ? AND tt.status IS NOT NULL AND tt.status != 'closed')
   OR (tn.status = 'registering' AND tn.auto_start = 1 AND tn.updated_at < ?
@@ -567,6 +568,7 @@ export const adminTournamentRoutes = new Hono<AppEnv>()
     if (!before.tableId && !(before.mtt && before.status !== 'registering' && before.status !== 'closed' && before.status !== 'cancelled'))
       fail(409, 'tournament_state', 'the tournament has no table', { tournament: brief(before) });
     const live = before.mtt ? await reloadAll(c.env, id) : await reloadRoom(c.env, before.tableId);
+    if (live && !before.pauseRequested) await resumeTaken(c.env.DB, before);
     const after = await loadRow(c.env.DB, id);
     await audit(c, 'tournament.recover', { type: 'tournament', id }, { reason: reason ?? null, codes: before.recovery, roomConfirmed: !!live, after: after?.recovery ?? [] });
     if (!live) fail(503, 'room_unavailable', 'the table did not answer; try again');
@@ -680,11 +682,29 @@ async function pauseOrResume(c: Context<AppEnv>, pause: boolean) {
   tournamentChanged(c.env, id, changed.row, c.executionCtx);
   const t = await loadRow(db, id);
   const live = t ? await reloadTournament(c.env, { id, format: t.mtt ? 'mtt' : 'sng', tableId: t.tableId }) : null;
+  if (t && live && !pause) await resumeTaken(db, t);
   // The room says whether a hand is being played (a pause then waits for its end); unanswered: it applies at its next look.
   // A multi-table tournament's tables each stop after their own hand.
   const appliesFrom = pause ? (live && !t?.mtt ? (live.handInProgress ? 'next_hand' : 'now') : 'next_hand') : 'now';
   await audit(c, pause ? 'tournament.pause' : 'tournament.resume', { type: 'tournament', id }, { reason: reason ?? null, appliesFrom, roomConfirmed: !!live, level: (t?.level ?? 0) + 1 });
   return c.json({ ok: true, appliesFrom, roomConfirmed: !!live, tournament: t });
+}
+
+/**
+ * The room (or the coordinator) answered after it read D1 with the resume `t` holds: the resume is waited for no longer
+ * (`resume_stuck`), also while nobody can be dealt to and the clock stays stopped. A pause or resume asked for since has
+ * another version and keeps its time. A failure is only logged: the resume itself is done, and asking the room to
+ * recover settles it as well.
+ */
+async function resumeTaken(db: D1Database, t: Pick<AdminTournamentRow, 'id' | 'version'>) {
+  try {
+    await db
+      .prepare(`UPDATE tournaments SET pause_changed_at = NULL WHERE id = ?1 AND version = ?2 AND status = 'running' AND pause_requested = 0`)
+      .bind(t.id, t.version)
+      .run();
+  } catch (e) {
+    console.error('tournament resume not settled', t.id, errorText(e));
+  }
 }
 
 /**
