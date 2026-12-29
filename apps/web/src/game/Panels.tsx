@@ -1,6 +1,6 @@
 import { sound, type AudioSettings } from '@jc/audio';
 import { SETTINGS_COLOR_VISIONS, SETTINGS_SHOWDOWN_MODES, type AutoBuyPolicy, type AutoBuyRequest, type ChatMessage, type TableView } from '@jc/types';
-import { Button, cx, Field, formatChips, Modal, MusicIcon, SendHorizontalIcon, THEMES } from '@jc/ui';
+import { Button, cx, Field, formatChips, Modal, MusicIcon, radioKeys, SendHorizontalIcon, THEMES } from '@jc/ui';
 import { useEffect, useId, useLayoutEffect, useRef, useState, useSyncExternalStore, type FormEvent, type ReactNode } from 'react';
 import { Link } from 'react-router';
 import { EmojiPicker } from '../components/EmojiPicker';
@@ -250,13 +250,14 @@ function AutoBuyFields({
   return (
     <div className="flex flex-col gap-3">
       {modes.length > 1 && (
-        <div className="flex flex-col gap-1.5" role="radiogroup" aria-label={t('autobuy.mode')}>
+        <div className="flex flex-col gap-1.5" role="radiogroup" aria-label={t('autobuy.mode')} onKeyDown={radioKeys}>
           {modes.map((m) => (
             <button
               key={m}
               type="button"
               role="radio"
               aria-checked={d.mode === m}
+              tabIndex={d.mode === m ? 0 : -1}
               onClick={() => d.mode !== m && onMode(m)}
               className={cx('jc-tap rounded-lg border px-3 py-2 text-left text-xs font-semibold', d.mode === m ? 'border-gold-400 bg-gold-500/10 text-gold-300' : 'border-white/10 text-ink-200')}
               data-testid={`autobuy-mode-${m}`}
@@ -302,13 +303,14 @@ function AutoBuyFields({
         <>
           <div className="flex flex-col gap-1.5">
             <span className="text-xs text-ink-300">{t('rebuy.cap')}</span>
-            <div className="grid grid-cols-2 gap-2 sm:grid-cols-4" role="radiogroup" aria-label={t('rebuy.cap')}>
+            <div className="grid grid-cols-2 gap-2 sm:grid-cols-4" role="radiogroup" aria-label={t('rebuy.cap')} onKeyDown={radioKeys}>
               {AUTO_TIMES.map((n) => (
                 <button
                   key={n}
                   type="button"
                   role="radio"
                   aria-checked={d.times === n}
+                  tabIndex={d.times === n ? 0 : -1}
                   onClick={() => edit({ times: n })}
                   className={cx('jc-tap rounded-lg border px-2 py-2 text-xs font-semibold', d.times === n ? 'border-gold-400 text-gold-300' : 'border-white/10 text-ink-200')}
                   data-testid={`${id}-times-${n}`}
@@ -852,13 +854,14 @@ export function SettingsModal({ open, onClose, onLogout, top }: { open: boolean;
               {t('settings.showdownMode')}
               <span className="text-xs text-ink-300">{t('settings.showdownModeHint')}</span>
             </span>
-            <div className="flex shrink-0 rounded-lg border border-white/10 p-0.5" role="radiogroup" aria-labelledby="showdown-mode-label">
+            <div className="flex shrink-0 rounded-lg border border-white/10 p-0.5" role="radiogroup" aria-labelledby="showdown-mode-label" onKeyDown={radioKeys}>
               {SETTINGS_SHOWDOWN_MODES.map((m) => (
                 <button
                   key={m}
                   type="button"
                   role="radio"
                   aria-checked={prefs.showdownMode === m}
+                  tabIndex={prefs.showdownMode === m ? 0 : -1}
                   onClick={() => setPrefs({ showdownMode: m })}
                   className={cx('jc-tap min-h-9 rounded-md px-2 text-xs font-semibold', prefs.showdownMode === m ? 'bg-gold-500/20 text-gold-300' : 'text-ink-300 hover:text-ivory')}
                   data-testid={`settings-showdown-${m}`}
@@ -894,13 +897,14 @@ export function SettingsModal({ open, onClose, onLogout, top }: { open: boolean;
               {t('settings.amountUnit')}
               <span className="text-xs text-ink-300">{t('settings.amountUnitHint')}</span>
             </span>
-            <div className="flex shrink-0 rounded-lg border border-white/10 p-0.5" role="radiogroup" aria-labelledby="amount-unit-label">
+            <div className="flex shrink-0 rounded-lg border border-white/10 p-0.5" role="radiogroup" aria-labelledby="amount-unit-label" onKeyDown={radioKeys}>
               {AMOUNT_UNITS.map((u) => (
                 <button
                   key={u}
                   type="button"
                   role="radio"
                   aria-checked={prefs.amountUnit === u}
+                  tabIndex={prefs.amountUnit === u ? 0 : -1}
                   onClick={() => setPrefs({ amountUnit: u })}
                   className={cx('jc-tap min-h-9 min-w-12 rounded-md px-2.5 text-xs font-semibold', prefs.amountUnit === u ? 'bg-gold-500/20 text-gold-300' : 'text-ink-300 hover:text-ivory')}
                   data-testid={`settings-unit-${u}`}

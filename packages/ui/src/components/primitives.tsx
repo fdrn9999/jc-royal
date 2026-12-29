@@ -1,4 +1,4 @@
-import { Fragment, useEffect, useId, useLayoutEffect, useRef, useState, type ButtonHTMLAttributes, type ComponentProps, type ReactNode } from 'react';
+import { Fragment, useEffect, useId, useLayoutEffect, useRef, useState, type ButtonHTMLAttributes, type ComponentProps, type KeyboardEvent as ReactKeyboardEvent, type ReactNode } from 'react';
 import logo128 from '../../assets/logo-128.webp';
 import logo192 from '../../assets/logo-192.webp';
 import { XIcon } from '../icons';
@@ -258,6 +258,24 @@ export function Tabs<K extends string>({
       })}
     </div>
   );
+}
+
+/**
+ * The arrow keys of a radio group drawn as buttons: the next or the previous option takes the focus and is chosen by its
+ * own click, round the ends unless `round` is false. A held key takes one step, for a step may be a request. Goes on the
+ * role="radiogroup"; only the chosen option is in the tab order (tabIndex 0, the others -1), and none is chosen while
+ * they are aria-disabled.
+ */
+export function radioKeys(e: ReactKeyboardEvent<HTMLElement>, round = true) {
+  const step = /^Arrow(Right|Down)$/.test(e.key) ? 1 : /^Arrow(Left|Up)$/.test(e.key) ? -1 : 0;
+  if (!step || e.altKey || e.ctrlKey || e.metaKey || e.shiftKey) return;
+  e.preventDefault();
+  if (e.repeat) return;
+  const all = [...e.currentTarget.querySelectorAll<HTMLElement>('[role="radio"]:not([aria-disabled="true"])')];
+  const i = all.indexOf(e.target as HTMLElement);
+  const next = i < 0 ? undefined : all[round ? (i + step + all.length) % all.length : i + step];
+  next?.focus();
+  next?.click();
 }
 
 /** The open dialogs, the one on top last: only that one has the keyboard. */
