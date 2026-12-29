@@ -76,8 +76,13 @@ describe('the action bar', () => {
   });
 
   // On Linux Chrome rounds a web font's letters to whole pixels (6.6px to 7), so a line set to fill the button would wrap.
+  // The browser sets a button's own text back to `auto`, so the button takes it from the box around it.
   it('the lines sized to the button have their letters as wide as they are counted', () => {
-    for (const column of [false, true]) expect(markup(column)).toMatch(/<div class="@container [^"]*\[text-rendering:geometricPrecision\][^"]*"><button[^>]*data-testid="action-commit"/);
+    for (const column of [false, true]) {
+      const html = markup(column);
+      expect(html).toMatch(/<div class="@container [^"]*\[text-rendering:geometricPrecision\][^"]*"><button[^>]*data-testid="action-commit"/);
+      expect(/<button[^>]*data-testid="action-commit"[^>]*>/.exec(html)?.[0]).toContain(' [text-rendering:inherit]');
+    }
   });
 
   it('a deep stack’s amount keeps the 9px face at least, the button free to grow rather than cut it', () => {

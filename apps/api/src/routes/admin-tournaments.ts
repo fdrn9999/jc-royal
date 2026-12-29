@@ -25,6 +25,7 @@ import {
   TOURNAMENT_RECOVERY_MS,
   TOURNAMENT_STATUSES,
   type AdminTournamentRow,
+  type MonitorRoom,
   type TournamentStatus,
   type TournamentStructure,
   type TournamentTemplateDto,
@@ -37,6 +38,7 @@ import { audit, recorded, searchAudit } from '../lib/audit';
 import { fail, isPreview, parseBody } from '../lib/http';
 import { errorText } from '../lib/log';
 import { queuePush } from '../lib/notify';
+import { probe } from '../lib/ops-watch';
 import { pick } from '../lib/pick';
 import { roomCall } from '../lib/room';
 import { containsSql } from '../lib/search';
@@ -58,6 +60,7 @@ import {
   tournamentNotice,
   tournamentNoticeTold,
 } from '../lib/tournament';
+import { TABLE_IDLE_SQL, TABLE_STATUS_SQL } from '../lib/tournament-ops';
 
 const ReasonSchema = z.string().trim().min(2).max(200);
 const BaseVersion = z.number().int().min(1);
@@ -84,27 +87,41 @@ function tournamentId(c: Context<AppEnv>): string {
 const ROW_COLUMNS = `tn.id, tn.name, tn.status, tn.template_id AS templateId, tn.capacity, tn.min_players AS minPlayers, tn.start_stack AS startStack,
   tn.auto_start AS autoStart, tn.levels, tn.level, tn.level_ends_at AS levelEndsAt, tn.level_left_ms AS levelLeftMs, tn.pause_requested AS pauseRequested,
   tn.pause_changed_at AS pauseChangedAt, tn.paused_at AS pausedAt, tn.players_left AS playersLeft, tn.hands, tn.room_seen_at AS roomSeenAt,
-  tn.table_id AS tableId, tt.status AS tableStatus, tn.created_at AS createdAt, tn.started_at AS startedAt,
+  tn.table_id AS tableId, ${TABLE_STATUS_SQL} AS tableStatus, tn.created_at AS createdAt, tn.started_at AS startedAt,
   COALESCE(tn.finished_at, tn.aborted_at, tn.cancelled_at) AS endedAt, tn.end_reason AS endReason, w.nickname AS winner, tn.version, tn.roster,
   tn.updated_at AS updatedAt, tn.format, tn.table_seats AS tableSeats, tn.tables_left AS tablesLeft, tn.is_private AS isPrivate, ph.nickname AS privateHost,
+  tn.turn_seconds AS turnSeconds, ${TABLE_IDLE_SQL} AS idleSince,
   (SELECT COUNT(*) FROM tournament_entries e WHERE e.tournament_id = tn.id AND e.status NOT IN ('unregistered', 'dropped')) AS registered`;
 const ROW_FROM = `tournaments tn LEFT JOIN users w ON w.id = tn.winner_id LEFT JOIN tables tt ON tt.id = tn.table_id LEFT JOIN users ph ON ph.id = tn.host_id`;
 
-/** The SQL form of tournamentRecovery (packages/types), for the "needs recovery" filter: 8 bound times, see recoveryBinds. */
+/** The SQL form of tournamentRecovery (packages/types), for the "needs recovery" filter: 9 bound times, see recoveryBinds. */
 const RECOVERY_SQL = `(
   (tn.status = 'running' AND tn.pause_requested = 0
     AND ((tn.room_seen_at IS NULL AND tn.started_at < ?) OR (tn.room_seen_at IS NOT NULL AND tn.paused_at IS NULL AND tn.room_seen_at < ?)))
   OR (tn.status = 'running' AND tn.pause_requested = 1 AND tn.pause_changed_at < ? AND tn.paused_at IS NULL)
   OR (tn.status = 'running' AND tn.pause_requested = 0 AND tn.pause_changed_at < ? AND tn.paused_at <= tn.pause_changed_at)
   OR (tn.status = 'running' AND tn.pause_requested = 0 AND tn.room_seen_at IS NOT NULL AND tn.paused_at < ?)
-  OR (tn.status IN ('finished', 'aborted') AND tn.created_at > ? AND COALESCE(tn.finished_at, tn.aborted_at) < ? AND tt.status IS NOT NULL AND tt.status != 'closed')
+  OR (tn.status IN ('finished', 'aborted') AND tn.created_at > ? AND COALESCE(tn.finished_at, tn.aborted_at) < ? AND ${TABLE_STATUS_SQL} != 'closed')
   OR (tn.status = 'registering' AND tn.auto_start = 1 AND tn.updated_at < ?
     AND (SELECT COUNT(*) FROM tournament_entries e WHERE e.tournament_id = tn.id AND e.status = 'registered') >= tn.capacity)
+  OR (tn.status = 'running' AND tn.format = 'mtt' AND tn.pause_requested = 0 AND tn.paused_at IS NULL
+    AND ${TABLE_IDLE_SQL} < ? - MAX(${TOURNAMENT_RECOVERY_MS.tableStuck}, tn.table_seats * 4 * tn.turn_seconds * 1000))
 )`;
 const recoveryBinds = (now: number) => {
   const R = TOURNAMENT_RECOVERY_MS;
-  return [now - R.firstWrite, now - R.silent, now - R.pauseStuck, now - R.resumeStuck, now - R.stalled, now - TABLE_OPEN_SCAN_MS, now - R.tableOpen, now - R.startStuck];
+  return [now - R.firstWrite, now - R.silent, now - R.pauseStuck, now - R.resumeStuck, now - R.stalled, now - TABLE_OPEN_SCAN_MS, now - R.tableOpen, now - R.startStuck, now];
 };
+
+/** A tournament table's room in the lines the detail page shows of it (`null`: it did not answer). No card. */
+const tableNow = (r: MonitorRoom | null) => ({
+  answered: !!r,
+  handInProgress: r ? r.status === 'playing' : null,
+  handNumber: r?.handNumber ?? null,
+  connections: r?.connections ?? null,
+  seated: r ? r.seats.filter((s) => s.userId).length : null,
+  away: r ? r.seats.filter((s) => s.sitOutSince !== null).length : null,
+  issues: r?.issues ?? [],
+});
 
 const num = (v: unknown) => (v === null || v === undefined ? null : Number(v));
 
@@ -159,6 +176,7 @@ function rowOf(r: Record<string, unknown>, now: number): AdminTournamentRow {
       registered: row.registered,
       capacity: row.capacity,
       updatedAt: Number(r.updatedAt),
+      ...(row.mtt ? { mtt: { idleSince: num(r.idleSince), tableSeats: row.mtt.tableSeats, turnSeconds: Number(r.turnSeconds) } } : {}),
     },
     now,
   );
@@ -373,16 +391,17 @@ export const adminTournamentRoutes = new Hono<AppEnv>()
   })
   /**
    * One tournament: its row, structure, every entry (also unregistered and dropped ones), how it ended, the room as it
-   * answers now (connections, seats, issues: read only) and the operator actions on it (the audit log).
+   * answers now (connections, seats, issues: read only; a multi-table one's coordinator and the room of each table not
+   * closed) and the operator actions on it (the audit log).
    */
   .get('/tournaments/:id', async (c) => {
     const id = tournamentId(c);
     const db = c.env.DB;
     const now = Date.now();
-    const [main, entries] = await db.batch<Record<string, unknown>>([
+    const [main, entries, tableRows] = await db.batch<Record<string, unknown>>([
       db
         .prepare(
-          `SELECT ${ROW_COLUMNS}, tn.level_ms AS levelMs, tn.turn_seconds AS turnSeconds, ${TB_COLUMNS('tn')}, tn.min_hands AS minHands,
+          `SELECT ${ROW_COLUMNS}, tn.level_ms AS levelMs, ${TB_COLUMNS('tn')}, tn.min_hands AS minHands,
                   tn.require_verified AS requireVerified, tn.end_note AS endNote, eb.nickname AS endedBy, cb.nickname AS createdBy
              FROM ${ROW_FROM} LEFT JOIN users eb ON eb.id = tn.ended_by LEFT JOIN users cb ON cb.id = tn.created_by
             WHERE tn.id = ?1`,
@@ -390,7 +409,7 @@ export const adminTournamentRoutes = new Hono<AppEnv>()
         .bind(id),
       db
         .prepare(
-          `SELECT e.user_id AS userId, u.nickname, e.status, e.seat_index AS seat, e.stack, e.place, e.registered_at AS registeredAt,
+          `SELECT e.user_id AS userId, u.nickname, e.status, e.table_id AS tableId, e.seat_index AS seat, e.stack, e.place, e.registered_at AS registeredAt,
                   e.eliminated_at AS eliminatedAt, e.eliminated_hand AS eliminatedHand, e.updated_at AS updatedAt
              FROM tournament_entries e LEFT JOIN users u ON u.id = e.user_id
             WHERE e.tournament_id = ?1
@@ -399,14 +418,29 @@ export const adminTournamentRoutes = new Hono<AppEnv>()
             LIMIT 100`,
         )
         .bind(id),
+      // A multi-table one's tables, and when each last finished a hand (as TABLE_IDLE_SQL).
+      db
+        .prepare(
+          `SELECT t.id, t.status, e.at FROM tables t LEFT JOIN
+             (SELECT table_id, MAX(updated_at) AS at FROM tournament_entries WHERE tournament_id = ?1 AND status = 'playing' GROUP BY table_id) e ON e.table_id = t.id
+            WHERE t.tournament_id = ?1 ORDER BY length(t.id), t.id`,
+        )
+        .bind(id),
     ]);
     const r = main?.results[0];
     if (!r) fail(404, 'tournament_not_found', 'tournament not found');
     const row = rowOf(r, now);
     const live = row.tableId && row.tableStatus && row.tableStatus !== 'closed' ? await roomCall(c, row.tableId, 'status') : null;
     // A multi-table tournament: its coordinator's view (each table's players, the moves under way; no card).
-    const coordinator = row.mtt && row.status !== 'registering' && row.status !== 'closed' && row.status !== 'cancelled' ? await coordinatorCall(c.env, id, 'status') : null;
+    // (Its rooms are asked beside each other, and one that does not answer is given up after OPS_PROBE_TIMEOUT_MS.)
+    const [coordinator, tables] = await Promise.all([
+      row.mtt && row.status !== 'registering' && row.status !== 'closed' && row.status !== 'cancelled' ? coordinatorCall(c.env, id, 'status') : null,
+      Promise.all(
+        (tableRows?.results ?? []).map(async (x) => ({ id: String(x.id), status: String(x.status), lastAt: num(x.at), room: x.status === 'closed' ? null : await probe(c.env, String(x.id)) })),
+      ),
+    ]);
     const seats = ((live?.seats as (Record<string, unknown> | null)[] | undefined) ?? []).filter((s): s is Record<string, unknown> => !!s);
+    const seatOf = (e: Record<string, unknown>) => (e.tableId ? tables.find((x) => x.id === e.tableId)?.room?.seats : seats)?.find((s) => s.userId === e.userId);
     const history = await searchAudit(db, { targetType: 'tournament', targetId: id, limit: 50, count: false });
     return c.json({
       now,
@@ -422,7 +456,7 @@ export const adminTournamentRoutes = new Hono<AppEnv>()
         endedBy: (r.endedBy as string | null) ?? null,
         createdBy: (r.createdBy as string | null) ?? null,
       },
-      entries: (entries?.results ?? []).map((e) => ({ ...e, connected: seats.find((s) => s.userId === e.userId)?.connected ?? null })),
+      entries: (entries?.results ?? []).map((e) => ({ ...e, connected: seatOf(e)?.connected ?? null })),
       // The room's own view (no cards): whether it answered, its connections and seats, what it reports wrong.
       live: row.tableId
         ? {
@@ -446,7 +480,13 @@ export const adminTournamentRoutes = new Hono<AppEnv>()
             alarmAt: (live?.alarmAt as number | undefined) ?? null,
           }
         : null,
-      ...(row.mtt ? { coordinator: coordinator ? { answered: true, ...coordinator } : { answered: row.status === 'registering' || row.status === 'closed' ? null : false } } : {}),
+      ...(row.mtt
+        ? {
+            coordinator: coordinator ? { answered: true, ...coordinator } : { answered: row.status === 'registering' || row.status === 'closed' ? null : false },
+            // Each table by D1, also while the coordinator does not answer, with its room's view (null: a closed table's is not asked).
+            tables: tables.map((x) => ({ ...x, room: x.status === 'closed' ? null : tableNow(x.room) })),
+          }
+        : {}),
       // Who did what and why. The IP stays on the audit page.
       history: history.items.map(({ ip: _ip, ...h }) => h),
     });
