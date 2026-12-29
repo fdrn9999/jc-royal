@@ -30,7 +30,7 @@ test('integrity signs: a pair whose chips went one way is listed with its hands,
   const tag = `e2e-integ-${Date.now().toString(36)}`;
   const at = Date.now() - 3_600_000;
   const seat = (h: string, email: string, i: number, n: number, net: number) =>
-    `INSERT INTO hand_players (hand_id, user_id, seat_index, hole_cards, stack_start, stack_end, net, won, went_to_showdown, ended_at) SELECT '${h}', id, ${n}, '[]', 1000, ${1000 + net}, ${net}, ${Math.max(0, net + 300)}, 0, ${at + i} FROM users WHERE email = '${email}'`;
+    `INSERT INTO hand_players (hand_id, user_id, seat_index, hole_cards, stack_start, stack_end, net, won, went_to_showdown, ended_at, big_blind) SELECT '${h}', id, ${n}, '[]', 1000, ${1000 + net}, ${net}, ${Math.max(0, net + 300)}, 0, ${at + i}, 10 FROM users WHERE email = '${email}'`;
   sql(
     [
       `INSERT INTO tables (id, name, max_seats, small_blind, big_blind, min_buy_in, max_buy_in, status, room_type) VALUES ('${tag}', '${tag}', 6, 5, 10, 200, 2000, 'closed', 'official')`,

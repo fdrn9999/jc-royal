@@ -250,6 +250,17 @@ describe('needs recovery', () => {
     expect(codes({ pauseRequested: true, pauseChangedAt: now - 20 * MIN, pausedAt: now - R.stalled - 1 })).toEqual([]);
   });
 
+  it('flags a resume only while the clock its pause stopped has not run again', () => {
+    const asked = now - 5 * MIN;
+    expect(codes({ pauseChangedAt: asked, pausedAt: asked - MIN })).toEqual(['resume_stuck']);
+    expect(codes({ pauseChangedAt: asked, pausedAt: asked })).toEqual(['resume_stuck']);
+    // Resumed, played on, and stopped later for another reason: everyone still in is away, or a maintenance.
+    expect(codes({ pauseChangedAt: asked, pausedAt: asked + 1 })).toEqual([]);
+    expect(codes({ pauseChangedAt: now - 60 * MIN, pausedAt: now - R.stalled - 1 })).toEqual(['stalled']);
+    // The room has the resume (no longer waited for): the clock stands still until somebody can be dealt to.
+    expect(codes({ pauseChangedAt: null, pausedAt: asked - MIN })).toEqual([]);
+  });
+
   it('flags a table left open after the end, and an automatic start that did not happen', () => {
     expect(codes({ status: 'aborted', endedAt: now - R.tableOpen - 1, tableStatus: 'playing' })).toEqual(['table_open']);
     expect(codes({ status: 'aborted', endedAt: now - R.tableOpen - 1, tableStatus: null })).toEqual([]);
