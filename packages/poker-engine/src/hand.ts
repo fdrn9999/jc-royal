@@ -447,10 +447,18 @@ export class HandEngine {
     return Math.max(0, ...this.currentRoundContributions().values());
   }
 
+  /**
+   * What the engine offers the player to act, without the raises nobody can answer: once every opponent still in the
+   * hand is all in, more than the call would only come straight back. (All in for the call or less stays.)
+   */
   private engineOptions(playerId: string): PlayerOption[] {
     const d = selectDecisionContext(this.manager.session);
     if (d.actor !== playerId) return [];
-    return d.availableActions.filter((o) => !o.disabled);
+    const options = d.availableActions.filter((o) => !o.disabled);
+    const folded = this.foldedSet();
+    if (this.meta.seats.some((p) => p.playerId !== playerId && !folded.has(p.playerId) && this.stackOf(p.playerId) > 0)) return options;
+    const toMatch = this.betToMatch();
+    return options.filter((o) => o.type !== 'bet' && o.type !== 'raise' && (o.type !== 'all-in' || o.amount <= toMatch));
   }
 
   /** Legal options for a player, normalised so bet/raise/all-in amounts are street totals. */

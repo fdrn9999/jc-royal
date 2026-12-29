@@ -108,19 +108,19 @@ describe('blinds, positions and betting rules', () => {
   });
 
   it('multi-way all-in with different stacks builds side pots and conserves chips', async () => {
-    // Deal order (button 0): p1, p2, p0. Give p0 the best hand, p1 second, p2 worst.
-    const deck = stackedDeck([c('Kc Kd'), c('2c 7d'), c('Ac Ad')], c('As 9h 5s 4c Jd'));
-    const h = start([300, 700, 1000], { button: 0, deck });
+    // Deal order (button 0): p1, p2, p0. Give p1 the best hand, p2 second, p0 worst.
+    const deck = stackedDeck([c('Ac Ad'), c('Kc Kd'), c('2c 7d')], c('As 9h 5s 4c Jd'));
+    const h = start([1000, 300, 700], { button: 0, deck });
     await must(h, 'p0', 'allin');
     await must(h, 'p1', 'allin');
     await must(h, 'p2', 'allin');
     expect(h.isSettled).toBe(true);
     const winners = Object.fromEntries(h.handView().result!.winners.map((w) => [w.seatIndex, w.amount]));
-    // main 900 → p0 (aces), side 800 (p1 vs p2) → p1 (kings), p2 gets its unmatched 300 back.
-    expect(winners).toEqual({ 0: 900, 1: 800, 2: 300 });
+    // main 900 → p1 (aces), side 800 (p0 vs p2) → p2 (kings), p0 gets its unmatched 300 back.
+    expect(winners).toEqual({ 0: 300, 1: 900, 2: 800 });
     expect(h.totalChips()).toBe(2000);
     const stacks = h.finalStacks();
-    expect([stacks.get('p0'), stacks.get('p1'), stacks.get('p2')]).toEqual([900, 800, 300]);
+    expect([stacks.get('p0'), stacks.get('p1'), stacks.get('p2')]).toEqual([300, 900, 800]);
   });
 
   it('split pot on a board play, with an odd chip awarded deterministically', async () => {
@@ -367,6 +367,96 @@ describe('chips nobody called (views only: the payouts stay as the engine made t
     await checkDown(h);
     expect(r.cues.some((x) => x.kind === 'returned')).toBe(false);
     expect(h.handView().result!.returned).toBeUndefined();
+  });
+});
+
+describe('a raise nobody left could answer', () => {
+  const types = (h: HandEngine, id: string) => h.legalOptions(id).map((o) => o.type).sort();
+  const opt = (h: HandEngine, id: string, type: string) => h.legalOptions(id).find((o) => o.type === type);
+
+  it('heads-up against an all-in: fold or call, whatever is left behind', async () => {
+    const h = start([100, 1000]);
+    await must(h, 'p0', 'allin');
+    expect(h.legalOptions('p1')).toEqual([{ type: 'fold' }, { type: 'call', amount: 90 }]);
+    await must(h, 'p1', 'call');
+    expect(h.isSettled).toBe(true);
+    expect(h.totalChips()).toBe(1100);
+  });
+
+  it('an older client that still sends one is refused, and its turn stays open', async () => {
+    const h = start([100, 1000]);
+    await must(h, 'p0', 'allin');
+    for (const req of [{ type: 'raise', amount: 200 }, { type: 'raise', amount: 1000 }, { type: 'allin' }] as const) {
+      expect(await h.act('p1', req, nextIntent(), 4_000)).toMatchObject({ ok: false, code: 'illegal_action' });
+    }
+    expect([h.actorId(), h.version, h.deadline()]).toEqual(['p1', 1, 23_000]);
+    await must(h, 'p1', 'call');
+    // Nobody raised: neither a raise nor an all-in of the caller is on record.
+    expect(h.record(5_000).actions.filter((a) => a.playerId === 'p1').map((a) => a.type)).toEqual(['post-bb', 'call']);
+  });
+
+  it('a caller with exactly the price may call or go all in; one with less only all in', async () => {
+    const even = start([300, 300]);
+    await must(even, 'p0', 'allin');
+    expect(types(even, 'p1')).toEqual(['allin', 'call', 'fold']);
+    expect(opt(even, 'p1', 'allin')).toEqual({ type: 'allin', amount: 300 });
+    const short = start([1000, 300]);
+    await must(short, 'p0', 'allin');
+    expect(types(short, 'p1')).toEqual(['allin', 'fold']);
+    await must(short, 'p1', 'allin');
+    expect(short.isSettled).toBe(true);
+    expect(short.totalChips()).toBe(1300);
+  });
+
+  it('three players: raising stays while anyone still in has chips behind, and ends with the last of them', async () => {
+    const h = start([100, 1000, 1000]);
+    await must(h, 'p0', 'allin');
+    expect(types(h, 'p1')).toEqual(['allin', 'call', 'fold', 'raise']); // p2 can still answer
+    await must(h, 'p1', 'raise', 300);
+    expect(types(h, 'p2')).toEqual(['allin', 'call', 'fold', 'raise']); // p1 has 700 behind
+    await must(h, 'p2', 'allin');
+    // p2 has nothing behind any more, p1 exactly the price: the side pot is played for, not raised.
+    expect(types(h, 'p1')).toEqual(['allin', 'call', 'fold']);
+
+    const f = start([100, 1000, 1000]);
+    await must(f, 'p0', 'allin');
+    await must(f, 'p1', 'fold');
+    expect(types(f, 'p2')).toEqual(['call', 'fold']); // p1's chips are out of the hand
+
+    const g = start([100, 400, 1000]);
+    await must(g, 'p0', 'allin');
+    await must(g, 'p1', 'allin');
+    expect(g.legalOptions('p2')).toEqual([{ type: 'fold' }, { type: 'call', amount: 390 }]);
+    await must(g, 'p2', 'call');
+    expect(g.totalChips()).toBe(1500);
+    expect(g.isSettled).toBe(true);
+  });
+
+  it('against a big blind all in for less than the blind', async () => {
+    // The button folded; the small blind (5) faces 8 of the 10: only the 3 more count.
+    const h = start([1000, 1000, 8]);
+    await must(h, 'p0', 'fold');
+    expect(h.legalOptions('p1')).toEqual([{ type: 'fold' }, { type: 'call', amount: 3 }]);
+    await must(h, 'p1', 'call');
+    expect([...h.finalStacks().values()].reduce((a, b) => a + b)).toBe(2008);
+  });
+
+  it('a hand stored with such a raise in it still opens, and one stored on such a turn goes on', async () => {
+    // As an older server stored it: p1 raised p0's all-in of 100 to 200 (and got the 100 back).
+    const h = start([100, 1000]);
+    await must(h, 'p0', 'allin');
+    const open = HandEngine.restore(JSON.parse(JSON.stringify(h.persist())), 4_000);
+    expect(types(open, 'p1')).toEqual(['call', 'fold']);
+    await must(open, 'p1', 'call');
+    expect(open.isSettled).toBe(true);
+
+    const engine = (h as unknown as { manager: SessionManager }).manager;
+    const r = await engine.applyIntent({ id: 'old', actor: 'p1', requested: { type: 'raise', amount: 190, to: 200 }, issuedAt: 4_000, origin: 'ui', expectedSnapshotVersion: h.version });
+    expect(r.validation.kind).toBe('accepted');
+    const ended = HandEngine.restore(JSON.parse(JSON.stringify(h.persist())), 5_000);
+    expect(ended.isSettled).toBe(true);
+    expect(ended.totalChips()).toBe(1100);
+    expect(ended.record(5_000).actions.at(-1)).toMatchObject({ playerId: 'p1', type: 'raise' });
   });
 });
 
