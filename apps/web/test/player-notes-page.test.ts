@@ -5,7 +5,7 @@ import { MemoryRouter } from 'react-router';
 import { afterEach, describe, expect, it } from 'vitest';
 import { I18nProvider } from '../src/lib/i18n';
 import { keepDraft } from '../src/lib/playerNotes';
-import { listAfterEdit, noteQuery, NoteRow } from '../src/pages/PlayerNotes';
+import { noteQuery, NoteRow, withNote } from '../src/pages/PlayerNotes';
 
 // The provider reads ?lang= from the address on its first render.
 (globalThis as { window?: unknown }).window ??= { location: { search: '' } };
@@ -15,7 +15,7 @@ const row = (id: string, note: Partial<PlayerNoteDto> = {}): PlayerNoteRowDto =>
   note: { color: null, memo: null, rev: 1, updatedAt: 1_000, ...note },
 });
 const draw = (r: PlayerNoteRowDto) =>
-  renderToStaticMarkup(h(I18nProvider, null, h(MemoryRouter, null, h(NoteRow, { me: 'me', row: r, onNote: () => {}, onDone: () => {}, onDeleted: () => {} }))));
+  renderToStaticMarkup(h(I18nProvider, null, h(MemoryRouter, null, h(NoteRow, { me: 'me', row: r, onEmpty: () => {}, onDeleted: () => {} }))));
 afterEach(() => keepDraft('me', 'p1', null));
 
 describe('the filters of the list of notes', () => {
@@ -50,11 +50,17 @@ describe('a note in the list', () => {
   });
 });
 
-describe('the list after an edit', () => {
+describe('the list when a note changed', () => {
   const list = [row('a', { memo: 'one' }), row('b', { color: 'red' })];
-  it('drops a note left without a colour and a memo, and keeps the others where they are', () => {
-    expect(listAfterEdit([row('a'), list[1]!], 'a').map((r) => r.user.id)).toEqual(['b']);
-    expect(listAfterEdit(list, 'a')).toEqual(list);
-    expect(listAfterEdit([row('a'), row('b')], 'a').map((r) => r.user.id)).toEqual(['b']);
+  const now = (over: Partial<PlayerNoteDto>): PlayerNoteDto => ({ color: null, memo: null, rev: 2, updatedAt: 2_000, ...over });
+  it('shows it in its row, where the row was', () => {
+    expect(withNote(list, 'a', now({ memo: 'two' })).map((r) => r.note.memo)).toEqual(['two', null]);
+    expect(withNote(list, 'c', now({ memo: 'two' }))).toEqual(list);
+  });
+  it('keeps the row of a note with nothing left, for its editor', () => {
+    expect(withNote(list, 'b', now({ rev: 0, updatedAt: null }))[1]!.note).toMatchObject({ color: null, memo: null });
+  });
+  it('does not go back to an answer older than what it shows', () => {
+    expect(withNote(list, 'a', now({ memo: 'late', updatedAt: 500 }))).toEqual(list);
   });
 });

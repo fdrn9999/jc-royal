@@ -5,11 +5,11 @@
  */
 import { NOTE_COLORS, PLAYER_MEMO_MAX, type NoteColor, type PlayerNoteDto } from '@jc/types';
 import { Button, createTranslator, cx, PencilIcon, Spinner } from '@jc/ui';
-import { useEffect, useId, useRef, useState } from 'react';
+import { useEffect, useId, useLayoutEffect, useRef, useState } from 'react';
 import { ApiError } from '../lib/api';
 import { useI18n } from '../lib/i18n';
-import { colorTaken, conflictFound, discardDraft, keptDraft, memoSaved, openNote, revToSend, takeSaved, typed, unsaved, type NoteEdit } from '../lib/noteEdit';
-import { draftOf, inTurn, keepDraft, noteChanged, notesApi } from '../lib/playerNotes';
+import { conflictFound, discardDraft, keptDraft, memoSaved, noteHeard, openNote, overSeen, takeSaved, typed, unsaved, type NoteEdit } from '../lib/noteEdit';
+import { draftOf, inTurn, keepDraft, noteChanged, notesApi, onNoteChanged } from '../lib/playerNotes';
 import { colorName, NoteMark } from './NoteMark';
 
 const ko = {
@@ -62,7 +62,6 @@ interface Of {
   /** The member writing. */
   me: string;
   player: { id: string; nickname: string };
-  onSaved?: (note: PlayerNoteDto) => void;
 }
 
 /** With its heading (`as`: its level where it stands), read from the server when it opens (or given: `initial`). */
@@ -115,10 +114,11 @@ export function PlayerNote({ initial, as: Heading = 'h3', ...of }: Of & { initia
 }
 
 /**
- * The colours and the memo of a note already read. One request at a time, so no answer is older than the one shown.
- * `writing`: opened by a press on 'edit', so it starts in the memo's box.
+ * The colours and the memo of a note already read. One request at a time, so no answer is older than the one shown; the
+ * answers to an editor of this note closed meanwhile are heard too. `writing`: opened by a press on 'edit', so it starts
+ * in the memo's box.
  */
-export function PlayerNoteEditor({ me, player, note, onSaved, writing: asked = false }: Of & { note: PlayerNoteDto; writing?: boolean }) {
+export function PlayerNoteEditor({ me, player, note, writing: asked = false }: Of & { note: PlayerNoteDto; writing?: boolean }) {
   const { locale, err } = useI18n();
   const m = tr(locale);
   const [edit, setEdit] = useState(() => openNote(note, draftOf(me, player.id)));
@@ -128,18 +128,29 @@ export function PlayerNoteEditor({ me, player, note, onSaved, writing: asked = f
   const [saved, setSaved] = useState(false);
   // What an answer meets when it lands: the text of then, not of when the request went out.
   const now = useRef(edit);
+  /** The note as last heard from the server: the colour a refused one goes back to. */
+  const known = useRef(note);
+  const picking = useRef(false);
   const live = useRef(true);
   /** The memo's box opened by a press takes the focus; closed, the press's button gets it back. */
   const focus = useRef<'box' | 'button' | null>(asked ? 'box' : null);
   const boxId = useId();
   const dirty = unsaved(edit);
 
-  useEffect(() => {
+  useLayoutEffect(() => {
     live.current = true;
+    const stop = onNoteChanged(me, (id, n, over) => {
+      if (id !== player.id) return;
+      known.current = n;
+      const next = noteHeard(now.current, n, over);
+      // The colour just pressed stays until its own answer.
+      change(picking.current ? { ...next, color: now.current.color } : next);
+    });
     return () => {
       live.current = false;
+      stop();
     };
-  }, []);
+  }, [me, player.id]);
   useEffect(() => {
     if (!dirty) return;
     const warn = (e: BeforeUnloadEvent) => e.preventDefault();
@@ -153,13 +164,8 @@ export function PlayerNoteEditor({ me, player, note, onSaved, writing: asked = f
     // A card closed meanwhile may be open again with more typed: its text is that card's to keep.
     if (live.current) keepDraft(me, player.id, keptDraft(next));
   }
-  const send = (body: { color: NoteColor | null } | { memo: string; rev: number }) =>
-    inTurn(me, player.id, () => notesApi<PlayerNoteDto>(me, `/${encodeURIComponent(player.id)}`, { method: 'PUT', body }));
-  /** The note as the server has it now, for the seats and the list. Comes after `change`: a list keeps the row of a memo not saved yet. */
-  function tell(n: PlayerNoteDto) {
-    noteChanged(me, player.id, n);
-    onSaved?.(n);
-  }
+  const put = (body: { color: NoteColor | null } | { memo: string; rev: number }) =>
+    notesApi<PlayerNoteDto>(me, `/${encodeURIComponent(player.id)}`, { method: 'PUT', body });
   function why(x: unknown) {
     const code = x instanceof ApiError ? x.code : 'internal';
     return code === 'note_limit' ? m('limit') : code === 'player_not_found' ? m('gone') : code === 'internal' ? m('failed') : err(code);
@@ -167,18 +173,19 @@ export function PlayerNoteEditor({ me, player, note, onSaved, writing: asked = f
 
   async function pick(c: NoteColor) {
     if (busy) return;
-    const before = now.current.color;
-    const color = before === c ? null : c;
+    const color = now.current.color === c ? null : c;
+    picking.current = true;
     change({ ...now.current, color });
     setBusy('color');
     setProblem(null);
     setSaved(false);
     try {
-      const n = await send({ color });
-      change(colorTaken(now.current, n));
-      tell(n);
+      const n = await inTurn(me, player.id, () => put({ color }));
+      picking.current = false;
+      noteChanged(me, player.id, n);
     } catch (x) {
-      change({ ...now.current, color: before });
+      picking.current = false;
+      change({ ...now.current, color: known.current.color });
       setProblem(why(x));
     } finally {
       setBusy(null);
@@ -186,29 +193,35 @@ export function PlayerNoteEditor({ me, player, note, onSaved, writing: asked = f
   }
   async function saveMemo() {
     if (busy) return;
+    change(overSeen(now.current));
     const sent = now.current.draft;
     setBusy('memo');
     setProblem(null);
     setSaved(false);
+    let over = 0;
     try {
-      const n = await send({ memo: sent, rev: revToSend(now.current) });
-      const next = memoSaved(now.current, sent, n);
-      if (!live.current && draftOf(me, player.id)?.text === sent) keepDraft(me, player.id, null);
-      change(next);
-      tell(n);
-      if (!unsaved(next)) {
-        setSaved(true);
-        close();
-      }
+      const n = await inTurn(me, player.id, () => {
+        // When its turn comes: a save sent before it may have been answered since the press.
+        over = (live.current ? now.current : (draftOf(me, player.id) ?? now.current)).rev;
+        return put({ memo: sent, rev: over });
+      });
+      if (live.current) change(memoSaved(now.current, sent, n));
+      noteChanged(me, player.id, n, live.current ? undefined : over);
+      if (!unsaved(now.current)) done();
     } catch (x) {
       const there = x instanceof ApiError && x.code === 'note_conflict' ? (x.details as { note?: PlayerNoteDto } | undefined)?.note : undefined;
       if (there) {
         change(conflictFound(now.current, there));
-        tell(there);
+        noteChanged(me, player.id, there);
+        if (!unsaved(now.current)) done();
       } else setProblem(why(x));
     } finally {
       setBusy(null);
     }
+  }
+  function done() {
+    setSaved(true);
+    close();
   }
   function close() {
     focus.current = 'button';

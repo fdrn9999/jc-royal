@@ -19,6 +19,24 @@ async function hold(page: Page, url: string) {
   await page.route(url, async (route) => (await held, route.continue()), { times: 1 });
   return go;
 }
+/** Keeps the answer to the next request to `url`, as the server gave it by then, from the page until `go` is called. */
+async function holdAnswer(page: Page, url: string) {
+  let go = () => {};
+  const held = new Promise<void>((resolve) => (go = resolve));
+  let given = () => {};
+  const answered = new Promise<void>((resolve) => (given = resolve));
+  await page.route(
+    url,
+    async (route) => {
+      const response = await route.fetch();
+      given();
+      await held;
+      await route.fulfill({ response });
+    },
+    { times: 1 },
+  );
+  return { answered, go };
+}
 /** Another tab of the same browser signs in as the member with this address: this page is not told. */
 const signInElsewhere = (page: Page, email: string) =>
   page.evaluate(
@@ -336,6 +354,65 @@ test('메모: 저장하는 동안 더 쓴 글이 남고, 다른 기기의 글이
   await expect(page.getByTestId('notes-empty')).toBeVisible();
   await page.reload();
   await expect(page.getByTestId('notes-empty')).toBeVisible();
+});
+
+test('메모: 저장이 끝나기 전에 닫았다 다시 연 편집기도 그 저장을 따라가고, 거르는 동안 고치거나 지운 것은 늦게 온 목록이 되돌리지 않는다', async ({ browser }) => {
+  const a = await signUp(browser);
+  const b = await signUp(browser);
+  const { page } = await signUp(browser);
+  const [first, second] = [await idOf(a.page), await idOf(b.page)];
+  await elsewhere(page, first, { memo: 'words', color: 'red' });
+  await elsewhere(page, second, { memo: 'words', color: 'red' });
+  await page.goto('/me/players');
+  const row = page.getByTestId('note-row').filter({ hasText: a.nickname });
+  const other = page.getByTestId('note-row').filter({ hasText: b.nickname });
+  const url = `**/api/me/player-notes/${first}`;
+  const box = row.getByTestId('note-memo-input');
+
+  // A colour saved only after its editor was closed and opened again.
+  await row.getByTestId('note-edit').click();
+  let go = await hold(page, url);
+  await row.getByTestId('note-color-green').click();
+  await row.getByTestId('note-done').click();
+  await row.getByTestId('note-edit').click();
+  await expect(row.getByTestId('note-color-red')).toHaveAttribute('aria-pressed', 'true');
+  go();
+  await expect(row.getByTestId('note-color-green')).toHaveAttribute('aria-pressed', 'true');
+
+  // A memo the same way, and written on meanwhile: the member's own save is no other device's.
+  await box.fill('one');
+  go = await hold(page, url);
+  await row.getByTestId('note-save').click();
+  await row.getByTestId('note-done').click();
+  await row.getByTestId('note-edit').click();
+  await expect(box).toHaveValue('one');
+  await box.fill('one two');
+  await row.getByTestId('note-save').click();
+  go();
+  await expect(row.getByTestId('note-status')).toHaveText('저장했습니다.');
+  await expect(row.getByTestId('note-conflict')).toHaveCount(0);
+  await row.getByTestId('note-done').click();
+  await expect(row.getByTestId('note-text')).toHaveText('one two');
+
+  // Searching: the server has answered, the page has not heard it yet, and both notes change.
+  const list = await holdAnswer(page, '**/api/me/player-notes?*');
+  await page.getByTestId('notes-search').fill('o');
+  await list.answered;
+  await row.getByTestId('note-edit').click();
+  await box.fill('one two three');
+  await save(page);
+  await row.getByTestId('note-done').click();
+  await other.getByTestId('note-delete').click();
+  await other.getByTestId('note-delete-confirm').click();
+  await expect(other).toHaveCount(0);
+  list.go();
+  await expect(page.locator('[aria-busy="true"]')).toHaveCount(0);
+  await expect(page).toHaveURL(/q=o/);
+  await expect(page.getByTestId('note-row')).toHaveCount(1);
+  await expect(row.getByTestId('note-text')).toHaveText('one two three');
+  await page.reload();
+  await expect(page.getByTestId('note-row')).toHaveCount(1);
+  await expect(row.getByTestId('note-text')).toHaveText('one two three');
 });
 
 test('메모: 다른 탭에서 계정을 바꾸면 앞 사람의 메모가 화면에 남지 않고, 그 화면이 보낸 저장이 새 계정에 들어가지 않는다', async ({ browser }) => {

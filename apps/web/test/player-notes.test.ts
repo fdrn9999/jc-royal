@@ -3,7 +3,7 @@
 import { MEMBER_HEADER, NOTE_COLORS } from '@jc/types';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { setAccountListener } from '../src/lib/api';
-import { draftOf, inTurn, keepDraft, loadMarks, marksOf, noteChanged, notesApi } from '../src/lib/playerNotes';
+import { draftOf, inTurn, keepDraft, loadMarks, marksOf, noteChanged, notesApi, onNoteChanged, readSettled } from '../src/lib/playerNotes';
 import { NOTE_SHAPES } from '../src/lib/noteShapes';
 
 /** Answers of the marks endpoint, given by hand and in any order. */
@@ -195,6 +195,51 @@ describe('requests about one note', () => {
     void inTurn(me, 'bob', ask('about bob'));
     void inTurn(you, 'ann', ask('yours'));
     expect(sent).toEqual(['mine', 'about bob', 'yours']);
+  });
+});
+
+describe('a note that changed', () => {
+  it('is told to who listens for that member, whoever’s marks are read, until they stop', () => {
+    const [me, other] = [member(), member()];
+    const heard: unknown[] = [];
+    const stop = onNoteChanged(me, (...what) => heard.push(what));
+    noteChanged(me, 'a', note('red', 'x'), 4);
+    noteChanged(other, 'a', note('blue', 'y'));
+    stop();
+    noteChanged(me, 'a', note(null, null));
+    expect(heard).toEqual([['a', note('red', 'x'), 4]]);
+  });
+
+  it('brings the memo kept for it along before anybody hears of it', () => {
+    const me = member();
+    keepDraft(me, 'a', { text: 'x and more', rev: 4 });
+    keepDraft(me, 'b', { text: 'y', rev: 4 });
+    let then: unknown;
+    const stop = onNoteChanged(me, () => (then = draftOf(me, 'a')));
+    noteChanged(me, 'a', { ...note('red', 'x'), rev: 9 }, 4);
+    stop();
+    expect(then).toEqual({ text: 'x and more', rev: 9 });
+    expect(draftOf(me, 'b')).toEqual({ text: 'y', rev: 4 });
+  });
+});
+
+describe('a list of notes being read', () => {
+  it('is read again when a note changed on the way, and only then', async () => {
+    const [me, other] = [member(), member()];
+    const answers: ((v: string) => void)[] = [];
+    const read = () => new Promise<string>((r) => answers.push(r));
+    const list = readSettled(me, read);
+    noteChanged(me, 'a', note(null, null));
+    answers[0]!('with the note that is gone');
+    await vi.waitFor(() => expect(answers).toHaveLength(2));
+    noteChanged(other, 'a', note(null, null));
+    answers[1]!('without it');
+    expect(await list).toBe('without it');
+    expect(answers).toHaveLength(2);
+  });
+
+  it('ends with the request that fails', async () => {
+    await expect(readSettled(member(), () => Promise.reject(new Error('offline')))).rejects.toThrow('offline');
   });
 });
 

@@ -1,6 +1,7 @@
 import type { NoteColor, PlayerMarkDto, PlayerNoteDto } from '@jc/types';
 import { useEffect, useSyncExternalStore } from 'react';
 import { api } from './api';
+import { keptAfter } from './noteEdit';
 
 /**
  * The member's own player notes on this device (docs/SOCIAL.md "플레이어 메모"): the marks the seats show, and memos being
@@ -71,11 +72,27 @@ export async function loadMarks(me: string): Promise<void> {
   }
 }
 
+type Heard = (userId: string, note: PlayerNoteDto, over?: number) => void;
+const listeners = new Map<string, Set<Heard>>();
+/** How often a note of that member changed here: a list read meanwhile may be from before (readSettled). */
+const changes = new Map<string, number>();
+
+/** Hears of every note of `me` that changes here, whichever editor or card asked for it. Returns the way to stop. */
+export function onNoteChanged(me: string, f: Heard): () => void {
+  const of = listeners.get(me) ?? new Set();
+  listeners.set(me, of.add(f));
+  return () => void of.delete(f);
+}
+
 /**
- * A note as the server just saved or read it: its mark follows at once. Only reading the marks says whose they are: a
- * late answer to the member before changes nothing here, and without marks read there are none to follow it.
+ * A note as the server just saved or read it, for everything that shows it: the memo kept for it, the open editor, the
+ * list, its mark on the seat. `over`: the revision a memo went over that an editor closed since had sent (keptAfter).
  */
-export function noteChanged(me: string, userId: string, note: PlayerNoteDto) {
+export function noteChanged(me: string, userId: string, note: PlayerNoteDto, over?: number) {
+  changes.set(me, (changes.get(me) ?? 0) + 1);
+  keepDraft(me, userId, keptAfter(draftOf(me, userId), note, over));
+  listeners.get(me)?.forEach((f) => f(userId, note, over));
+  // Only reading the marks says whose they are: a late answer to the member before changes none, and unread ones follow nothing.
   if (owner !== me) return;
   const color = note.color ?? (note.memo ? null : undefined);
   if (reading > 0) since.set(userId, color);
@@ -84,6 +101,15 @@ export function noteChanged(me: string, userId: string, note: PlayerNoteDto) {
   if (color === undefined) next.delete(userId);
   else next.set(userId, color);
   show(next);
+}
+
+/** Reads notes, and reads them again when one changed here on the way: the answer may be from before it. */
+export async function readSettled<T>(me: string, read: () => Promise<T>): Promise<T> {
+  for (;;) {
+    const before = changes.get(me);
+    const answer = await read();
+    if (changes.get(me) === before) return answer;
+  }
 }
 
 /** The marks for a table's seats, read once per visit. Without them (a failed read) the seats show none; the cards still open the notes. */

@@ -5,7 +5,7 @@
  */
 import { NOTE_COLORS, type NoteColor, type PlayerNoteDto, type PlayerNoteListDto, type PlayerNoteRowDto } from '@jc/types';
 import { Button, createTranslator, cx, Empty, Field, formatDate, Input, Panel, PencilIcon } from '@jc/ui';
-import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
+import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
 import { Link, useLocation, useNavigationType, useSearchParams } from 'react-router';
 import { Loading, LoadFailed } from '../components/Loading';
 import { colorName, NoteMark, noteLabel } from '../components/NoteMark';
@@ -14,7 +14,7 @@ import { Avatar } from '../components/Social';
 import { ApiError } from '../lib/api';
 import { useAuth } from '../lib/auth';
 import { useI18n } from '../lib/i18n';
-import { draftOf, inTurn, keepDraft, noteChanged, notesApi } from '../lib/playerNotes';
+import { draftOf, inTurn, keepDraft, noteChanged, notesApi, onNoteChanged, readSettled } from '../lib/playerNotes';
 import { useKeptScroll } from '../lib/scroll';
 
 const ko = {
@@ -85,8 +85,9 @@ export function noteQuery(p: URLSearchParams): URLSearchParams {
   return q;
 }
 
-/** The list once the editing of `id` ended: a note left without a colour and a memo is gone on the server too. */
-export const listAfterEdit = (list: PlayerNoteRowDto[], id: string) => list.filter((r) => r.user.id !== id || r.note.color !== null || r.note.memo !== null);
+/** The list with the note about `id` as it is by now, where it stood; also one with nothing left (NoteRow's onEmpty). */
+export const withNote = (list: PlayerNoteRowDto[], id: string, note: PlayerNoteDto) =>
+  list.map((r) => (r.user.id !== id || (note.updatedAt !== null && note.updatedAt < (r.note.updatedAt ?? 0)) ? r : { ...r, note }));
 
 interface Listed {
   query: string;
@@ -120,10 +121,12 @@ function NotesOf({ me }: { me: string }) {
   const heading = useRef<HTMLHeadingElement>(null);
   const filtered = query !== `limit=${PAGE}`;
   const color = params.get('color');
+  const rows = useCallback((change: (r: PlayerNoteRowDto[]) => PlayerNoteRowDto[]) => setList((l) => l && { ...l, rows: change(l.rows) }), []);
+  useEffect(() => onNoteChanged(me, (id, note) => rows((l) => withNote(l, id, note))), [me, rows]);
 
   /** The next `n` notes after `after`, in as many requests as the server's longest page asks for. */
   const load = useCallback(
-    async (after: Listed['next'], n: number, signal?: AbortSignal): Promise<Listed> => {
+    (after: Listed['next'], n: number, signal?: AbortSignal): Promise<Listed> => readSettled(me, async () => {
       const found: PlayerNoteRowDto[] = [];
       let next = after;
       do {
@@ -136,7 +139,7 @@ function NotesOf({ me }: { me: string }) {
         next = page.more && last ? { before: String(last.note.updatedAt), beforeId: last.user.id } : null;
       } while (next && found.length < n);
       return { query, rows: found, next };
-    },
+    }),
     [me, query],
   );
   // The list stays while the next words are searched, so typing does not make it flash.
@@ -186,7 +189,6 @@ function NotesOf({ me }: { me: string }) {
       ),
     [setParams],
   );
-  const rows = (change: (r: PlayerNoteRowDto[]) => PlayerNoteRowDto[]) => setList((l) => l && { ...l, rows: change(l.rows) });
 
   return (
     <div className="flex flex-col gap-6">
@@ -259,10 +261,9 @@ function NotesOf({ me }: { me: string }) {
                     key={r.user.id}
                     me={me}
                     row={r}
-                    onNote={(note) => rows((l) => l.map((x) => (x.user.id === r.user.id ? { ...x, note } : x)))}
-                    onDone={(note, here) => {
-                      if (here && listAfterEdit([{ ...r, note }], r.user.id).length === 0) heading.current?.focus();
-                      rows((l) => listAfterEdit(l, r.user.id));
+                    onEmpty={(here) => {
+                      if (here) heading.current?.focus();
+                      rows((l) => l.filter((x) => x.user.id !== r.user.id));
                     }}
                     onDeleted={() => {
                       rows((l) => l.filter((x) => x.user.id !== r.user.id));
@@ -317,12 +318,11 @@ function Words({ value, label, onChange }: { value: string; label: string; onCha
 }
 
 /** One note: the player, the colour and the memo; edited in place, deleted after a second press. */
-export function NoteRow({ me, row, onNote, onDone, onDeleted }: {
+export function NoteRow({ me, row, onEmpty, onDeleted }: {
   me: string;
   row: PlayerNoteRowDto;
-  onNote: (note: PlayerNoteDto) => void;
-  /** The editor is closed and saved this. Until then the row stays, also with nothing left in it. `here`: the focus is in it. */
-  onDone: (note: PlayerNoteDto, here: boolean) => void;
+  /** Nothing is left in the note, and its editor is closed. `here`: the focus is in the row. */
+  onEmpty: (here: boolean) => void;
   onDeleted: () => void;
 }) {
   const { locale } = useI18n();
@@ -333,14 +333,13 @@ export function NoteRow({ me, row, onNote, onDone, onDeleted }: {
   const [failed, setFailed] = useState(false);
   // The button that closes the editor or the question goes away with it: the focus returns to the one that opened it.
   const editClosed = useRef(false);
-  const editing = useRef(false);
   const item = useRef<HTMLLIElement>(null);
   const removeButton = useRef<HTMLButtonElement>(null);
 
-  /** With text not saved yet the row stays, also with nothing left in the note: it is where that text is found again. */
-  function finish(n: PlayerNoteDto, here: boolean) {
-    if (!draftOf(me, user.id)) onDone(n, here);
-  }
+  // With text not saved yet the row stays, also with nothing left in the note: it is where that text is found again.
+  useLayoutEffect(() => {
+    if (mode !== 'edit' && note.color === null && note.memo === null && !draftOf(me, user.id)) onEmpty(!!item.current?.contains(document.activeElement));
+  }, [mode, note]);
   async function remove() {
     setBusy(true);
     setFailed(false);
@@ -373,9 +372,7 @@ export function NoteRow({ me, row, onNote, onDone, onDeleted }: {
             className="min-h-11"
             onClick={() => {
               editClosed.current = true;
-              editing.current = false;
               setMode('read');
-              finish(note, true);
             }}
             data-testid="note-done"
           >
@@ -393,10 +390,7 @@ export function NoteRow({ me, row, onNote, onDone, onDeleted }: {
               variant="ghost"
               className="min-h-11"
               aria-label={m('editOf', { name: user.nickname })}
-              onClick={() => {
-                editing.current = true;
-                setMode('edit');
-              }}
+              onClick={() => setMode('edit')}
               data-testid="note-edit"
             >
               <PencilIcon className="size-4" />
@@ -409,17 +403,7 @@ export function NoteRow({ me, row, onNote, onDone, onDeleted }: {
         )}
       </div>
       {mode === 'edit' ? (
-        <PlayerNoteEditor
-          me={me}
-          player={user}
-          note={note}
-          onSaved={(saved) => {
-            onNote(saved);
-            // Answered only after the editor was closed.
-            if (!editing.current) finish(saved, !!item.current?.contains(document.activeElement));
-          }}
-          writing
-        />
+        <PlayerNoteEditor me={me} player={user} note={note} writing />
       ) : (
         <>
           <p className={cx('max-h-40 overflow-y-auto whitespace-pre-wrap break-words text-sm', note.memo ? 'text-ink-100' : 'text-ink-400')} data-testid="note-text">{note.memo ?? m('colorOnly')}</p>
