@@ -2,6 +2,7 @@ import { afterEach, beforeAll, beforeEach, describe, expect, it, vi } from 'vite
 import { randomToken, sha256 } from '../../api/src/lib/crypto';
 import { loadSqlite } from '../../api/src/lib/test-sqlite';
 import { challengeWindows } from '@jc/db';
+import { HandEngine } from '@jc/poker-engine';
 import { flush, roomClock, RoomHarness, type Player } from './room-harness';
 
 let h: RoomHarness;
@@ -353,6 +354,63 @@ describe('a room woken in the middle of a hand', () => {
     expect(await actor(a, b).act('check')).toMatchObject({ t: 'ack' });
     expect(a.state.paused).toBe(true);
     expect(a.state.hand!.stage).toBe('flop');
+  });
+});
+
+describe('a hand whose chips do not add up after a move', () => {
+  const stored = () => (h.storage.map.get('hand') as { session: { events: unknown[] } }).session.events.length;
+  const chips = () => (h.storage.map.get('room') as { seats: ({ stack: number } | null)[] }).seats.reduce((n, s) => n + (s?.stack ?? 0), 0);
+  const issue = () => h.db.prepare('SELECT last_issue AS s FROM tables').all()[0]!.s;
+  const wrong = () => vi.spyOn(HandEngine.prototype, 'totalChips').mockReturnValue(1_100);
+
+  it('refuses the move and keeps the turn; the same move sent again counts, for everyone', async () => {
+    const [a, b] = [await h.seat('a', 0), await h.seat('b', 1)];
+    await h.alarm();
+    const me = actor(a, b);
+    const count = wrong();
+    expect(await me.act('call')).toMatchObject({ t: 'error', code: 'internal' });
+    expect(issue()).toContain('command failed: chip conservation violated');
+    count.mockRestore();
+    // Saved meanwhile by somebody else's command: without the move.
+    const other = me === a ? b : a;
+    await other.send({ t: 'sitOut', reqId: 'sit-out-other' });
+    expect([stored(), actor(a, b)]).toEqual([0, me]);
+
+    expect(await me.act('call')).toMatchObject({ t: 'ack' });
+    expect([stored(), actor(a, b)]).toEqual([1, other]);
+    expect(await other.act('check')).toMatchObject({ t: 'ack' });
+    expect(other.state.hand!.stage).toBe('flop');
+  });
+
+  it('is tried again by the alarm until it adds up, and pays out what was bet', async () => {
+    const [a, b] = [await h.seat('a', 0), await h.seat('b', 1)];
+    await h.alarm();
+    const me = actor(a, b);
+    const count = wrong();
+    for (let i = 0; i < 3; i++) {
+      await h.alarm();
+      expect([actor(a, b), stored(), h.storage.alarm! - Date.now()]).toEqual([me, 0, 15_000]);
+    }
+    expect(issue()).toContain('alarm failed; will retry: chip conservation violated');
+    count.mockRestore();
+    await h.alarm();
+    expect(actor(a, b)).not.toBe(me);
+    for (let i = 0; i < 20 && a.state.hand?.stage !== 'settled'; i++) await h.alarm();
+    expect([a.state.hand!.stage, chips()]).toEqual(['settled', 1_000]);
+  });
+
+  it('a run-out that failed goes on by itself too, and folds nobody', async () => {
+    const [a, b] = [await h.seat('a', 0), await h.seat('b', 1)];
+    // The big blind can post only 3: nobody has anything to decide.
+    (h.room as unknown as { room: { seats: { stack: number }[] } }).room.seats[1]!.stack = 3;
+    const count = wrong();
+    await h.alarm();
+    expect(issue()).toContain('chip conservation violated');
+    count.mockRestore();
+    for (let i = 0; i < 3 && a.state.hand?.stage !== 'settled'; i++) await h.alarm();
+    expect(b.state.hand?.stage).toBe('settled');
+    expect(b.state.seats.map((s) => s.state)).not.toContain('folded');
+    expect(chips()).toBe(503);
   });
 });
 
