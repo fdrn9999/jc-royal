@@ -191,3 +191,23 @@ test('inbox: a list read again while its next page is on the way gives the butto
   // As above: 35 and the two every new member has.
   await expect(items).toHaveCount(37);
 });
+
+test('inbox: while the first page is read again, the next page of the list before it cannot be asked for', async ({ browser }) => {
+  const { page } = await signUp(browser);
+  seedInbox(await idOf(page), 'vip', 35);
+  await page.goto('/notifications');
+  const items = page.getByTestId('inbox-list').getByTestId('inbox-item');
+  const more = page.getByTestId('inbox-more');
+  await expect(items).toHaveCount(30);
+  await page.getByTestId('inbox-unread-only').check();
+  await expect(items).toHaveCount(30);
+  await expect(more).toBeEnabled();
+  // Everything is read, and the answer to the list read again is still on its way: the items shown and their next page are
+  // of the list before. Going on in that list would drop the answer, and items that are read would stay under "unread".
+  const held = await hold(page, (r) => r.url().includes('/api/notifications?') && !r.url().includes('before='));
+  await page.getByTestId('inbox-read-all').click();
+  await expect.poll(() => held.asked.length).toBeGreaterThan(0);
+  await expect(more).toBeDisabled();
+  held.release();
+  await expect(items).toHaveCount(0);
+});
