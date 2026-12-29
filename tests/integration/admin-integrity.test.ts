@@ -23,10 +23,10 @@ async function dumped(t: string, giver: User, taker: User, hands: number, at: nu
   const ids = Array.from({ length: hands }, (_, i) => `${tag}-${t.slice(-4)}-h${i}`);
   const hand = (id: string, i: number) => `('${id}', '${t}', ${i + 1}, ${at - 60_000 + i}, ${at + i}, '[]', ${30 * BB}, 'test', '[]')`;
   const seat = (id: string, u: User, seat: number, net: number, i: number) =>
-    `('${id}', '${u.me.id}', ${seat}, '[]', 1000, ${1000 + net}, ${net}, ${Math.max(0, net + 30 * BB)}, 0, ${at + i})`;
+    `('${id}', '${u.me.id}', ${seat}, '[]', 1000, ${1000 + net}, ${net}, ${Math.max(0, net + 30 * BB)}, 0, ${at + i}, ${BB})`;
   await d1(
     `INSERT INTO hands (id, table_id, hand_number, started_at, ended_at, board, pot_total, engine_version, event_log) VALUES ${ids.map(hand).join(', ')};` +
-      `INSERT INTO hand_players (hand_id, user_id, seat_index, hole_cards, stack_start, stack_end, net, won, went_to_showdown, ended_at) VALUES ${ids
+      `INSERT INTO hand_players (hand_id, user_id, seat_index, hole_cards, stack_start, stack_end, net, won, went_to_showdown, ended_at, big_blind) VALUES ${ids
         .flatMap((id, i) => [seat(id, giver, 0, -30 * BB, i), seat(id, taker, 1, 30 * BB, i), ...others.map((o, k) => seat(id, o, k + 2, 0, i))])
         .join(', ')};`,
   );
@@ -79,8 +79,8 @@ describe('integrity signs', () => {
     await dumped(table, giver, taker, 12, now - 3_600_000, [bystander]);
     await d1(
       `INSERT INTO hands (id, table_id, hand_number, started_at, ended_at, board, pot_total, engine_version, event_log) VALUES ('${tag}-old', '${table}', 99, ${now - 9 * 86_400_000}, ${now - 9 * 86_400_000}, '[]', 0, 'test', '[]');` +
-        `INSERT INTO hand_players (hand_id, user_id, seat_index, hole_cards, stack_start, stack_end, net, won, went_to_showdown, ended_at) VALUES
-           ('${tag}-old', '${giver.me.id}', 0, '[]', 1000, 0, -1000, 0, 0, ${now - 9 * 86_400_000}), ('${tag}-old', '${taker.me.id}', 1, '[]', 1000, 2000, 1000, 2000, 0, ${now - 9 * 86_400_000})`,
+        `INSERT INTO hand_players (hand_id, user_id, seat_index, hole_cards, stack_start, stack_end, net, won, went_to_showdown, ended_at, big_blind) VALUES
+           ('${tag}-old', '${giver.me.id}', 0, '[]', 1000, 0, -1000, 0, 0, ${now - 9 * 86_400_000}, ${BB}), ('${tag}-old', '${taker.me.id}', 1, '[]', 1000, 2000, 1000, 2000, 0, ${now - 9 * 86_400_000}, ${BB})`,
     );
     await dumped(tour, taker, giver, 12, now - 3_600_000);
 
