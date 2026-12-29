@@ -51,3 +51,28 @@ test('mobile: 좌석에서 연 카드에서 색과 메모를 남기고, 목록�
   await row.getByTestId('note-done').tap();
   await expect(row.getByTestId('note-text')).toHaveText('짧게');
 });
+
+test('mobile: 마이페이지의 "최근 플레이" 제목은 한 줄이고, 옆의 세 링크는 서로 겹치지 않으며 엄지로 누를 만하다', async ({ browser }) => {
+  const { page } = await signUp(browser, { mobile: true });
+  const links = ['me-player-notes', 'me-play-sessions', 'me-all-hands'];
+  for (const width of [360, 320]) {
+    await page.setViewportSize({ width, height: 800 });
+    await page.goto('/me?tab=history');
+    const panel = page.locator('section').filter({ has: page.getByTestId(links[0]!) }).last();
+    await expect(panel.getByRole('heading')).toHaveText('최근 플레이');
+    // One rectangle for each line the title takes.
+    const lines = await panel.getByRole('heading').evaluate((el) => {
+      const r = document.createRange();
+      r.selectNodeContents(el);
+      return r.getClientRects().length;
+    });
+    expect(lines, `${width}px: lines of the title`).toBe(1);
+    const boxes = await Promise.all(links.map(async (id) => ({ id, ...(await page.getByTestId(id).boundingBox())! })));
+    expect(boxes.filter((b) => b.width < 44 || b.height < 44).map((b) => b.id), `${width}px: links too small for a thumb`).toEqual([]);
+    const over = boxes.flatMap((a, i) => boxes.slice(i + 1)
+      .filter((b) => a.x < b.x + b.width && b.x < a.x + a.width && a.y < b.y + b.height && b.y < a.y + a.height)
+      .map((b) => `${a.id} × ${b.id}`));
+    expect(over, `${width}px: links that lie over each other`).toEqual([]);
+    expect(await widerThanDevice(page)).toBe(false);
+  }
+});
