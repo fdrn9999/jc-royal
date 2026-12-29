@@ -769,8 +769,8 @@ export class HandEngine {
   /**
    * The settled pots one by one. The engine empties its pot ledger when it pays out and only keeps each player's total,
    * so the ledger is rebuilt from the hand's contributions with the engine's own rebuildPotLedger and each pot is paid
-   * with its settlePots (one pot at a time, same showdown, same odd-chip order). Adjacent pots with the same contenders
-   * are shown as one. Returns null unless the per-pot amounts add up to exactly what each player was paid.
+   * with its settlePots (one pot at a time, same showdown, same odd-chip order). Returns null unless the per-pot amounts
+   * add up to exactly what each player was paid.
    */
   private potBreakdown(payouts: ReadonlyMap<string, number>): HandPotRecord[] | null {
     const s = this.snapshot;
@@ -789,21 +789,12 @@ export class HandEngine {
       else if (paid.length === 1) entries = [{ playerId: paid[0]![0], amount: bucket.amount }];
       else return null;
       for (const e of entries) if (e.amount > 0) total.set(e.playerId, (total.get(e.playerId) ?? 0) + e.amount);
-      const pot: HandPotRecord = {
+      out.push({
         amount: bucket.amount,
         eligibleSeats: bucket.eligiblePlayers.map(seatIdx).sort((a, b) => a - b),
         winners: entries.filter((e) => e.amount > 0).map((e) => ({ seatIndex: seatIdx(e.playerId), amount: e.amount })),
         uncalled: Object.values(bucket.contributions).filter((v) => v > 0).length === 1,
-      };
-      const prev = out.at(-1);
-      if (prev && !prev.uncalled && !pot.uncalled && prev.eligibleSeats.join() === pot.eligibleSeats.join()) {
-        prev.amount += pot.amount;
-        for (const w of pot.winners) {
-          const same = prev.winners.find((x) => x.seatIndex === w.seatIndex);
-          if (same) same.amount += w.amount;
-          else prev.winners.push({ ...w });
-        }
-      } else out.push(pot);
+      });
     }
     const matches = total.size === paid.length && paid.every(([id, v]) => total.get(id) === v);
     return matches ? out : null;
