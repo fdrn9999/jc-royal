@@ -276,7 +276,7 @@ export function SessionReport({ report: r }: { report: PlaySessionReportDto }) {
         <>
           <Curve curve={r.curve} />
           <Figures report={r} />
-          {r.positions.length > 0 && <PositionTable positions={r.positions} />}
+          {r.positions.length > 0 && <PositionTable positions={r.positions} chips />}
           {r.swings.length > 0 && <Swings hands={r.swings} />}
         </>
       )}

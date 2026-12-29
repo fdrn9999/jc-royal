@@ -3,7 +3,7 @@ import { Badge, Button, buttonClass, Empty, Field, Figure, formatChips, formatDa
 import { useCallback, useEffect, useMemo, useState, type FormEvent, type ReactNode } from 'react';
 import { Link, useLocation, useNavigate, useParams, useSearchParams } from 'react-router';
 import { BadgeShelf } from '../academy/Badges';
-import { useTr } from '../academy/content';
+import { l, useTr } from '../academy/content';
 import { lessonLinksFor } from '../academy/handLinks';
 import { useBadges } from '../academy/sync';
 import { ChallengesCard } from '../components/Challenges';
@@ -525,6 +525,7 @@ export function HandDetailPage() {
   if (!data) return error ? <LoadFailed onRetry={() => void reload()} /> : <Empty>{t('common.loading')}</Empty>;
   const name = (seat: number) => data.players.find((p) => p.seatIndex === seat)?.nickname ?? `#${seat + 1}`;
   const links = lessonLinksFor(data);
+  const hero = data.players.find((p) => p.isYou)?.seatIndex ?? null;
   const odds = potOddsFor(data);
   const said = spokenAmounts(data.actions);
   const actionText = (type: string) => (['post-sb', 'post-bb', 'timeout-fold', 'timeout-check'].includes(type) ? t(`replay.${type}` as MsgKey) : t(`action.${type}` as MsgKey));
@@ -546,8 +547,13 @@ export function HandDetailPage() {
       >
         {/* Phones give the replay the panel's padding too: the table needs the width more than the frame does. */}
         <div className="-mx-4 sm:mx-0">
-          <HandReplay hand={data} heroSeat={data.players.find((p) => p.isYou)?.seatIndex ?? null} review />
+          <HandReplay hand={data} heroSeat={hero} review />
         </div>
+        {hero !== null && data.actions.some((a) => a.seatIndex === hero && !a.type.startsWith('post-')) && (
+          <Link to={`/academy/gto/mine/${encodeURIComponent(data.id)}`} state={{ from: here }} className={buttonClass('outline', 'md', 'mt-3 min-h-11 w-full sm:w-auto')} data-testid="hand-practise">
+            {tr(l('이 핸드의 결정 다시 풀기', 'Decide this hand again'))}
+          </Link>
+        )}
       </Panel>
       <HandNotePanel key={data.id} handId={data.id} initial={data.note} />
       {links.length > 0 && (
