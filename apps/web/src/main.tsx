@@ -111,6 +111,7 @@ function onDemand<M extends Record<string, unknown>>(load: () => Promise<M>, nam
 }
 const loadMe = () => import('./pages/Me');
 const loadHands = () => import('./pages/Hands');
+const loadSessions = () => import('./pages/PlaySessions');
 const loadBoard = () => import('./pages/Board');
 const loadMaintenance = () => import('./pages/Maintenance');
 const loadTrust = () => import('./pages/Trust');
@@ -124,6 +125,8 @@ const loadRegister = () => import('./pages/Register');
 const loadReset = () => import('./pages/Reset');
 /** The advanced (GTO) course is its own chunk: the beginner academy never fetches it. */
 const loadGto = () => import('./academy/gto/routes');
+/** The course on the member's own hands reads the hand history as well, so it is a chunk of its own too. */
+const loadGtoMine = () => import('./academy/gto/mine');
 
 /**
  * The table (its scene, layout, cues and controls) loads on demand as well, so sign-in and the lobby come up sooner.
@@ -334,6 +337,8 @@ const router = createBrowserRouter([
           { path: '/', element: <LobbyPage /> },
           { path: '/me', element: onDemand(loadMe, 'MePage') },
           { path: '/me/hands', element: onDemand(loadHands, 'HandsPage') },
+          { path: '/me/sessions', element: onDemand(loadSessions, 'PlaySessionsPage') },
+          { path: '/me/sessions/:id', element: onDemand(loadSessions, 'PlaySessionPage') },
           { path: '/me/hands/:id', element: onDemand(loadMe, 'HandDetailPage') },
           { path: '/tournaments', element: onDemand(loadTournaments, 'TournamentsPage') },
           { path: '/tournaments/:id', element: onDemand(loadTournaments, 'TournamentPage') },
@@ -365,6 +370,8 @@ const router = createBrowserRouter([
               { path: 'hands', element: onDemand(loadGto, 'GtoHandsPage') },
               { path: 'glossary', element: onDemand(loadGto, 'GtoGlossaryPage') },
               { path: 'review', element: onDemand(loadGto, 'GtoReviewPage') },
+              { path: 'mine', element: onDemand(loadGtoMine, 'GtoMinePage') },
+              { path: 'mine/:id', element: onDemand(loadGtoMine, 'GtoMineHandPage') },
               { path: ':module', element: onDemand(loadGto, 'GtoModulePage') },
             ],
           },

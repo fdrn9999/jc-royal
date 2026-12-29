@@ -116,7 +116,7 @@ const en: Record<keyof typeof ko, string> = {
   'k.dmN': '{name} sent you {n} messages',
   'k.invite': '{name} invited you to table {table}',
   'k.friend_table': '{name} sat down at table {table}',
-  'k.message': '{n} new inbox messages',
+  'k.message': 'New inbox messages: {n}',
   'k.messageRead': 'All inbox messages read',
   'k.tournament_start': '{name} has started',
   'k.tournament_cancel': '{name} was cancelled',

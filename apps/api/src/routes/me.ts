@@ -1,5 +1,5 @@
 import { schema } from '@jc/db';
-import { HAND_RANK_CLASSES, HandExportQuerySchema, HandListQuerySchema, HandNoteInputSchema, POSITIONS, SettingsSaveSchema, type SettingsSaveResult, TREND_DAYS, type HandDetailDto, type HandExportDto, type HandSummaryDto, type LedgerEntryDto, type PositionStatsDto, type StatsDto, type StatsTrendDto, type TrendDays } from '@jc/types';
+import { HAND_RANK_CLASSES, HandExportQuerySchema, HandListQuerySchema, HandNoteInputSchema, POSITIONS, SettingsSaveSchema, type SettingsSaveResult, STATS_SCOPES, TREND_DAYS, type HandDetailDto, type HandExportDto, type HandSummaryDto, type LedgerEntryDto, type PositionStatsDto, type StatsDto, type StatsScope, type StatsTrendDto, type TrendDays } from '@jc/types';
 import { and, desc, eq, lt, ne, sql } from 'drizzle-orm';
 import { Hono } from 'hono';
 import type { AppEnv } from '../env';
@@ -42,6 +42,30 @@ function statsPeriod(q: (k: string) => string | undefined, all: boolean): { days
   const today = Math.floor((Date.now() + off) / DAY);
   return { days: days as TrendDays, tz, from: (today - days + 1) * DAY - off };
 }
+
+/**
+ * The hands a statistics request counts: `scope` (STATS_SCOPES, cash by default) and `bb`, one big blind of the cash
+ * hands. A tournament's blinds go up as it is played, so a blind of one says nothing.
+ */
+function statsHands(q: (k: string) => string | undefined): { scope: StatsScope; bigBlind: number | null } {
+  const scope = (q('scope') ?? 'cash') as StatsScope;
+  if (!STATS_SCOPES.includes(scope)) fail(400, 'bad_request', `scope must be one of ${STATS_SCOPES.join(', ')}`);
+  const bb = q('bb');
+  if (bb === undefined) return { scope, bigBlind: null };
+  if (scope !== 'cash' || !/^[1-9]\d{0,14}$/.test(bb)) fail(400, 'bad_request', 'bb must be a big blind of cash hands (a positive integer)');
+  return { scope, bigBlind: Number(bb) };
+}
+
+/** The tournaments of a kind the member entered: the way to their hands there without reading every tournament. */
+const enteredSql = (format: 'sng' | 'mtt') =>
+  `SELECT e.tournament_id FROM tournament_entries e JOIN tournaments t ON t.id = e.tournament_id WHERE e.user_id = ?1 AND t.format = '${format}'`;
+
+/** The rows of hand_players a scope counts, of member ?1 from the moment ?2 on. */
+const HANDS_SQL: Record<StatsScope, string> = {
+  cash: 'user_id = ?1 AND ended_at >= ?2 AND tournament_id IS NULL',
+  sng: `user_id = ?1 AND ended_at >= ?2 AND tournament_id IN (${enteredSql('sng')})`,
+  mtt: `user_id = ?1 AND ended_at >= ?2 AND tournament_id IN (${enteredSql('mtt')})`,
+};
 
 export const meRoutes = new Hono<AppEnv>()
   .use('*', requireUser)
@@ -114,16 +138,20 @@ export const meRoutes = new Hono<AppEnv>()
    * Only the user's own hand_players rows: a seat dealt into a hand, never a hand watched. vpip, pfr, saw_flop,
    * position and pot_won come from HAND_STATS_SQL (packages/db/src/handStats.ts), the 3-bet, c-bet, aggression and big
    * blind columns from the game worker's detail-stats.ts; rows not filled yet are left out of the figures that
-   * need them, so nothing is estimated. Cash hands only (`tournament_id IS NULL`): a recorded tournament hand is played
-   * with tournament chips, which are no part of a member's chips won or lost (its figures: the HUD's tournament scope).
+   * need them, so nothing is estimated. One kind of game at a time (`scope`, cash by default): a recorded tournament
+   * hand is played with tournament chips, which are no part of a member's chips won or lost. `bb` counts one blind only.
    * Rate limited, since it reads every hand of the period, and for the pots the hand's other players too.
    */
   .get('/stats', async (c) => {
     const uid = c.var.user!.id;
     // The last 7, 30 or 90 days (the trend's days), or every hand without `days`.
     const { days, from } = statsPeriod((k) => c.req.query(k), true);
+    const { scope, bigBlind } = statsHands((k) => c.req.query(k));
     await rateLimit(c, `stats:${uid}`, 60, 60_000);
-    const [aggR, potR, bestR, posR] = await c.env.DB.batch([
+    const inScope = HANDS_SQL[scope];
+    const counted = bigBlind === null ? inScope : `${inScope} AND big_blind = ?3`;
+    const args = bigBlind === null ? [uid, from] : [uid, from, bigBlind];
+    const [aggR, potR, bestR, posR, scopeR] = await c.env.DB.batch([
       c.env.DB.prepare(
         `SELECT COUNT(*) AS played,
                 COUNT(pot_won) AS measured,
@@ -133,8 +161,8 @@ export const meRoutes = new Hono<AppEnv>()
                 COALESCE(MAX(CASE WHEN net > 0 THEN net END), 0) AS biggestWin,
                 ${PLAY_STATS_COLUMNS},
                 TOTAL(CASE WHEN big_blind > 0 THEN net * 1.0 / big_blind END) AS bbWon
-         FROM hand_players WHERE user_id = ?1 AND ended_at >= ?2 AND tournament_id IS NULL`,
-      ).bind(uid, from),
+         FROM hand_players WHERE ${counted}`,
+      ).bind(...args),
       // Chips a player put in are won - net (payouts include uncalled chips handed back). The contested pot is all chips
       // put in minus the part of the largest contribution nobody matched: what everyone but the largest put in, and as
       // much again as the most of those. Only hands the user put chips into count. MATERIALIZED: without it SQLite works
@@ -144,26 +172,41 @@ export const meRoutes = new Hono<AppEnv>()
            SELECT COALESCE((SELECT SUM(put) + MAX(put) FROM (
                     SELECT o.won - o.net AS put FROM hand_players o WHERE o.hand_id = me.hand_id ORDER BY put DESC LIMIT -1 OFFSET 1
                   )), 0) AS pot
-           FROM hand_players me WHERE me.user_id = ?1 AND me.ended_at >= ?2 AND me.tournament_id IS NULL AND me.won > me.net
+           FROM hand_players me WHERE ${counted} AND won > net
          )
          SELECT COALESCE(MAX(pot), 0) AS largest, AVG(pot) AS avg FROM pots`,
-      ).bind(uid, from),
+      ).bind(...args),
       c.env.DB.prepare(
         `SELECT rank_class AS rankClass, rank_value AS rankValue, best_five AS bestFive FROM hand_players
-         WHERE user_id = ?1 AND ended_at >= ?2 AND tournament_id IS NULL AND went_to_showdown = 1 AND rank_value IS NOT NULL
+         WHERE ${counted} AND went_to_showdown = 1 AND rank_value IS NOT NULL
          ORDER BY rank_value DESC LIMIT 1`,
+      ).bind(...args),
+      // By blind as well, and of every blind: the list to choose a blind from comes from the same rows.
+      c.env.DB.prepare(
+        `SELECT position, big_blind AS bigBlind, COUNT(*) AS hands, COALESCE(SUM(vpip), 0) AS vpip, COALESCE(SUM(pfr), 0) AS pfr, COALESCE(SUM(net), 0) AS net,
+                COUNT(big_blind) AS counted, TOTAL(CASE WHEN big_blind > 0 THEN net * 1.0 / big_blind END) AS bbWon
+         FROM hand_players WHERE ${inScope} GROUP BY position, big_blind`,
       ).bind(uid, from),
       c.env.DB.prepare(
-        `SELECT position, COUNT(*) AS hands, COALESCE(SUM(vpip), 0) AS vpip, COALESCE(SUM(pfr), 0) AS pfr, COALESCE(SUM(net), 0) AS net,
-                COUNT(big_blind) AS counted, TOTAL(CASE WHEN big_blind > 0 THEN net * 1.0 / big_blind END) AS bbWon
-         FROM hand_players WHERE user_id = ?1 AND ended_at >= ?2 AND tournament_id IS NULL AND position IS NOT NULL GROUP BY position`,
-      ).bind(uid, from),
+        `SELECT DISTINCT t.format FROM tournament_entries e JOIN tournaments t ON t.id = e.tournament_id
+         WHERE e.user_id = ?1 AND e.status NOT IN ('registered', 'unregistered', 'dropped') AND t.record_hands = 1`,
+      ).bind(uid),
     ]);
     type Agg = PlayStatsRow & Record<'played' | 'measured' | 'won' | 'totalWon' | 'net' | 'biggestWin' | 'bbWon', number>;
     const agg = (aggR!.results as Agg[])[0]!;
     const pot = (potR!.results as { largest: number; avg: number | null }[])[0];
     const best = (bestR!.results as { rankClass: string; rankValue: number; bestFive: string | null }[])[0];
-    const byPos = new Map((posR!.results as (Omit<PositionStatsDto, 'position' | 'bb100'> & { position: string; bbWon: number })[]).map((r) => [r.position, r]));
+    type Group = Omit<PositionStatsDto, 'position' | 'bb100'> & { position: string | null; bigBlind: number | null; bbWon: number };
+    const byPos = new Map<string | null, Pick<Group, 'hands' | 'vpip' | 'pfr' | 'net' | 'counted' | 'bbWon'>>();
+    const byBlind = new Map<number | null, number>();
+    for (const r of posR!.results as Group[]) {
+      byBlind.set(r.bigBlind, (byBlind.get(r.bigBlind) ?? 0) + r.hands);
+      if (bigBlind !== null && r.bigBlind !== bigBlind) continue;
+      const sum = byPos.get(r.position) ?? { hands: 0, vpip: 0, pfr: 0, net: 0, counted: 0, bbWon: 0 };
+      for (const k of ['hands', 'vpip', 'pfr', 'net', 'counted', 'bbWon'] as const) sum[k] += r[k];
+      byPos.set(r.position, sum);
+    }
+    const formats = (scopeR!.results as { format: string }[]).map((r) => r.format);
     const bb100 = (bbWon: number, counted: number) => (counted > 0 ? Math.round((bbWon / counted) * 100 * 100) / 100 : null);
     const stats: StatsDto = {
       days,
@@ -187,26 +230,34 @@ export const meRoutes = new Hono<AppEnv>()
         const r = byPos.get(position);
         return { position, hands: r?.hands ?? 0, vpip: r?.vpip ?? 0, pfr: r?.pfr ?? 0, net: r?.net ?? 0, counted: r?.counted ?? 0, bb100: r ? bb100(r.bbWon, r.counted) : null };
       }),
+      blinds:
+        scope === 'cash'
+          ? [...byBlind].map(([bb, hands]) => ({ bigBlind: bb, hands })).sort((a, b) => (a.bigBlind ?? Infinity) - (b.bigBlind ?? Infinity))
+          : [],
+      scopes: STATS_SCOPES.filter((s) => s === 'cash' || formats.includes(s)),
     };
     return c.json(stats);
   })
   /**
    * Per day over the last `days` days, cut at the caller's time zone (`tz`, minutes east of UTC, as the browser reports
    * it negated): hands, net chips, and the counts behind VPIP, PFR, the showdown figures and BB/100, with the same
-   * columns and rules as /stats. Days without hands are left out.
+   * columns, rules, `scope` and `bb` as /stats, and the same limit. Days without hands are left out.
    */
   .get('/stats/trend', async (c) => {
+    const uid = c.var.user!.id;
     const { days, tz, from } = statsPeriod((k) => c.req.query(k), false);
+    const { scope, bigBlind } = statsHands((k) => c.req.query(k));
+    await rateLimit(c, `stats-trend:${uid}`, 60, 60_000);
     const off = tz * 60_000;
     const { results } = await c.env.DB.prepare(
-      `SELECT CAST((ended_at + ?2) / ${DAY} AS INTEGER) AS d, COUNT(*) AS hands, SUM(net) AS net,
+      `SELECT CAST((ended_at + ?3) / ${DAY} AS INTEGER) AS d, COUNT(*) AS hands, SUM(net) AS net,
               COUNT(vpip) AS dealt, COALESCE(SUM(vpip), 0) AS vpip, COALESCE(SUM(pfr), 0) AS pfr,
               COALESCE(SUM(saw_flop), 0) AS sawFlop, COALESCE(SUM(saw_flop AND went_to_showdown), 0) AS wtsd,
               COALESCE(SUM(went_to_showdown AND pot_won IS NOT NULL), 0) AS showdowns, COALESCE(SUM(went_to_showdown AND pot_won > 0), 0) AS wsd,
               COUNT(big_blind) AS counted, TOTAL(CASE WHEN big_blind > 0 THEN net * 1.0 / big_blind END) AS bbWon
-       FROM hand_players WHERE user_id = ?1 AND ended_at >= ?3 AND tournament_id IS NULL GROUP BY d ORDER BY d`,
+       FROM hand_players WHERE ${HANDS_SQL[scope]}${bigBlind === null ? '' : ' AND big_blind = ?4'} GROUP BY d ORDER BY d`,
     )
-      .bind(c.var.user!.id, off, from)
+      .bind(uid, from, off, ...(bigBlind === null ? [] : [bigBlind]))
       .all<Record<'d' | 'hands' | 'net' | 'dealt' | 'vpip' | 'pfr' | 'sawFlop' | 'wtsd' | 'showdowns' | 'wsd' | 'counted' | 'bbWon', number>>();
     const out: StatsTrendDto = {
       days: days!,
