@@ -2,6 +2,8 @@
  * A page's "← back" link. Opened from a page that passed `state.from` (one this page accepts), it goes back there;
  * while that page is the one behind in the history, it is the browser's back, so the page returns as it was (its
  * filters, how far down it was). Opened any other way (a shared address, a new tab), it goes to `fallback`.
+ *
+ * On its way to the sign-in page `state.from` is another thing: the page asked for (askedPage).
  */
 import type { MouseEvent } from 'react';
 import { useLocation, useNavigate } from 'react-router';
@@ -21,4 +23,16 @@ export function useBack(accept: RegExp, fallback: string) {
     void nav(-1);
   };
   return { to: from ?? fallback, from, onClick };
+}
+
+/** An address of this site: from the root, with no empty part, backslash or space a browser could read as another host. */
+const OWN_PATH = /^\/(?:[^/\\\s?#]+(?:\/[^/\\\s?#]+)*\/?)?(?:[?#]|$)/;
+
+/**
+ * Where signing in or up leads: the page asked for signed out (`state.from`, which RequireAuth sets and the links between
+ * the sign-in, sign-up and reset pages hand on), or the lobby. Never another site, whatever the state says.
+ */
+export function askedPage(state: unknown): string {
+  const from = (state as { from?: unknown } | null | undefined)?.from;
+  return typeof from === 'string' && OWN_PATH.test(from) ? from : '/';
 }

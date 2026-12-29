@@ -1,13 +1,14 @@
 import { isoDate, NICKNAME_RE, normalizeReferralCode, type MeDto, type SignupOptionsDto } from '@jc/types';
 import { Button, cx, Field, Input } from '@jc/ui';
 import { Suspense, useCallback, useEffect, useId, useRef, useState, type FormEvent } from 'react';
-import { Link, useSearchParams } from 'react-router';
+import { Link, useLocation, useSearchParams } from 'react-router';
 import { AuthLayout } from '../components/AppShell';
 import { EmailVerify } from '../components/EmailVerify';
 import { PasswordInput, PasswordMatch, PasswordRules } from '../components/PasswordFields';
 import { NO_AGREEMENTS, SignupConsent, type Agreements } from '../components/SignupConsent';
 import { SignupInAppHelp } from '../components/SignupInAppHelp';
 import { api, ApiError } from '../lib/api';
+import { useAuth } from '../lib/auth';
 import { useFieldSync } from '../lib/fieldSync';
 import { useI18n } from '../lib/i18n';
 import { platformOf } from '../lib/install';
@@ -24,7 +25,6 @@ import {
   type SignupBlock,
   type SignupPolicy,
 } from '../lib/signup';
-import { useAfterLogin } from './Auth';
 
 // The referral code field and its text load on their own chunk, apart even from sign-up's (most members never open it).
 // A code from an invitation link is still sent if the field will not load (lazyPart): only the box to change it is missing.
@@ -58,7 +58,8 @@ const FOCUS: Partial<Record<SignupBlock, string>> = {
  */
 export function RegisterPage() {
   const { t, err, locale } = useI18n();
-  const done = useAfterLogin();
+  const { setMe } = useAuth();
+  const { state } = useLocation();
   const [params] = useSearchParams();
   // A shared link (/register?ref=JC…) fills the code; the member may clear or change it.
   const [linkCode] = useState(() => normalizeReferralCode(params.get('ref') ?? '').slice(0, 40));
@@ -182,7 +183,7 @@ export function RegisterPage() {
           emailVerificationToken: verificationToken ?? undefined, referralCode: referralCode || undefined },
       });
       clearDraft();
-      done(me);
+      setMe(me);
     } catch (x) {
       const code = x instanceof ApiError ? x.code : null;
       if (code === 'nickname_taken') setNick({ value: f.nickname, check: 'taken' });
@@ -339,7 +340,7 @@ export function RegisterPage() {
         {inApp && ((attempted && !v.ready) || error !== null || policy === 'failed') && <SignupInAppHelp path={`/register${linkCode ? `?ref=${encodeURIComponent(linkCode)}` : ''}`} />}
         <p className="text-center text-sm text-ink-300">
           {t('auth.haveAccount')}{' '}
-          <Link to="/login" className="text-gold-300 hover:underline">
+          <Link to="/login" state={state} className="text-gold-300 hover:underline">
             {t('nav.login')}
           </Link>
         </p>
