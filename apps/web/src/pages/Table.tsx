@@ -165,7 +165,7 @@ export function TablePage() {
   const quickPlay = useQuickPlay();
   const [quickMissed, setQuickMissed] = useState(false);
   const { t, err, locale } = useI18n();
-  const { me, refresh, keepSignedOut } = useAuth();
+  const { me, refresh, setMe, keepSignedOut } = useAuth();
   const nav = useNavigate();
   const prefs = usePrefs();
   const sock = useTableSocket(id);
@@ -381,6 +381,10 @@ export function TablePage() {
   // Ended by an administrator, who signs the member out with it: this page keeps saying so (and offers the lobby, which
   // asks to sign in again) rather than becoming the sign-in page a moment later.
   useEffect(() => (sock.status === 'kicked' ? keepSignedOut(loc.pathname) : undefined), [sock.status, loc.pathname, keepSignedOut]);
+  // The sign-in is over, the server said so: the page asks to sign in, and to come back here after (RequireAuth).
+  useEffect(() => {
+    if (sock.status === 'unauthorized') setMe(null);
+  }, [sock.status, setMe]);
   const resume = useRef(resumeOf(loc.state));
   useEffect(() => {
     if (!resume.current) return;
@@ -692,10 +696,7 @@ export function TablePage() {
   const notesFit = useNotesFit(notesBox, prefs.beginner && hand ? 3 : 0, notesKey);
 
   // After every hook: a draw that returned before them would run fewer hooks than the one before, which React refuses.
-  if (sock.status === 'unauthorized') {
-    nav('/login', { replace: true, state: { from: `/table/${id}` } });
-    return null;
-  }
+  if (sock.status === 'unauthorized') return null;
 
   return (
     <div className="jc-sd-page fixed inset-0 flex flex-col overflow-hidden" style={{ background: 'var(--t-bg)' }}>

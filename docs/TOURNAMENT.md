@@ -41,7 +41,7 @@ registering ⇄ closed ──start──▶ running ──1명 남음──▶ f
 |---|---|
 | `registered` | 등록됨(시작 전) |
 | `unregistered` | 본인이 등록 취소. 다시 등록하면 `registered` |
-| `dropped` | 시작할 때 참가 자격을 잃어 제외됨(정지·탈퇴·등록 조건 미달) |
+| `dropped` | 시작할 때 참가 자격을 잃어 제외됨(정지·탈퇴·등록 조건 미달·다른 대회 참가 중) |
 | `playing` | 진행 중인 대회의 좌석에 있음 |
 | `eliminated` | 탈락(`place` 순위) |
 | `won` | 우승(`place` 1) |
@@ -71,13 +71,13 @@ registering ⇄ closed ──start──▶ running ──1명 남음──▶ f
 
 회원이 호스트가 되어 여는 SNG다. 새 대회 구조를 만들지 않고, 운영자가 켜 둔 SNG 템플릿(활성, 형식 `sng`) 하나를 골라 그 값을 그대로 복사한다. 등록·시작·진행·탈락·종료·취소는 위의 SNG 규칙과 같은 코드(`startTournament`, `cancelTournament`)를 쓰고, 다른 점만 아래에 적는다. MTT 템플릿으로는 열 수 없다.
 
-- 열기(`POST /api/tournaments/private {templateId, name?}`): 한 문장에 모든 조건이 있다. 템플릿이 활성 SNG이고, 호스트가 그 템플릿의 등록 조건(정지·봇·인증·최소 핸드)을 만족하고 다른 대회에 참가 중이 아니며, 호스트가 끝나지 않은 비공개 대회를 갖고 있지 않고(호스트마다 1개), 열린 비공개 대회가 전체 100개 미만이다. 호스트는 처음부터 등록된다. 회원마다 10분에 5번까지.
+- 열기(`POST /api/tournaments/private {templateId, name?, bgmId?}`): 한 문장에 모든 조건이 있다. 템플릿이 활성 SNG이고, 호스트가 그 템플릿의 등록 조건(정지·봇·인증·최소 핸드)을 만족하고 다른 대회에 참가 중이 아니며, 호스트가 끝나지 않은 비공개 대회를 갖고 있지 않고(호스트마다 1개), 열린 비공개 대회가 전체 100개 미만이다. 호스트는 처음부터 등록된다. 회원마다 10분에 5번까지.
 - 보이는 사람: 호스트, 이 대회에 참가 기록이 있는 회원, 호스트가 초대한 회원(알림함 항목 `tournament_private:<대회 id>`이 있고, 호스트와 그 회원 중 어느 쪽도 상대를 차단하지 않은 회원). 같은 조건(`visibleSql`)을 목록·상세·등록·초대가 모두 쓴다. 그 밖의 회원에게는 목록에 나오지 않고 상세와 모든 요청이 404 `tournament_not_found`다. 일반 대회 목록과 공개 API는 비공개 대회의 내부 정보를 돌려주지 않는다. 한계: 로비의 `tournament.changed` 실시간 이벤트에는 비공개 대회의 id가 실린다(상세는 권한이 없으면 404).
 - 참가 코드: 10자(`JOIN_CODE_ALPHABET` 31자 중, 약 50비트, 0/O·1/I/L 없음). 만들 때와 새로 발급할 때(`POST /:id/code`, 등록 중일 때만) 호스트에게 한 번만 답하고, D1에는 해시만 둔다. 새 코드를 발급하면 이전 코드는 더 이상 통하지 않는다. 초대 링크에는 코드나 토큰을 넣지 않는다(링크는 `/tournaments/:id`이고, 권한은 서버가 초대 항목으로 판단한다). 코드로 등록(`POST /api/tournaments/join {code}`)은 위 "등록"과 같은 조건을 거치고, 틀린 코드와 이미 닫힌 대회의 코드는 똑같이 404 `tournament_code_invalid`다. 회원마다 10분에 10번, IP(IPv6는 /64)마다 10분에 30번.
 - 초대: 위 "친구 초대"와 같은 알림함·같은 조건(수락된 친구, 어느 쪽도 차단하지 않음, 정원, 등록 상태)이고, 호스트만 보낸다(다른 회원은 403 `tournament_invite_host_only`). 항목은 대회마다 하나다. 받은 회원은 항목에서 수락(등록)하거나 거절(`POST /:id/decline`, 항목을 지운다)한다. 거절하면 참가 기록이 없는 한 그 대회가 다시 보이지 않는다. 초대한 뒤 어느 쪽이든 차단하면 그 초대로는 대회가 보이지 않고 등록할 수 없다. 차단을 풀면 초대는 다시 통한다. 이미 등록한 회원은 그대로 참가하고, 코드로 등록하는 것은 막지 않는다. 항목의 상태는 위와 같이 `done`·`open`·`expired`이고, 취소된 대회의 초대와 호스트가 차단한 회원의 초대도 `expired`("만료")로 보인다(이유를 따로 알리지 않는다).
 - 시작·취소: 호스트가 한다(`POST /:id/start`, `POST /:id/cancel`, 다른 회원은 403 `tournament_host_only`). 시작은 운영자의 시작처럼 등록을 다시 읽고 최소 인원 이상이어야 하며 한 번만 일어난다. 템플릿이 "정원이 차면 자동 시작"이면 정원을 채운 등록이 시작한다. 취소는 운영자의 시작 전 취소와 같이 등록자에게 쪽지를 보낸다(호스트도 등록자이므로 받는다). 운영자는 관리자 화면에서 비공개 대회를 보고(배지 "비공개 · 호스트") 같은 권한으로 취소·운영 중단할 수 있다. 등록하지 못한 채 남은 비공개 대회는 자동으로 만료되지 않는다(호스트나 운영자가 취소한다).
 - 테이블: 대회 테이블은 `is_private`이다. 그 대회의 참가자만 들어갈 수 있고, 다른 회원의 소켓은 코드 없는 비공개 테이블처럼 4003으로 닫힌다.
-- 공식 기록에서 뺀다: 리더보드, 프로필의 대회 우승 수, 대회 우승 업적은 비공개 대회를 세지 않는다. 친구끼리 정한 대회가 공개 순위를 바꾸지 않게 하려는 무결성 선택이다. 참가자의 대회 화면이 이 사실을 알린다. 핸드 단위의 기록은 비공개 방의 핸드와 같이 센다: 핸드 기록·마이페이지 통계·테이블 HUD·핸드 수 도전과제(통계를 공개한 회원의 행동 지표뿐이며 대회 이름·참가자는 드러나지 않는다). 대회 수 도전과제는 비공개 대회를 세지 않는다. 운영자의 열린 대회 수 한도에도 비공개 대회는 세지 않는다(비공개는 위의 100개 한도를 따로 쓴다).
+- 공식 기록에서 뺀다: 리더보드, 프로필의 대회 우승 수, 대회 우승 업적은 비공개 대회를 세지 않는다. 친구끼리 정한 대회가 공개 순위를 바꾸지 않게 하려는 무결성 선택이다. 참가자의 대회 화면이 이 사실을 알린다. 핸드 단위의 기록은 다른 대회의 핸드와 같다: 핸드 기록을 켜고(`TOURNAMENT_HANDS_ENABLED`) 연 대회면 내 핸드 기록과 테이블 HUD의 대회 범위(통계를 공개한 회원의 행동 지표뿐이며 대회 이름·참가자는 드러나지 않는다)에 들어가고, 마이페이지 통계와 핸드 수 도전과제는 대회 핸드를 세지 않는다(아래 "칩과 떨어져 있다"). 대회 수 도전과제는 비공개 대회를 세지 않는다. 운영자의 열린 대회 수 한도에도 비공개 대회는 세지 않는다(비공개는 위의 100개 한도를 따로 쓴다).
 - 한계: 호스트도 자기 대회의 등록을 취소할 수 있다. 템플릿 고르기(`GET /api/tournaments/private/templates`)는 활성 SNG 템플릿을 모두(최대 50개) 보여 준다.
 - 호스트가 탈퇴하면 이름에 호스트의 닉네임이 있는 대회는 대회·테이블·쪽지의 이름이 "탈퇴한 회원의 방"으로 바뀐다(`docs/PRIVACY_OPERATIONS.md` 3절). 진행 중인 룸은 D1을 다시 읽을 때 새 이름을 쓴다.
 
@@ -89,10 +89,10 @@ registering ⇄ closed ──start──▶ running ──1명 남음──▶ f
 
 시작(관리자 또는 자동)은 같은 함수 하나다.
 
-1. 등록자 전원의 자격을 D1에서 다시 읽는다(활성·봇 아님·인증·최소 핸드). 자격을 잃은 등록자는 `dropped`.
+1. 등록자 전원의 자격을 D1에서 다시 읽는다(활성·봇 아님·인증·최소 핸드·다른 대회에 자리 없음). 자격을 잃은 등록자는 `dropped`.
 2. 자격 있는 인원이 최소 인원(템플릿 `min_players`, 2–정원) 미만이면 시작하지 않는다(409 `tournament_not_ready`). 자동 시작은 등록이 열려 있고(`registering`) 정원 전원이 자격이 있을 때만 시작하고, 아니면 자격 잃은 등록만 정리하고 등록을 계속 받는다. 마감한 대회는 운영자가 시작한다.
 3. 한 D1 batch: 대회 `registering|closed → running`(보던 `version`·`roster`와 같고, 1에서 고른 참가자가 지금도 모두 활성·봇 아님·(인증 필요 대회면) 인증·다른 대회에 자리 없음일 때만), 테이블 행 생성(`room_type='tournament'`, 정원 6명까지 6석·7–9명은 9석(`tournamentSeats`), 레벨 1 블라인드), 참가자 `registered → playing`(그 테이블의 모든 좌석 중 무작위 좌석, 시작 스택). 첫 문장이 0행이면 상태가 바뀐 것(중복 시작 → 409 `tournament_started`), 등록이 바뀐 것, 또는 1과 batch 사이에 참가자가 자격을 잃은 것이다(정지, 다른 대회 등록, 인증 취소는 `version`·`roster`를 바꾸지 않는다). 뒤의 둘은 다시 읽어 최대 3번 재시도하며, 다시 읽을 때 자격 잃은 참가자는 1처럼 `dropped`가 된다. 자동 시작이면 그 순간 정원이 비므로 시작하지 않고 등록을 계속 받는다. 최소 핸드는 줄지 않으므로 batch에서 다시 보지 않는다.
-4. 룸에 `reload`를 보내고, 참가자에게 "대회가 시작되었습니다" 쪽지를 보낸다(대회·회원별 고정 id라 다시 보내도 한 통, 받는 사람의 언어).
+4. 참가자에게 가는 "대회가 시작되었습니다" 쪽지는 3의 batch에서 함께 쓴다(대회·회원별 고정 id라 한 통, 받는 사람의 언어). 그다음 룸에 `reload`를 보내고, 시작 웹 푸시(`tournament_start`)를 예약한다. 푸시를 예약하지 못해도 시작은 그대로다.
 
 자동 시작 대회가 정원이 찬 채 `registering`으로 남을 수 있다: 시작이 실패했거나(D1 오류), 시작을 부르기 전에 요청이 끊겼거나, 서비스 점검 중에 정원이 찬 경우다. api의 1분 크론(`apps/api/src/lib/tournament-ops.ts` `retryStarts`)이 이런 대회를 같은 함수로 다시 시작한다(1분에 최대 10개). 시작되거나, 취소·마감되거나, 정원이 비면 더 시도하지 않는다. **마지막 등록에서 6시간이 지난 대회도 자동으로 시작하지 않는다**: 참가자가 이미 떠나 있을 시간인데, 시작한 대회에서는 나갈 수 없고 모두 자리를 비운 대회는 끝나지 않는다. 이런 대회는 `registering`으로 남고 `start_stuck`과 그 경고도 남아, 운영자가 시작하거나 취소한다(비공개 대회는 호스트도). 마지막 등록은 등록되어 있는 참가자들의 `registered_at` 가운데 가장 늦은 것, 곧 정원을 채운 등록이다(취소했다가 다시 등록하면 새 시각이 된다). 참가 코드 재발급이나 등록 마감·다시 열기처럼 대회만 바뀌는 일은 참가자가 돌아왔다는 뜻이 아니므로 6시간을 늘리지 않는다. 정원이 찬 대회의 등록을 다시 열면 그 요청이 바로 한 번 시작해 본다. 그것이 실패했고 마지막 등록에서 6시간이 지났으면 운영자가 "시작"을 눌러야 한다. 마지막 변경(`updated_at`) 뒤 10초가 안 된 대회는 건너뛴다: 정원을 채운 등록이 부른 시작이 먼저다. 등록·운영자의 시작과 겹쳐도 3의 첫 문장이 하나만 통과시키므로 두 번 시작하지 않는다.
 
@@ -200,9 +200,9 @@ registering ⇄ closed ──start──▶ running ──1명 남음──▶ f
 | `POST /api/tournaments/:id/unregister` | 시작 전 등록 취소 |
 | `POST /api/tournaments/:id/invite` | 친구 초대 `{userId}`(위 "친구 초대"). 201 `{ok: true}`. 400 `invite_self`·`bad_request`, 403 `not_friends`·`tournament_invite_host_only`(비공개), 404 `tournament_not_found`, 409 `tournament_not_open`·`tournament_invite_joined`·`tournament_full`, 429 |
 | `GET /api/tournaments/private/templates` | 비공개 대회에 쓸 수 있는 활성 SNG 템플릿과 호스트당 한도 |
-| `POST /api/tournaments/private` | 비공개 대회 열기 `{templateId, name?}`. 201 `{ok, id, code}`(코드는 이때만). 404 `tournament_template_not_found`, 403 `tournament_ineligible`, 409 `tournament_private_limit`·`tournament_already_active`·`tournament_limit`·`tournament_template_conflict`, 429 |
+| `POST /api/tournaments/private` | 비공개 대회 열기 `{templateId, name?, bgmId?}`(`bgmId`는 테이블 배경 음악, 없으면 기본값). 201 `{ok, id, code}`(코드는 이때만). 404 `tournament_template_not_found`, 403 `tournament_ineligible`, 409 `tournament_private_limit`·`tournament_already_active`·`tournament_limit`·`tournament_template_conflict`, 429 |
 | `POST /api/tournaments/join` | 코드로 등록 `{code}`. 등록과 같은 답에 `id`. 404 `tournament_code_invalid`, 429 |
-| `POST /api/tournaments/:id/start`, `/cancel` | 호스트의 시작·시작 전 취소(비공개만). 403 `tournament_host_only`, 409 `tournament_state` |
+| `POST /api/tournaments/:id/start`, `/cancel` | 호스트의 시작·시작 전 취소(비공개만). 403 `tournament_host_only`, 429. 시작: 409 `tournament_not_ready`(최소 인원 미만)·`tournament_started`·`tournament_state`(취소됨)·`tournament_conflict`, 503 `maintenance`. 취소: 409 `tournament_state` |
 | `POST /api/tournaments/:id/code` | 호스트의 새 참가 코드(등록 중만, 이전 코드는 무효). `{ok, code}` |
 | `POST /api/tournaments/:id/decline` | 비공개 대회 초대 거절(알림함 항목을 지운다) |
 

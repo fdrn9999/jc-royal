@@ -1,15 +1,15 @@
-import { TREND_DAYS, type PositionStatsDto, type StatRatio, type StatsDto, type StatsTrendDto, type TrendDays } from '@jc/types';
+import { TREND_DAYS, type PositionStatsDto, type StatRatio, type StatsDto, type StatsScope, type StatsTrendDto, type TrendDays } from '@jc/types';
 import { ChevronDownIcon, createTranslator, cx, Empty, Figure, formatChips, Stat } from '@jc/ui';
-import { useEffect, useState } from 'react';
+import { useEffect, useState, type ReactNode } from 'react';
 import { api, ApiError } from '../lib/api';
 import { useI18n, type MsgKey } from '../lib/i18n';
 import { Choice } from './Choice';
 
 const DAY = 86_400_000;
-const POS = 'text-[#9fd8b6]';
-const NEG = 'text-[#f0a0a2]';
+export const POS = 'text-[#9fd8b6]';
+export const NEG = 'text-[#f0a0a2]';
 
-function signed(n: number) {
+export function signed(n: number) {
   return `${n > 0 ? '+' : ''}${formatChips(n)}`;
 }
 
@@ -23,7 +23,7 @@ export const SMALL_BB100 = 1000;
 /** The position's code as shown: the early seats are named after their first, UTG. */
 export const posCode = (p: string) => (p === 'EP' ? 'UTG' : p);
 
-function signedBb(n: number) {
+export function signedBb(n: number) {
   return `${n > 0 ? '+' : ''}${n.toFixed(2)}`;
 }
 
@@ -57,7 +57,8 @@ export function RatioStat({ label, ratio, hint, testid }: { label: string; ratio
   );
 }
 
-export function PositionTable({ positions }: { positions: PositionStatsDto[] }) {
+/** `chips` false (a tournament's hands) leaves the net column out: tournament chips never touch the wallet. */
+export function PositionTable({ positions, chips }: { positions: PositionStatsDto[]; chips: boolean }) {
   const { t } = useI18n();
   return (
     <div className="overflow-hidden rounded-xl border border-white/5 bg-ink-850/80" data-testid="stats-positions">
@@ -70,8 +71,8 @@ export function PositionTable({ positions }: { positions: PositionStatsDto[] }) 
             <th className="py-1.5 pl-3 pr-1.5 font-medium sm:px-4">{t('me.position')}</th>
             <th className="px-1.5 py-1.5 text-right font-medium sm:px-2">{t('me.posHands')}</th>
             <th className="px-1.5 py-1.5 text-right font-medium sm:px-2">VPIP</th>
-            <th className="px-1.5 py-1.5 text-right font-medium sm:px-2">PFR</th>
-            <th className="py-1.5 pl-1.5 pr-3 text-right font-medium sm:px-4">{t('me.posNet')}</th>
+            <th className={cx('py-1.5 pl-1.5 text-right font-medium', chips ? 'pr-1.5 sm:px-2' : 'pr-3 sm:px-4')}>PFR</th>
+            {chips && <th className="py-1.5 pl-1.5 pr-3 text-right font-medium sm:px-4">{t('me.posNet')}</th>}
           </tr>
         </thead>
         <tbody className="divide-y divide-white/5">
@@ -86,8 +87,8 @@ export function PositionTable({ positions }: { positions: PositionStatsDto[] }) 
                 <Figure>{formatChips(p.hands)}</Figure>
               </td>
               <td className="px-1.5 py-2 text-right font-mono sm:px-2">{pct(p.vpip, p.hands)}</td>
-              <td className="px-1.5 py-2 text-right font-mono sm:px-2">{pct(p.pfr, p.hands)}</td>
-              <td className={cx('py-2 pl-1.5 pr-3 text-right font-mono sm:px-4', p.hands > 0 && (p.net >= 0 ? POS : NEG))}>{p.hands > 0 ? <Figure>{signed(p.net)}</Figure> : '—'}</td>
+              <td className={cx('py-2 pl-1.5 text-right font-mono', chips ? 'pr-1.5 sm:px-2' : 'pr-3 sm:px-4')}>{pct(p.pfr, p.hands)}</td>
+              {chips && <td className={cx('py-2 pl-1.5 pr-3 text-right font-mono sm:px-4', p.hands > 0 && (p.net >= 0 ? POS : NEG))}>{p.hands > 0 ? <Figure>{signed(p.net)}</Figure> : '—'}</td>}
             </tr>
           ))}
         </tbody>
@@ -121,8 +122,19 @@ const ko = {
     '표본: 비율은 분모가 30핸드 미만일 때, BB/100은 1,000핸드 미만일 때 경고를 붙입니다. 그보다 적은 표본에서는 몇 핸드로도 값이 크게 바뀌기 때문입니다. 이 기준은 읽기 위한 안내이며 신뢰구간이 아닙니다.',
   small: '표본 {n}핸드 미만 · 아직 참고용',
   smallBb100: '표본 {n}핸드 미만 · BB/100은 아직 크게 흔들립니다',
+  'defs.kinds':
+    '캐시(일반 테이블), SNG, MTT는 따로 셉니다. 토너먼트는 핸드를 기록한 대회만 들어가고, 토너먼트 칩은 지갑의 칩이 아니어서 칩 손익은 보이지 않습니다. 아카데미의 연습 핸드는 세지 않습니다.',
+  'defs.blind': '블라인드를 고르면 그 빅 블라인드로 친 핸드만 셉니다. 블라인드가 기록되지 않은 예전 핸드는 빠지고, 몇 핸드인지 알려 줍니다.',
   period: '기간',
   periodAll: '전체',
+  scope: '게임',
+  'scope.cash': '일반 테이블',
+  'scope.sng': 'SNG',
+  'scope.mtt': 'MTT',
+  blind: '블라인드',
+  blindAll: '전체',
+  blindUnknown: '블라인드 기록이 없는 {n}핸드는 빠져 있습니다.',
+  trendHands: '{hands}핸드',
   posBb100: '포지션별 BB/100',
   posBb100Note: '막대는 100핸드당 딴 빅블라인드, 옆 숫자는 그 표본입니다. {n}핸드 미만은 흐리게 보입니다.',
   handsN: '{n}핸드',
@@ -167,8 +179,19 @@ const en: Record<keyof typeof ko, string> = {
     'Sample: a ratio over fewer than 30 hands and BB/100 over fewer than 1,000 carry a warning, since a few hands still move them a lot. The thresholds are a reading guide, not a confidence interval.',
   small: 'Under {n} hands · indicative only',
   smallBb100: 'Under {n} hands · BB/100 still swings widely',
+  'defs.kinds':
+    'Cash hands (ordinary tables), SNG and MTT are counted apart. Of the tournaments only those whose hands were recorded are in it, and their chips are not wallet chips, so no chips won or lost are shown. Practice hands in the Academy are not counted.',
+  'defs.blind': 'Choosing a blind counts only the hands played at that big blind. Older hands with no blind on record are left out, and their number is shown.',
   period: 'Period',
   periodAll: 'All',
+  scope: 'Game',
+  'scope.cash': 'Ordinary tables',
+  'scope.sng': 'SNG',
+  'scope.mtt': 'MTT',
+  blind: 'Blind',
+  blindAll: 'All',
+  blindUnknown: 'Hands left out, no blind on record: {n}',
+  trendHands: 'Hands: {hands}',
   posBb100: 'BB/100 by position',
   posBb100Note: 'Bars are big blinds won per 100 hands, the number beside them the sample. Under {n} hands they are faint.',
   handsN: '{n} hands',
@@ -190,7 +213,7 @@ const en: Record<keyof typeof ko, string> = {
   'chart.vpip': 'VPIP and PFR running from the period’s first day as lines, VPIP {a} · PFR {b} on the last day',
   'chart.showdown': 'Went to showdown and won at showdown running from the period’s first day as lines, {a} · {b} on the last day',
 };
-const more = createTranslator({ ko, en });
+export const more = createTranslator({ ko, en });
 
 /** Aggression factor to one decimal, or a dash without a call to divide by. */
 export function aggressionFactor(a: StatsDto['aggression']) {
@@ -243,6 +266,8 @@ export function StatDefinitions() {
         <li>{more(locale)('defs.af')}</li>
         <li>{more(locale)('defs.period')}</li>
         <li>{more(locale)('defs.sample')}</li>
+        <li>{more(locale)('defs.kinds')}</li>
+        <li>{more(locale)('defs.blind')}</li>
       </ul>
     </details>
   );
@@ -251,41 +276,95 @@ export function StatDefinitions() {
 export type StatsPeriod = TrendDays | 'all';
 export const STATS_PERIODS: readonly StatsPeriod[] = [...TREND_DAYS, 'all'];
 
+/** Which hands the statistics panel counts. `blind` is a big blind, only for cash hands; null counts every blind. */
+export type StatsView = { period: StatsPeriod; scope: StatsScope; blind: number | null };
+export const EVERY_HAND: StatsView = { period: 'all', scope: 'cash', blind: null };
+
+/** A view as the statistics routes read it; empty for every cash hand, the figures the page reads when it opens. */
+export function statsQuery({ period, scope, blind }: StatsView, tz: number): string {
+  const q = new URLSearchParams();
+  if (period !== 'all') {
+    q.set('days', String(period));
+    q.set('tz', String(tz));
+  }
+  if (scope !== 'cash') q.set('scope', scope);
+  else if (blind !== null) q.set('bb', String(blind));
+  return q.toString();
+}
+
 /** Minutes east of UTC, the way the server cuts days. */
 const zone = () => -new Date().getTimezoneOffset();
 
 /**
- * The figures of a period, from the one statistics route: all of them are the ones the page already read; a shorter
- * period is read again with its days (`?days=&tz=`), by the same counting. `failed` says why it could not be read.
+ * The figures of a view, from the one statistics route: those of every cash hand are the ones the page already read; any
+ * other view is read again with its query, by the same counting. An answer does not say which view it is of, so it is
+ * kept with the query it answers and shown for no other. `failed` says why it could not be read.
  */
-export function usePeriodStats(all: StatsDto | null, period: StatsPeriod): { data: StatsDto | null; failed: string | null } {
+export function usePeriodStats(all: StatsDto | null, view: StatsView): { data: StatsDto | null; failed: string | null } {
   const { t, err } = useI18n();
-  const [data, setData] = useState<StatsDto | null>(null);
-  const [failed, setFailed] = useState<string | null>(null);
-  const tz = zone();
+  const [answer, setAnswer] = useState<{ q: string; data: StatsDto | null; failed: string | null } | null>(null);
+  const q = statsQuery(view, zone());
   useEffect(() => {
-    if (period === 'all') return;
+    if (!q) return;
     let live = true;
-    setFailed(null);
-    api<StatsDto>(`/api/me/stats?days=${period}&tz=${tz}`)
-      .then((d) => live && setData(d))
-      .catch((x: unknown) => live && setFailed(x instanceof ApiError && x.code === 'rate_limited' ? err(x.code) : t('common.error')));
+    setAnswer(null);
+    api<StatsDto>(`/api/me/stats?${q}`)
+      .then((data) => live && setAnswer({ q, data, failed: null }))
+      .catch((x: unknown) => live && setAnswer({ q, data: null, failed: x instanceof ApiError && x.code === 'rate_limited' ? err(x.code) : t('common.error') }));
     return () => {
       live = false;
     };
-  }, [period, tz]); // eslint-disable-line react-hooks/exhaustive-deps
-  if (period === 'all') return { data: all, failed: null };
-  return { data: data && data.days === period ? data : null, failed };
+  }, [q]); // eslint-disable-line react-hooks/exhaustive-deps
+  if (!q) return { data: all, failed: null };
+  return answer?.q === q ? answer : { data: null, failed: null };
 }
 
-/** The period every figure of the statistics panel is counted over. */
-export function StatsPeriodChoice({ value, onChange }: { value: StatsPeriod; onChange: (p: StatsPeriod) => void }) {
+function FilterRow({ label, testid, children }: { label: string; testid: string; children: ReactNode }) {
+  return (
+    <div className="flex flex-wrap items-center gap-x-3 gap-y-2" data-testid={testid}>
+      <span className="text-[11px] font-semibold tracking-[0.04em] text-ink-400">{label}</span>
+      {children}
+    </div>
+  );
+}
+
+/**
+ * Which hands every figure of the statistics panel counts. The kinds of game and the blinds offered are the ones the
+ * member has hands of (`all`, every cash hand's figures), so no choice leads to a kind or blind never played. `shown`
+ * is the view on screen: its hands with no blind on record are named while one blind is chosen.
+ */
+export function StatsFilter({ all, shown, value, onChange }: { all: Pick<StatsDto, 'blinds' | 'scopes'>; shown: Pick<StatsDto, 'blinds'> | null; value: StatsView; onChange: (v: StatsView) => void }) {
   const { t, locale } = useI18n();
   const m = more(locale);
+  const blinds = all.blinds.flatMap((b) => (b.bigBlind === null ? [] : [b.bigBlind]));
+  const unknown = value.blind === null ? 0 : (shown?.blinds.find((b) => b.bigBlind === null)?.hands ?? 0);
   return (
-    <div className="flex flex-wrap items-center gap-x-3 gap-y-2" data-testid="stats-period">
-      <span className="text-[11px] font-semibold tracking-[0.04em] text-ink-400">{m('period')}</span>
-      <Choice label={m('period')} value={value} options={STATS_PERIODS} onChange={onChange} render={(d) => (d === 'all' ? m('periodAll') : t('me.trendDays', { n: d }))} testid="stats-days" />
+    <div className="flex flex-col gap-3">
+      <FilterRow label={m('period')} testid="stats-period">
+        <Choice label={m('period')} value={value.period} options={STATS_PERIODS} onChange={(period) => onChange({ ...value, period })} render={(d) => (d === 'all' ? m('periodAll') : t('me.trendDays', { n: d }))} testid="stats-days" />
+      </FilterRow>
+      {all.scopes.length > 1 && (
+        <FilterRow label={m('scope')} testid="stats-scope">
+          <Choice label={m('scope')} value={value.scope} options={all.scopes} onChange={(scope) => onChange({ ...value, scope, blind: null })} render={(s) => m(`scope.${s}`)} testid="stats-scope" />
+        </FilterRow>
+      )}
+      {value.scope === 'cash' && blinds.length > 1 && (
+        <FilterRow label={m('blind')} testid="stats-blind">
+          <Choice<number | 'all'>
+            label={m('blind')}
+            value={value.blind ?? 'all'}
+            options={['all', ...blinds]}
+            onChange={(b) => onChange({ ...value, blind: b === 'all' ? null : b })}
+            render={(b) => (b === 'all' ? m('blindAll') : `BB ${formatChips(b)}`)}
+            testid="stats-blind"
+          />
+          {unknown > 0 && (
+            <div className="basis-full text-xs text-ink-400" data-testid="stats-blind-unknown">
+              {m('blindUnknown', { n: formatChips(unknown) })}
+            </div>
+          )}
+        </FilterRow>
+      )}
     </div>
   );
 }
@@ -358,31 +437,35 @@ const pctText = (v: number | null) => (v === null ? '—' : `${Math.round(v * 10
 
 /**
  * The period's days: net chips per day (a bar a day, the running total as a line), hands per day, or the running BB/100,
- * VPIP and PFR, or showdown shares from the period's first day. All of the period reads its last 90 days.
+ * VPIP and PFR, or showdown shares from the period's first day. All of the period reads its last 90 days. A tournament's
+ * hands have no net chips: the hands stand in their place.
  */
-export function StatsTrend({ period }: { period: StatsPeriod }) {
+export function StatsTrend({ view }: { view: StatsView }) {
   const { t, locale } = useI18n();
   const m = more(locale);
-  const days: TrendDays = period === 'all' ? 90 : period;
-  const [metric, setMetric] = useState<Metric>('net');
-  const [data, setData] = useState<StatsTrendDto | null>(null);
+  const days: TrendDays = view.period === 'all' ? 90 : view.period;
+  const chips = view.scope === 'cash';
+  const [picked, setPicked] = useState<Metric>('net');
+  const metric = !chips && picked === 'net' ? 'hands' : picked;
+  const [answer, setAnswer] = useState<{ q: string; data: StatsTrendDto } | null>(null);
   const [failed, setFailed] = useState(false);
   const [sel, setSel] = useState<number | null>(null);
   const tz = zone();
+  const q = statsQuery({ ...view, period: days }, tz);
 
   useEffect(() => {
     let live = true;
     setFailed(false);
     setSel(null);
-    api<StatsTrendDto>(`/api/me/stats/trend?days=${days}&tz=${tz}`)
-      .then((d) => live && setData(d))
+    api<StatsTrendDto>(`/api/me/stats/trend?${q}`)
+      .then((data) => live && setAnswer({ q, data }))
       .catch(() => live && setFailed(true));
     return () => {
       live = false;
     };
-  }, [days, tz]);
+  }, [q]);
 
-  const shown = data && data.days === days ? data : null;
+  const shown = answer?.q === q ? answer.data : null;
   // Every day of the period, oldest first, the days without hands at zero.
   const today = Math.floor((Date.now() + tz * 60_000) / DAY);
   const byDay = new Map(shown?.points.map((p) => [p.day, p]));
@@ -444,9 +527,9 @@ export function StatsTrend({ period }: { period: StatsPeriod }) {
     <div className="rounded-xl border border-white/5 bg-ink-850/80 px-4 py-3" data-testid="stats-trend" data-metric={metric}>
       <div className="flex flex-col gap-2">
         <div className="text-[11px] font-semibold tracking-[0.04em] text-ink-400">{t('me.trend')}</div>
-        <Choice label={m('metric')} value={metric} options={METRICS} onChange={(v) => setMetric(v)} render={(v) => m(`metric.${v}`)} testid="stats-trend-metric" />
+        <Choice label={m('metric')} value={metric} options={chips ? METRICS : METRICS.filter((v) => v !== 'net')} onChange={setPicked} render={(v) => m(`metric.${v}`)} testid="stats-trend-metric" />
       </div>
-      {period === 'all' && (
+      {view.period === 'all' && (
         <div className="mt-2 text-xs text-ink-400" data-testid="stats-trend-all">
           {m('trendAll')}
         </div>
@@ -462,7 +545,7 @@ export function StatsTrend({ period }: { period: StatsPeriod }) {
       ) : (
         <>
           <div className="mt-2 text-sm text-ink-300" data-testid="stats-trend-summary">
-            {t('me.trendSummary', { hands: formatChips(hands), net: signed(last.total) })}
+            {chips ? t('me.trendSummary', { hands: formatChips(hands), net: signed(last.total) }) : m('trendHands', { hands: formatChips(hands) })}
           </div>
           <TrendChart series={series} metric={metric} sel={sel} onSelect={setSel} />
           <div className="mt-1 flex justify-between gap-2 text-[11px] text-ink-400 tabular-nums">

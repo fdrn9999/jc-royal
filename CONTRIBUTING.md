@@ -27,7 +27,8 @@ Changes are made through pull requests:
    ```
 
 5. Open a pull request against `main` that explains what changed and why. CI (typecheck, unit, integration and
-   E2E tests, CodeQL) must pass.
+   E2E tests, the web and admin build with `pnpm check:bundle`, a dry run of the production Worker bundles, and
+   CodeQL) must pass.
 
 Every push to `main` deploys to production, so only the maintainer merges pull requests, after review and a green CI.
 
