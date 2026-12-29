@@ -13,14 +13,15 @@ import {
 import type { Env } from '../env';
 import { sendToAdmins } from './admin-monitor';
 import { roomCallEnv, SWEEP_CLOSING_AFTER_MS } from './room';
+import { watchTournaments } from './tournament-ops';
 
 /**
  * The control center's persistent alerts (docs/CONTROL_CENTER.md '지속 경고와 운영 기록'): every minute the api's cron
- * looks at what D1 says (seats on closed tables, closes overdue, the operations counters, the realtime outbox) and asks
- * the rooms of the tables in play for their own diagnosis, the same `monitor` read the console makes (read only: it
- * deals, seats or times out nothing). What it finds is kept in ops_alerts, one row per problem, and every change of it
- * in ops_events, so an administrator sees it after closing the console, and what was never looked at is not shown as
- * well: the check's own last run is in ops_watch.
+ * looks at what D1 says (seats on closed tables, closes overdue, the operations counters, the realtime outbox, the
+ * tournaments that need an operator) and asks the rooms of the tables in play for their own diagnosis, the same
+ * `monitor` read the console makes (read only: it deals, seats or times out nothing). What it finds is kept in
+ * ops_alerts, one row per problem, and every change of it in ops_events, so an administrator sees it after closing the
+ * console, and what was never looked at is not shown as well: the check's own last run is in ops_watch.
  *
  * - A problem is open from its first sighting, or from its second in a row for a state that is usually gone within a
  *   minute (a seat being bought into, a cash-out being paid, a room that did not answer once).
@@ -28,6 +29,8 @@ import { roomCallEnv, SWEEP_CLOSING_AFTER_MS } from './room';
  * - Resolved by the first check that looked and did not see it. A room that did not answer hides its problems, it does
  *   not end them: they stay open, with `table_stale`, until the room answers without them or the table is no longer in
  *   play.
+ * - A finished hand D1 does not have yet outlives the game: a room that failed at something lately is asked also when
+ *   nobody is at its table, and one with such hands goes on being asked, closed or not, until they are recorded.
  * - Nothing here acts on a table: an administrator does, from the console, with the usual permission and password.
  */
 
@@ -61,15 +64,19 @@ export interface Observation {
   confirm?: boolean;
 }
 
-/** One problem, wherever it was seen: its code, the room's issue for a room alert, and its table. */
-export const dedupeKeyOf = (o: Pick<Observation, 'code' | 'tableId' | 'detail'>) => `${o.code}${o.detail.issue ? `:${o.detail.issue}` : ''}:${o.tableId ?? '-'}`;
+/** One problem, wherever it was seen: its code, the room's or the tournament's issue, and its table or tournament. */
+export const dedupeKeyOf = (o: Pick<Observation, 'code' | 'tableId' | 'detail'>) =>
+  `${o.code}${o.detail.issue ? `:${o.detail.issue}` : ''}:${o.tableId ?? o.detail.tournament ?? '-'}`;
 
 /**
  * What has to have been looked at this check for an open alert of this kind to be resolved by not being seen. The two
- * table scans are scopes of their own: one cut at its limit leaves the other's alerts to it.
+ * table scans and the read of the tournaments are scopes of their own: one cut at its limit leaves the others' alerts
+ * to them.
  */
-export const scopeOf = (code: OpsAlertCode, tableId: string | null) =>
-  code === 'room_issue' || code === 'table_stale' ? `room:${tableId}` : code === 'seated_on_closed' ? 'tables:seated' : code === 'close_overdue' ? 'tables:closing' : 'metrics';
+export const scopeOf = (code: OpsAlertCode, tableId: string | null) => {
+  if (code === 'tournament_issue') return 'tournaments';
+  return code === 'room_issue' || code === 'table_stale' ? `room:${tableId}` : code === 'seated_on_closed' ? 'tables:seated' : code === 'close_overdue' ? 'tables:closing' : 'metrics';
+};
 
 /** A short English line for the log (the console words it from the code and the detail). Numbers and codes only. */
 export function summaryOf(o: Pick<Observation, 'code' | 'detail'>): string {
@@ -85,6 +92,8 @@ export function summaryOf(o: Pick<Observation, 'code' | 'detail'>): string {
       return 'closed table still has seated rows';
     case 'close_overdue':
       return `close unfinished for ${Math.round((d.sinceMs ?? 0) / 60_000)} min`;
+    case 'tournament_issue':
+      return `tournament ${d.tournament} needs recovery: ${d.issue}`;
     case 'outbox_backlog':
       return `${d.n} realtime events pending over ${Math.round(OUTBOX_BACKLOG_MS / 60_000)} min`;
     default:
@@ -104,9 +113,15 @@ export interface WatchInput {
   outboxBacklog: number;
   /** The rooms asked, with their answers. */
   rooms: Map<string, MonitorRoom | null>;
-  /** Tables an open room alert names that are no longer in play (closed, gone, nobody playing): their room alerts end. */
+  /**
+   * Tables an open room alert names that are no longer in play (closed, gone, nobody playing) and have no hand waiting
+   * to be recorded: their room alerts end.
+   */
   idle: string[];
 }
+
+/** What a room can still have wrong once its table is closed: finished hands to record, and nothing set to retry them. */
+const OUTLIVES_TABLE: readonly string[] = ['unrecorded_hands', 'no_retry_alarm'];
 
 /** The problems in what the check read. `staleSince`: when each table's open table_stale alert was confirmed. */
 export function observe(input: WatchInput, staleSince: ReadonlyMap<string, number>): Observation[] {
@@ -122,8 +137,8 @@ export function observe(input: WatchInput, staleSince: ReadonlyMap<string, numbe
       out.push({ code: 'table_stale', severity: since !== undefined && since <= now - OPS_STALE_LONG_MS ? 'critical' : 'error', tableId: id, detail: {}, confirm: true });
       continue;
     }
-    if (room.status === 'closed') continue;
     for (const issue of new Set(room.issues)) {
+      if (room.status === 'closed' && !OUTLIVES_TABLE.includes(issue)) continue;
       out.push({ code: 'room_issue', severity: roomIssueSeverity(issue), tableId: id, detail: { issue }, confirm: !OPS_ROOM_ISSUES_LATE.includes(issue) });
     }
   }
@@ -204,8 +219,10 @@ export function changeStatements(d1: D1Database, changes: readonly Change[], now
   for (const c of changes) {
     const o = c.obs;
     const sev = o ? (c.row && OPS_SEVERITY_RANK[c.row.severity] > OPS_SEVERITY_RANK[o.severity] ? c.row.severity : o.severity) : c.row!.severity;
-    // An ended alert has no observation: a room's issue is the middle of its key (room_issue:<issue>:<table>).
-    const ended = c.row && c.row.code === 'room_issue' ? { issue: c.row.dedupe_key.split(':')[1] } : {};
+    // An ended alert has no observation: a room's issue is the middle of its key (room_issue:<issue>:<table>), and a
+    // tournament's key holds both its code and its id (tournament_issue:<code>:<tournament>).
+    const [, issue, place] = c.row?.dedupe_key.split(':') ?? [];
+    const ended = c.row?.code === 'room_issue' ? { issue } : c.row?.code === 'tournament_issue' ? { issue, tournament: place } : {};
     const summary = o ? summaryOf(o) : `${summaryOf({ code: c.row!.code, detail: ended })}: no longer seen`;
     const kind = EVENT_OF[c.kind];
     const tableId = o ? o.tableId : c.row!.table_id;
@@ -323,21 +340,34 @@ export async function watchOps(env: Env, now = Date.now(), ask: (id: string) => 
     d1.prepare(`SELECT COUNT(*) AS n FROM tables WHERE ${IN_PLAY}`),
   ]);
   const ids = (r: D1Result<Record<string, unknown>> | undefined) => (r?.results ?? []).map((x) => String(x.id));
-  const stillAlerted = new Set(ids(alertedRows));
-  const inPlay = ids(candidates);
-  // Alerted tables first, then the rest of the tables in play, up to the cap.
-  const asked = [...new Set([...alerted.filter((id) => stillAlerted.has(id)), ...inPlay])].slice(0, OPS_WATCH_ROOMS_MAX);
-  const skipped = Math.max(0, Number(playing?.results[0]?.n ?? 0) - asked.length);
+  const counts: WatchInput['metrics'] = Object.fromEntries((metrics?.results ?? []).map((r) => [String(r.metric), Number(r.n)]));
+  // The rooms that failed at something in the window, in play or not. A room writes its latest problem, the time first,
+  // with the count of it (TableRoom.fault), so the tables are only read through when there is one to find.
+  const failed = counts.room_error
+    ? (
+        await d1
+          .prepare(`SELECT id, (${IN_PLAY}) AS in_play FROM tables WHERE last_issue >= ?1 ORDER BY last_issue DESC LIMIT ${OPS_WATCH_ROOMS_MAX}`)
+          .bind(new Date(now - OPS_WINDOW_MS).toISOString())
+          .all<{ id: string; in_play: number }>()
+      ).results
+    : [];
+  const unrecorded = new Set(open.filter((r) => r.dedupe_key.startsWith('room_issue:unrecorded_hands:')).map((r) => r.table_id));
+  const alertedInPlay = new Set(ids(alertedRows));
+  const inPlay = new Set([...alertedInPlay, ...failed.filter((r) => r.in_play).map((r) => r.id), ...ids(candidates)]);
+  // Alerted tables first, then the rooms that failed lately and the rest of the tables in play, up to the cap.
+  const stillAlerted = alerted.filter((id) => alertedInPlay.has(id) || unrecorded.has(id));
+  const asked = [...new Set([...stillAlerted, ...failed.map((r) => r.id), ...inPlay])].slice(0, OPS_WATCH_ROOMS_MAX);
+  const skipped = Math.max(0, Number(playing?.results[0]?.n ?? 0) - asked.filter((id) => inPlay.has(id)).length);
   const rooms = new Map<string, MonitorRoom | null>();
   await Promise.all(asked.map(async (id) => rooms.set(id, await ask(id).catch(() => null))));
   const input: WatchInput = {
     now,
     seatedOnClosed: ids(stuck),
     closing: (closing?.results ?? []).map((r) => ({ id: String(r.id), since: Number(r.since) })),
-    metrics: Object.fromEntries((metrics?.results ?? []).map((r) => [String(r.metric), Number(r.n)])),
+    metrics: counts,
     outboxBacklog: Number(outbox?.results[0]?.n ?? 0),
     rooms,
-    idle: alerted.filter((id) => !stillAlerted.has(id)),
+    idle: alerted.filter((id) => !stillAlerted.includes(id)),
   };
   const staleSince = new Map(open.filter((r) => r.code === 'table_stale' && r.confirmed_at !== null).map((r) => [r.table_id!, r.confirmed_at!]));
   // A room that did not answer hides its problems: only the rooms that answered (and the tables no longer in play) end them.
@@ -346,7 +376,8 @@ export async function watchOps(env: Env, now = Date.now(), ask: (id: string) => 
   const scans = [['tables:seated', stuck], ['tables:closing', closing]] as const;
   const full = scans.filter(([, r]) => (r?.results.length ?? 0) < OPS_TABLE_SCAN_MAX).map(([scope]) => scope);
   const checked = new Set([...full, 'metrics', ...answered.map((id) => `room:${id}`), ...input.idle.map((id) => `room:${id}`)]);
-  const changes = reconcile(open, observe(input, staleSince), checked, () => crypto.randomUUID());
+  const tournaments = await watchTournaments(d1, now, checked);
+  const changes = reconcile(open, [...observe(input, staleSince), ...tournaments], checked, () => crypto.randomUUID());
   const unanswered = [...rooms.values()].filter((r) => r === null).length;
   const stmts = [
     ...changeStatements(d1, changes, now, () => crypto.randomUUID()),

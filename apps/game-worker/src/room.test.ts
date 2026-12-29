@@ -1,6 +1,7 @@
 import { afterEach, beforeAll, beforeEach, describe, expect, it, vi } from 'vitest';
 import { randomToken, sha256 } from '../../api/src/lib/crypto';
 import { loadSqlite } from '../../api/src/lib/test-sqlite';
+import { challengeWindows } from '@jc/db';
 import { flush, roomClock, RoomHarness, type Player } from './room-harness';
 
 let h: RoomHarness;
@@ -19,6 +20,156 @@ afterEach(() => {
 });
 
 const actor = (...ps: Player[]) => ps.find((p) => p.state.hand && p.state.hand.actorSeat === p.state.you.seatIndex)!;
+
+describe('hands D1 did not take', () => {
+  it('are written oldest first', async () => {
+    const [a, b] = [await h.seat('a', 0), await h.seat('b', 1)];
+    const inD1 = () => h.db.prepare('SELECT hand_number AS n FROM hands ORDER BY rowid').all().map((r) => r.n);
+    h.d1Refuses = (sql) => sql.includes('INTO hands ');
+    for (let i = 0; i < 3; i++) {
+      await h.alarm();
+      await actor(a, b).act('fold');
+    }
+    expect(inD1()).toEqual([]);
+    h.d1Refuses = null;
+    await h.alarm();
+    expect(inD1()).toEqual([1, 2, 3]);
+  });
+});
+
+describe('a recorded hand whose statistics, achievements or challenges D1 refused', () => {
+  const LATER = /SET three_bet|INTO user_badges|INTO challenge_completions/;
+  const waiting = () => [...h.storage.map.keys()].filter((k) => k.startsWith('unrecorded:'));
+  const hands = () => h.db.prepare('SELECT id, hand_number AS n FROM hands ORDER BY hand_number').all() as { id: string; n: number }[];
+  /** Whether the hand's rows have their detail statistics (their big blind comes with them). */
+  const counted = (id: string) => h.db.prepare('SELECT big_blind AS bb FROM hand_players WHERE hand_id = ?').all(id).map((r) => r.bb);
+  const badges = () => h.db.prepare(`SELECT user_id AS u, badge, awarded_at AS at FROM user_badges WHERE badge = 'play:first_hand' ORDER BY user_id`).all();
+
+  it('gets them with the next retry, as of the hand’s end, and is counted once', async () => {
+    const [a, b] = [await h.seat('a', 0), await h.seat('b', 1)];
+    await h.alarm();
+    h.d1Refuses = (sql) => LATER.test(sql);
+    await actor(a, b).act('fold');
+    const [hand] = hands();
+    expect([counted(hand!.id), badges()]).toEqual([[null, null], []]);
+
+    h.d1Refuses = null;
+    const endedAt = Date.now();
+    await h.alarm(Date.now() + 1_000);
+    expect(counted(hand!.id)).toEqual([10, 10]);
+    expect(badges()).toEqual([
+      { u: 'a', badge: 'play:first_hand', at: endedAt },
+      { u: 'b', badge: 'play:first_hand', at: endedAt },
+    ]);
+    expect(waiting()).toEqual([]);
+    expect(h.db.prepare('SELECT hands_played AS n FROM tables').all()).toEqual([{ n: 1 }]);
+  });
+
+  it('is not taken for a hand D1 does not have, also by a room that starts again', async () => {
+    const unrecorded = async () => ((await (await h.internal('status')).json()) as { unrecordedHands: number }).unrecordedHands;
+    const [a, b] = [await h.seat('a', 0), await h.seat('b', 1)];
+    await h.alarm();
+    h.d1Refuses = (sql) => LATER.test(sql);
+    await actor(a, b).act('fold');
+    expect([waiting().length, await unrecorded()]).toEqual([1, 0]);
+
+    // D1 refuses the whole write now, so the room only has what it kept to go by.
+    h.d1Refuses = (sql) => sql.includes('INTO hands ');
+    await h.wake();
+    expect([waiting().length, await unrecorded()]).toEqual([1, 0]);
+  });
+
+  it('holds up no other hand, and is given up on after a few tries', async () => {
+    const [a, b] = [await h.seat('a', 0), await h.seat('b', 1)];
+    await h.alarm();
+    const first = a.state.hand!.id;
+    // Something about this one hand fails every time.
+    h.d1Refuses = (sql, params) => LATER.test(sql) && params.includes(first);
+    await actor(a, b).act('fold');
+    await h.alarm();
+    await actor(a, b).act('fold');
+    expect([waiting().length, hands().map((x) => x.n)]).toEqual([1, [1, 2]]);
+    expect(counted(hands()[1]!.id)).toEqual([10, 10]);
+    for (let i = 0; i < 12; i++) await h.alarm();
+    expect(waiting()).toEqual([]);
+    expect(counted(first)).toEqual([null, null]);
+    // The table's latest problem says so.
+    expect(h.db.prepare('SELECT last_issue AS s FROM tables').all()[0]!.s).toContain('hand 1 not fully counted: detail stats, achievements, challenges');
+  });
+
+  it('holds up no other hand while D1 takes nothing of it either, which costs it no try', async () => {
+    const [a, b] = [await h.seat('a', 0), await h.seat('b', 1)];
+    await h.alarm();
+    const first = a.state.hand!.id;
+    h.d1Refuses = (sql) => LATER.test(sql);
+    await actor(a, b).act('fold');
+    h.d1Refuses = (_sql, params) => params.includes(first);
+    await h.alarm();
+    await actor(a, b).act('fold');
+    expect(hands().map((x) => x.n)).toEqual([1, 2]);
+    expect(counted(hands()[1]!.id)).toEqual([10, 10]);
+    for (let i = 0; i < 6; i++) await h.alarm();
+    expect([waiting().length, counted(first)]).toEqual([1, [null, null]]);
+
+    h.d1Refuses = null;
+    await h.alarm();
+    expect([waiting(), counted(first)]).toEqual([[], [10, 10]]);
+  });
+
+  it('sets back the time of what later hands of another table had completed', async () => {
+    const [a, b] = [await h.seat('a', 0), await h.seat('b', 1)];
+    const now = Date.now();
+    const { day } = challengeWindows(now);
+    h.db.exec('PRAGMA foreign_keys = OFF'); // the rows of `hands` are left out
+    const hand = h.db.prepare(`INSERT INTO hand_players (hand_id, user_id, seat_index, hole_cards, stack_start, stack_end, net, won, went_to_showdown, ended_at) VALUES (?1 || ?2, ?1, 0, '[]', 1, 1, 0, 0, 0, ?2)`);
+    const completed = h.db.prepare(`INSERT INTO challenge_completions (user_id, code, period, points, completed_at) VALUES (?1, ?2, ?3, 1, ?4)`);
+    const tenth = h.db.prepare(`INSERT INTO user_badges (user_id, badge, awarded_at) VALUES (?1, 'play:challenges_10', ?2)`);
+    for (const u of ['a', 'b']) for (let i = 1; i <= 9; i++) completed.run(u, 'old', i, i);
+    // a: this hand is the day's tenth, but D1 got the eleventh first.
+    for (let i = 1; i <= 9; i++) hand.run('a', now - i * 1000);
+    hand.run('a', now + 60_000);
+    completed.run('a', 'd_hands_10', day.key, now + 60_000);
+    tenth.run('a', now + 60_000);
+    // b: D1 has more than ten, never counted; another challenge was completed after the tenth of them.
+    for (let i = 11; i <= 20; i++) hand.run('b', now - i * 1000);
+    completed.run('b', 'w_hands_100', 0, now - 5000);
+    tenth.run('b', now - 5000);
+    h.db.exec('PRAGMA foreign_keys = ON');
+
+    await h.alarm();
+    await actor(a, b).act('fold');
+    const times = (sql: string) => h.db.prepare(sql).all().map((r) => [r.u, Number(r.at) - now]);
+    const endedAt = Date.now() - now;
+    expect(times(`SELECT user_id AS u, completed_at AS at FROM challenge_completions WHERE code = 'd_hands_10' ORDER BY 1`)).toEqual([['a', endedAt], ['b', -11_000]]);
+    expect(times(`SELECT user_id AS u, awarded_at AS at FROM user_badges WHERE badge = 'play:challenges_10' ORDER BY 1`)).toEqual([['a', endedAt], ['b', -11_000]]);
+  });
+
+  it('gives nothing back to a member who withdrew in between', async () => {
+    const given = () =>
+      h.db
+        .prepare('SELECT user_id AS u, badge AS what FROM user_badges UNION ALL SELECT user_id, code FROM challenge_completions ORDER BY 1, 2')
+        .all()
+        .map((r) => `${r.u} ${r.what}`);
+    const [a, b] = [await h.seat('a', 0), await h.seat('b', 1)];
+    // The tenth hand of a day completes a challenge.
+    for (let n = 1; n <= 10; n++) {
+      await h.alarm();
+      if (n === 10) h.d1Refuses = (sql) => sql.includes('SET three_bet');
+      await actor(a, b).act('fold');
+    }
+    const before = given();
+    expect(before).toEqual(expect.arrayContaining(['a play:first_hand', 'a d_hands_10', 'b play:first_hand', 'b d_hands_10']));
+
+    // Leaving, then what the withdrawal (POST /api/auth/me/delete) does to these rows.
+    expect(await a.send({ t: 'leave', reqId: 'leave-request-1' })).toMatchObject({ t: 'ack' });
+    h.db.exec(`UPDATE users SET status = 'deleted' WHERE id = 'a'; DELETE FROM user_badges WHERE user_id = 'a'; DELETE FROM challenge_completions WHERE user_id = 'a'`);
+    expect(waiting()).toHaveLength(1);
+    h.d1Refuses = null;
+    await h.alarm(Date.now() + 1_000);
+    expect(waiting()).toEqual([]);
+    expect(given()).toEqual(before.filter((x) => x.startsWith('b ')));
+  });
+});
 
 describe('the turn clock while D1 is slow', () => {
   it('an action that reached the room in time is played, although the room was waiting for D1 as the clock ran out', async () => {
@@ -202,6 +353,33 @@ describe('a room woken in the middle of a hand', () => {
     expect(await actor(a, b).act('check')).toMatchObject({ t: 'ack' });
     expect(a.state.paused).toBe(true);
     expect(a.state.hand!.stage).toBe('flop');
+  });
+});
+
+describe('a finished hand D1 does not take', () => {
+  it('is reported by the room and in its table row after the players left and the table closed, until D1 has it', async () => {
+    const [a, b] = [await h.seat('a', 0), await h.seat('b', 1)];
+    await h.alarm();
+    h.db.exec(`CREATE TRIGGER no_hands BEFORE INSERT ON hands BEGIN SELECT RAISE(ABORT, 'refused'); END`);
+    await actor(a, b).act('fold');
+    for (const p of [a, b]) expect(await p.send({ t: 'leave', reqId: `leave-request-${p.userId}` })).toMatchObject({ t: 'ack' });
+    h.db.exec(`UPDATE tables SET status = 'closing' WHERE id = 't-1'`);
+    await h.internal('close');
+    const monitor = async () => (await (await h.internal('monitor')).json()) as { status: string; issues: string[] };
+    for (let i = 0; i < 5; i++) await h.alarm();
+    expect(await monitor()).toMatchObject({ status: 'closed', issues: ['unrecorded_hands'] });
+
+    // The minute check (apps/api ops-watch.ts) asks the rooms whose row names a recent failure, its time first.
+    const [row] = h.db.prepare(`SELECT status, live_seated, last_issue FROM tables WHERE id = 't-1'`).all();
+    expect(row).toMatchObject({ status: 'closed', live_seated: 0 });
+    expect(String(row!.last_issue)).toMatch(/^2026-11-30T12:\d\d:\d\d\.\d{3}Z recordHand failed/);
+    expect(Date.now() - Date.parse(String(row!.last_issue).slice(0, 24))).toBeLessThan(60_000);
+    expect(h.db.prepare(`SELECT SUM(n) AS n FROM ops_metrics WHERE metric = 'room_error'`).all()[0]!.n).toBeGreaterThan(1);
+
+    h.db.exec('DROP TRIGGER no_hands');
+    await h.alarm();
+    expect(h.db.prepare('SELECT COUNT(*) AS n FROM hands').all()[0]!.n).toBe(1);
+    expect(await monitor()).toMatchObject({ status: 'closed', issues: [] });
   });
 });
 
@@ -464,6 +642,37 @@ describe('a connection let in by an api that does not name its sign-in (one a de
     expect([a, b].map((p) => p.ws.closed?.code)).toEqual([4005, 4005]);
     expect([h.balance('a'), h.balance('b')]).toEqual([10_000, 9_500]);
     expect(h.db.prepare(`SELECT user_id AS u FROM table_sessions`).all().map((r) => r.u)).toEqual(['b']);
+  });
+});
+
+describe("a private tournament's table", () => {
+  // Its host withdrew: the api took their nickname out of the names in D1 (lib/withdrawal.ts there).
+  it.each(['told to read D1 again', 'woken without having been told'])('shows what the tournament is called now, %s', async (how) => {
+    const players = [h.member('a'), h.member('b')];
+    const rules = 'capacity, min_players, start_stack, levels, level_ms, turn_seconds, tb_enabled, tb_initial_ms, tb_max_ms, tb_unit_ms, tb_refill_hands, tb_refill_ms, min_hands, require_verified, auto_start';
+    h.db.exec(`UPDATE tables SET room_type = 'tournament', name = 'a''s cup' WHERE id = 't-1';
+      INSERT INTO tournaments (id, name, host_id, table_id, template_id, is_private, status, ${rules})
+        SELECT 'tn-1', 'a''s cup', 'a', 't-1', id, 1, 'running', ${rules} FROM tournament_templates WHERE id = 'sng-6-default';
+      INSERT INTO tournament_entries (tournament_id, user_id, status, seat_index, stack, registered_at) VALUES ('tn-1', 'a', 'playing', 0, 1500, 1), ('tn-1', 'b', 'playing', 1, 1500, 1)`);
+    const called = () => players.map((p) => [p.state.table.name, p.state.tournament?.name]);
+    await h.internal('reload');
+    expect(called()).toEqual([["a's cup", "a's cup"], ["a's cup", "a's cup"]]);
+
+    h.db.exec(`UPDATE tables SET name = 'cup'; UPDATE tournaments SET name = 'cup'`);
+    if (how.startsWith('told')) await h.internal('reload');
+    else await h.wake().then(() => h.alarm());
+    expect(called()).toEqual([['cup', 'cup'], ['cup', 'cup']]);
+  });
+});
+
+describe('a friend who sits down', () => {
+  it('is at the table as it is called now, whatever the room still calls it', async () => {
+    const a = h.member('a');
+    h.member('b');
+    h.db.exec(`INSERT INTO friendships (user_a, user_b, requester_id, status) VALUES ('a', 'b', 'a', 'accepted'); UPDATE tables SET name = 'renamed'`);
+    expect(await a.send({ t: 'sit', seatIndex: 0, buyIn: 500, reqId: 'sit-request-a' })).toMatchObject({ t: 'ack' });
+    await flush();
+    expect(h.db.prepare('SELECT user_id AS u, params FROM notifications').all()).toEqual([{ u: 'b', params: '{"name":"renamed"}' }]);
   });
 });
 

@@ -27,6 +27,25 @@ export async function rateLimit(c: Context<AppEnv>, bucket: string, limit: numbe
   }
 }
 
+/** The whole address a request came from, for what records it. A limit counts `clientNetwork`. */
 export function clientIp(c: Context<AppEnv>): string {
   return c.req.header('cf-connecting-ip') ?? 'local';
 }
+
+/** The network an address belongs to: the address itself for IPv4, for IPv6 its /64 (one home's devices) or its /48 (the most one line usually has). */
+export function networkOf(ip: string, prefix: 48 | 64 = 64): string {
+  // An IPv4 address can come written as IPv6 (::ffff:203.0.113.7). By their first groups all of those would be one network.
+  const lower = ip.toLowerCase().replace(/^::ffff:(?=\d+\.)/, '');
+  if (!lower.includes(':')) return lower;
+  const [head = '', tail] = lower.split('::');
+  const h = head ? head.split(':') : [];
+  const t = tail ? tail.split(':') : [];
+  const groups = tail === undefined ? h : [...h, ...Array<string>(Math.max(0, 8 - h.length - t.length)).fill('0'), ...t];
+  return `${groups
+    .slice(0, prefix / 16)
+    .map((g) => g.replace(/^0+(?=.)/, ''))
+    .join(':')}::/${prefix}`;
+}
+
+/** Whom a limit per IP counts: whoever has one IPv6 address has the 2^64 of its network and could use a new one for every request. */
+export const clientNetwork = (c: Context<AppEnv>, prefix?: 48 | 64): string => networkOf(clientIp(c), prefix);

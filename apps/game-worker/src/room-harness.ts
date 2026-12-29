@@ -128,6 +128,8 @@ export class RoomHarness {
   d1Gate: Promise<void> | null = null;
   /** Set: D1 carries its writes out, and the answer is lost on the way back. */
   d1Deaf = false;
+  /** Set: a D1 call with a statement it says yes to fails, and nothing of the call is carried out. */
+  d1Refuses: ((sql: string, params: unknown[]) => boolean) | null = null;
   d1Calls = 0;
   private readonly d1: D1Database;
 
@@ -135,9 +137,11 @@ export class RoomHarness {
     this.db.exec(`INSERT INTO tables (id, name, max_seats, small_blind, big_blind, min_buy_in, max_buy_in, turn_seconds)
       VALUES ('t-1', 't', ${o.maxSeats ?? 6}, 5, 10, ${o.minBuyIn ?? 100}, ${o.maxBuyIn ?? 1000}, ${o.turnSeconds ?? 20})`);
     const real = d1Of(this.db) as unknown as Record<string, (...a: unknown[]) => unknown>;
-    const gated = async <T>(fn: () => T): Promise<Awaited<T>> => {
+    type Statement = { sql: string; params: unknown[] };
+    const gated = async <T>(stmts: Statement[], fn: () => T): Promise<Awaited<T>> => {
       this.d1Calls++;
       if (this.d1Gate) await this.d1Gate;
+      if (stmts.some((s) => this.d1Refuses?.(s.sql, s.params))) throw new Error('D1 refused');
       return await fn();
     };
     const answered = async <T>(p: Promise<T>): Promise<T> => {
@@ -145,16 +149,17 @@ export class RoomHarness {
       if (this.d1Deaf) throw new Error('D1 connection lost');
       return r;
     };
-    const wrap = (s: Record<string, (...a: unknown[]) => unknown>): unknown => ({
+    type Real = Statement & Record<'bind' | 'all' | 'first' | 'run', (...a: unknown[]) => unknown>;
+    const wrap = (s: Real): unknown => ({
       raw: s,
-      bind: (...a: unknown[]) => wrap(s.bind!(...a) as typeof s),
-      all: () => gated(() => s.all!()),
-      first: () => gated(() => s.first!()),
-      run: () => answered(gated(() => s.run!())),
+      bind: (...a: unknown[]) => wrap(s.bind(...a) as Real),
+      all: () => gated([s], () => s.all()),
+      first: () => gated([s], () => s.first()),
+      run: () => answered(gated([s], () => s.run())),
     });
     this.d1 = {
-      prepare: (sql: string) => wrap(real.prepare!(sql) as Record<string, (...a: unknown[]) => unknown>),
-      batch: (stmts: { raw: unknown }[]) => answered(gated(() => real.batch!(stmts.map((s) => s.raw)))),
+      prepare: (sql: string) => wrap(real.prepare!(sql) as Real),
+      batch: (stmts: { raw: Real }[]) => answered(gated(stmts.map((s) => s.raw), () => real.batch!(stmts.map((s) => s.raw)))),
     } as unknown as D1Database;
   }
 

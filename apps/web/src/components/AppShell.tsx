@@ -1,16 +1,44 @@
-import { CircleUserIcon, formatChips, GraduationCapIcon, Logo, MailIcon, MessagesSquareIcon, SettingsIcon, SpadeIcon, TrophyIcon, UsersIcon, type LucideIcon } from '@jc/ui';
-import { useEffect, useRef, useState, useSyncExternalStore, type ReactNode } from 'react';
+import { CircleUserIcon, formatChips, GraduationCapIcon, Logo, MailIcon, MessagesSquareIcon, Modal, SettingsIcon, SpadeIcon, TrophyIcon, UsersIcon, type LucideIcon } from '@jc/ui';
+import { Suspense, useEffect, useRef, useState, useSyncExternalStore, type ReactNode } from 'react';
 import { Link, NavLink, useLocation, useNavigate } from 'react-router';
-import { SettingsModal } from '../game/Panels';
 import { useAuth } from '../lib/auth';
 import { useI18n, type MsgKey } from '../lib/i18n';
+import { lazyPart } from '../lib/lazyPart';
 import { useTopOnNewPage } from '../lib/scroll';
 import { useUnread } from '../lib/unread';
-import { Arrivals } from './Arrivals';
+import { Loading, LoadFailed } from './Loading';
 import { iconButton, NotificationBell } from './NotificationBell';
 import { PresenceMenu } from './Presence';
 import { ServiceBanner } from './ServiceBanner';
 import { TrustBadges } from './TrustBadges';
+
+// The settings dialog and the arrival notices load after the page, not with it: with the dialog, the table's panels and
+// the whole sound engine were in every visitor's first download (tests/bundle-check.mjs).
+const SettingsModal = lazyPart(() => import('../game/Panels').then((m) => m.SettingsModal), SettingsUnavailable);
+const Arrivals = lazyPart(() => import('./Arrivals').then((m) => m.Arrivals));
+
+interface SettingsNoteProps {
+  open: boolean;
+  onClose: () => void;
+}
+/** The settings opened before their code is here. */
+function SettingsLoading({ open, onClose }: SettingsNoteProps) {
+  const { t } = useI18n();
+  return (
+    <Modal open={open} onClose={onClose} title={t('settings.title')}>
+      <Loading />
+    </Modal>
+  );
+}
+/** Their code will not load (the connection dropped, or a deploy since the page opened): opening them says so. */
+function SettingsUnavailable({ open, onClose }: SettingsNoteProps) {
+  const { t } = useI18n();
+  return (
+    <Modal open={open} onClose={onClose} title={t('settings.title')}>
+      <LoadFailed onRetry={() => location.reload()} testId="settings-failed" />
+    </Modal>
+  );
+}
 
 /** Links to /privacy and /terms (public pages), shown in page footers. */
 export function LegalLinks({ className = '' }: { className?: string }) {
@@ -232,8 +260,14 @@ export function AppShell({ children }: { children: ReactNode }) {
           <LegalLinks />
         </footer>
       </div>
-      <SettingsModal open={settings} onClose={() => setSettings(false)} onLogout={me ? signOut : undefined} />
-      {me && <Arrivals />}
+      <Suspense fallback={<SettingsLoading open={settings} onClose={() => setSettings(false)} />}>
+        <SettingsModal open={settings} onClose={() => setSettings(false)} onLogout={me ? signOut : undefined} />
+      </Suspense>
+      {me && (
+        <Suspense fallback={null}>
+          <Arrivals />
+        </Suspense>
+      )}
       {/* Mobile bottom navigation */}
       <nav className="fixed inset-x-0 bottom-0 z-40 flex overflow-x-auto border-t border-line bg-ink-950 pb-[env(safe-area-inset-bottom)] sm:hidden">
         {SECTIONS.map((s) => (

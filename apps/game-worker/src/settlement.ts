@@ -344,6 +344,7 @@ async function gzipBase64(text: string): Promise<string> {
  * (for replays) are stored in clear; the full engine log (hole cards, deck order)
  * is gzip-compressed for audits of finished hands only. Records queued before the
  * button, pots and blinds existed have none of them.
+ * Hands are kept for good, so they name players by member id alone: a nickname in one would outlive the account.
  *
  * The same batch reads the maintenance window back (and, with `botPolicy`, the bot switch: only tables that allow bots
  * ask), so a dealing room that was never told of a change (the admin's fan-out did not reach it, and its occupancy did
@@ -351,6 +352,9 @@ async function gzipBase64(text: string): Promise<string> {
  * table bots were dealt in: hands with bots are kept apart from members-only play in statistics. `timeBank` is the
  * hand's time bank counters and `botStats` the bots' play summed over the last few hands (bot-stats.ts), each added to
  * the day's statistics only with the hand's first write.
+ *
+ * What is counted from the recorded hand (statistics, achievements, challenges) is never in the way of its record:
+ * `failed` names the steps that did not go through. Every step may run again, so writing the hand again makes up for it.
  */
 export async function recordHand(
   d1: D1Database,
@@ -369,14 +373,14 @@ export async function recordHand(
      */
     tournament?: { id: string; meta: unknown };
   } = {},
-): Promise<{ maintenance: Maintenance | null; botPolicyOn: boolean | null; timeBank: TimeBankPolicy | null; social: SocialPolicy | null }> {
+): Promise<{ maintenance: Maintenance | null; botPolicyOn: boolean | null; timeBank: TimeBankPolicy | null; social: SocialPolicy | null; failed: string[] }> {
   const eventLog = JSON.stringify({
     actions: rec.actions,
     button: rec.buttonSeat ?? null,
     blinds: rec.blinds ?? null,
     pots: rec.pots ?? null,
     ...(rec.minRaise ? { minRaise: rec.minRaise } : {}),
-    engine: await gzipBase64(JSON.stringify(engineLog)),
+    engine: await gzipBase64(JSON.stringify(engineLog, (key, value: unknown) => (key === 'displayName' ? undefined : value))),
   });
   const policy = opts.botPolicy ? [d1.prepare(`SELECT (${BOT_POLICY_ON}) AS botPolicyOn`)] : [];
   const tournamentId = opts.tournament?.id ?? null;
@@ -436,31 +440,28 @@ export async function recordHand(
     ),
   ];
   const results = await d1.batch(stmts);
-  // Per-player statistics for this hand (and any rows still without them). The hand is recorded either way.
-  try {
-    await d1.prepare(HAND_STATS_SQL).run();
-  } catch (e) {
-    console.error('hand stats failed', tableId, rec.handId, e);
-  }
-  try {
-    // More statistics (detail-stats.ts), also never in the way of the hand's record.
+  const failed: string[] = [];
+  const count = async (what: string, run: () => Promise<unknown>) => {
+    try {
+      await run();
+    } catch (e) {
+      console.error(`${what} failed`, tableId, rec.handId, e);
+      failed.push(what);
+    }
+  };
+  // Per-player statistics for this hand (and any rows still without them).
+  await count('hand stats', () => d1.prepare(HAND_STATS_SQL).run());
+  await count('detail stats', async () => {
+    // More statistics (detail-stats.ts).
     const detail = detailStatsBinds(rec).map((b) => d1.prepare(DETAIL_STATS_SQL).bind(...b));
     if (detail.length) await d1.batch(detail);
-  } catch (e) {
-    console.error('detail stats failed', tableId, rec.handId, e);
-  }
-  try {
+  });
+  if (!opts.tournament) {
     // Achievements (packages/db/src/achievementsSql.ts), from the hand's record and the statistics above; idempotent.
-    if (!opts.tournament) await d1.batch(achievementsForHand(d1, rec.handId));
-  } catch (e) {
-    console.error('achievements failed', tableId, rec.handId, e);
-  }
-  try {
+    await count('achievements', () => d1.batch(achievementsForHand(d1, rec.handId)));
     // Challenges (packages/db/src/challengesSql.ts) for the day and week the hand ended in: from the hand's record only,
     // once per member, code and period whatever runs again.
-    if (!opts.tournament) await d1.batch(challengeStatements(d1, CHALLENGES, 'hand', rec.handId, rec.endedAt, CHALLENGE_ACHIEVEMENT_AT));
-  } catch (e) {
-    console.error('challenges failed', tableId, rec.handId, e);
+    await count('challenges', () => d1.batch(challengeStatements(d1, CHALLENGES, 'hand', rec.handId, rec.endedAt, CHALLENGE_ACHIEVEMENT_AT)));
   }
   const policies = results[1 + policy.length]?.results[0] as { timeBank?: unknown; social?: unknown } | undefined;
   return {
@@ -468,6 +469,7 @@ export async function recordHand(
     botPolicyOn: policy.length ? Number((results[1]?.results[0] as { botPolicyOn?: unknown } | undefined)?.botPolicyOn) === 1 : null,
     timeBank: toTimeBankPolicy(policies?.timeBank),
     social: toSocialPolicy(policies?.social),
+    failed,
   };
 }
 

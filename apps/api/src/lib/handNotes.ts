@@ -99,6 +99,12 @@ export const isFiltered = (q: HandListQuery) =>
 /** A listed hand's big blind: the level's for a tournament hand (hands.tournament), else the table's. */
 const HAND_BB = `CASE WHEN h.tournament_id IS NULL THEN t.big_blind ELSE COALESCE(json_extract(h.tournament, '$.bb'), t.big_blind) END`;
 
+/**
+ * What a hand was played for: its pot without the chips that went back uncalled, as the statistics page counts it
+ * (hand_players.pot_won, HAND_STATS_SQL). A hand not filled yet counts whole.
+ */
+const CONTESTED = `h.pot_total - (SELECT COALESCE(SUM(p.won - p.pot_won), 0) FROM hand_players p WHERE p.hand_id = h.id)`;
+
 /** The tournament a listed hand was played in (HandSummaryDto.tournament); nothing for a cash hand. */
 function tournamentOf(r: { tournamentId: string | null; tournament: string | null }): Pick<HandSummaryDto, 'tournament'> {
   if (!r.tournamentId) return {};
@@ -135,8 +141,8 @@ interface ListRow {
 /**
  * The member's hands, newest first, with their notes. Read from hand_players in end order (its (user_id, ended_at)
  * index); a bookmark or tag filter reads from the member's notes instead. Position, result and pot size are checked on
- * each of the member's hands in turn, so a narrow filter can read many of them before it fills a page. Pot size is in
- * big blinds of the table's blind now, since hands don't store theirs.
+ * each of the member's hands in turn, so a narrow filter can read many of them before it fills a page. Pot size is what
+ * was played for (CONTESTED), in big blinds of the table's blind now; the pot a row shows (`potTotal`) is the whole one.
  */
 export async function listHands(db: D1Database, userId: string, q: HandListQuery & { limit: number; before?: number }): Promise<HandSummaryDto[]> {
   const byNote = !!q.bookmarked || !!q.tag;
@@ -152,7 +158,11 @@ export async function listHands(db: D1Database, userId: string, q: HandListQuery
   if (q.to !== undefined) where.push(`${o}.ended_at < ${arg(q.to)}`);
   if (q.position) where.push(`hp.position = ${arg(q.position)}`);
   if (q.result) where.push(q.result === 'up' ? 'hp.net > 0' : q.result === 'down' ? 'hp.net < 0' : 'hp.net = 0');
-  if (q.minPot !== undefined) where.push(`h.pot_total >= ${arg(q.minPot)} * ${HAND_BB}`);
+  if (q.minPot !== undefined) {
+    const least = `${arg(q.minPot)} * ${HAND_BB}`;
+    // (The whole pot first: most hands are out by it, and only the others' players are read.)
+    where.push(`h.pot_total >= ${least}`, `${CONTESTED} >= ${least}`);
+  }
   if (q.bookmarked) where.push('n.bookmarked = 1');
   if (q.tag) where.push(`(n.tags & ${arg(1 << HAND_TAGS.indexOf(q.tag))}) != 0`);
   const from = byNote

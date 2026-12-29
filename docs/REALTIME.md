@@ -40,7 +40,7 @@
 3. **세션 쿠키**를 `resolveSession(c, 'user', { touch: false })`로 확인한다. 없거나 만료됐거나, 계정이 활성이 아니면 401.
    - 관리자 콘솔 세션(`kind = 'admin'`)으로는 열리지 않는다.
    - `touch: false`: 열린 페이지가 세션 만료를 늦추지 않는다.
-4. 회원·IP마다 1분에 30회까지(`rt-ws:<user>:<ip>`).
+4. 회원·IP마다 1분에 30회까지(`rt-ws:<user>:<ip>`, IPv6는 /64마다).
 5. API가 확인한 `{ userId, sessionId, authAt, expiresAt }`를 내부 헤더(`x-jc-identity`)에 넣고, `x-jc-internal`(INTERNAL_SECRET)과 함께 허브로 넘긴다. **페이지는 자기가 누구인지 말하지 않는다.** 브라우저가 보낸 같은 이름의 헤더는 덮어쓰이고, 허브는 내부 비밀값이 없는 요청을 403으로 거절한다.
 
 허브(`open`):
@@ -84,7 +84,7 @@
 | `notification.changed` | 개인 | 알림 읽음(`POST /api/notifications/read`, 1:1 대화 읽음으로 그 알림이 읽힐 때), 새 기기 로그인, 비밀번호 변경, 토너먼트 종료(룸, 결과 알림이 쓰였을 때), 친구가 공개 테이블에 앉음(룸, 그 친구 테이블 알림이 쓰였을 때) | 그 회원(종료는 참가한 회원들, 친구 테이블은 알림을 받은 친구들) | 없음 | 안 읽은 수(`notifications` 포함)를 한 번 읽고, 열린 알림 패널·`/notifications`는 목록을 다시 읽기 | 재연결 때, 120초 폴링 |
 | `lobby.mine.changed` | 개인 | 테이블 룸의 점유 기록 뒤, 좌석이나 대기 순번이 바뀐 회원에게만 | 그 회원 | `resourceId`(테이블) | `GET /api/tables/:id` 한 번(그 회원의 `myParticipation`) | 재연결 때 목록 다시 읽기, 60초 폴링 |
 | `lobby.table.changed` | 공개, 토픽 `lobby` | 테이블 룸의 점유 기록 뒤(1초에 한 번까지) | 로비를 보는 페이지 | 인원 수(`seated`, `bots`, `playing`, `waitlist`, `spectators`, `status`)와 `rev` | 그 카드의 숫자만 바꾼다(더 새 `rev`일 때) | 재연결 때 목록, 60초 폴링 |
-| `lobby.table.updated` | 공개, 토픽 `lobby` | 방 만들기, 이름·스테이크·공개 여부·관전·입장 제한 변경(API) | 로비를 보는 페이지 | 그 테이블의 공개 카드 전체(`myParticipation` 없음) | 설정은 더 새 `rev`, 인원은 더 새 `liveRev`를 각각 고른다 | 같음 |
+| `lobby.table.updated` | 공개, 토픽 `lobby` | 방 만들기, 이름(방장의 탈퇴로 바뀐 이름 포함)·스테이크·공개 여부·관전·입장 제한 변경(API) | 로비를 보는 페이지 | 그 테이블의 공개 카드 전체(`myParticipation` 없음) | 설정은 더 새 `rev`, 인원은 더 새 `liveRev`를 각각 고른다 | 같음 |
 | `lobby.table.removed` | 공개, 토픽 `lobby` | 테이블 닫힘(API, 룸) | 로비를 보는 페이지 | `resourceId` | 목록에서 뺀다 | 같음 |
 | `tournament.changed` | 공개, 토픽 `tournaments` | 만들기·등록·시작·탈락·종료·취소·일시정지(API, 룸) | 토너먼트 화면 | `resourceId` | 0–3초 흩어서 목록·상세 다시 읽기 | 재연결 때, 60초(진행 중 상세 15초) 폴링 |
 | `service.changed` | 공개 | 공지·점검 생성·변경·삭제(관리자) | 모든 페이지 | `rev`, `spreadMs` | 이미 그 `rev`면 읽지 않는다. 아니면 무작위 대기 뒤 `/api/service/status` | 기존 시각 기반 새로고침(`refreshAt`)과 탭 복귀 |
@@ -186,7 +186,7 @@ API 라우트 ── D1 batch [변경 … , realtime_outbox 행] ── 커밋
 - **행.** `id`(= `eventId`), `type`, `recipients`(회원 id JSON, 공개면 `NULL`), `event`(보낸 그대로의 JSON), `status`(`pending` → `sent` | `failed` | `expired`), `attempts`, `next_attempt_at`, `lease_until`, `expires_at`, `last_error`, `created_at`, `done_at`. 마이그레이션 `0038_realtime_outbox`.
 - **바로 보내기.** 커밋 뒤 요청의 `waitUntil`에서 한 번 보낸다. 결과는 `status = 'pending' AND lease_until IS NULL`인 행에만 저장한다. 조건이 거짓이라 쓰이지 않은 행이나 크론이 잡은 행은 바뀌지 않는다.
 - **크론.** 기존 매분 크론(`* * * * *`)이 푸시 대기열보다 먼저 돈다. 만료(30분)나 시도 6번을 넘은 행을 `expired`·`failed`로 닫고, 예정 시각이 지난 행을 50개까지 임대(`lease_until`, 60초)해 보낸다. 결과는 그 임대를 가진 채로만 저장한다. 그래서 두 크론이 겹쳐도 같은 행을 둘 다 저장하지 않는다. 대기는 1·2·5·10분(마지막 값 반복).
-- **허브마다 한 번.** 한 번 보낼 때 허브마다 `/publish-batch` 하나에 이벤트를 100개까지 묶는다. 결과는 이벤트마다(전달한 소켓 수, 또는 `bad event`·`bad audience`)다. 닿지 못한 허브의 이벤트만 실패한다. 공개 이벤트는 허브 4개 모두가 받아야 성공이다.
+- **허브마다 한 번.** 한 번 보낼 때 허브마다 `/publish-batch` 하나에 이벤트를 100개까지 묶는다. 결과는 이벤트마다(전달한 소켓 수, 또는 `bad event`·`bad audience`)다. 닿지 못한 허브의 이벤트만 실패한다. 10초 안에 답하지 않는 허브도 닿지 못한 것이다. 공개 이벤트는 허브 4개 모두가 받아야 성공이다.
 - **두 번 갈 수 있다(최소 한 번).** 허브가 받고 응답이 사라지면 다음 시도가 다시 보낸다. 페이지는 `eventId`로 거른다(탭마다 최근 300개). 이벤트는 다시 읽으라는 알림일 뿐이라 두 번 읽어도 결과가 같다.
 - **섞인 버전.** `/publish-batch`가 없는 이전 game-worker가 404를 주면 그 허브에는 이벤트마다 `/publish`로 보낸다.
 

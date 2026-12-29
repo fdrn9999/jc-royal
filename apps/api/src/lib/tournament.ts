@@ -223,7 +223,8 @@ export function tournamentNoticeTold(db: D1Database, tournamentId: string, kind:
 /**
  * Cancels a tournament before its start (an operator, or a private tournament's host as `hostId`): no result, its join
  * code gone, the registered members told by a system message and a push. One conditional statement (from `baseVersion`
- * when given): null when it changed nothing (already started or cancelled, another version, not the host's).
+ * when given): null when it changed nothing (already started or cancelled, another version, not the host's, or the host
+ * withdrew meanwhile: the name in `t` may have been theirs).
  */
 export async function cancelTournament(
   env: Env,
@@ -240,7 +241,8 @@ export async function cancelTournament(
       .prepare(
         `UPDATE tournaments SET status = 'cancelled', cancelled_at = ?2, end_reason = 'cancelled', end_note = ?3, ended_by = ?4, join_code_hash = NULL,
                 version = version + 1, updated_at = ?2
-          WHERE id = ?1 AND status IN ('registering', 'closed') AND (?5 IS NULL OR version = ?5) AND (?6 IS NULL OR (is_private = 1 AND host_id = ?6))`,
+          WHERE id = ?1 AND status IN ('registering', 'closed') AND (?5 IS NULL OR version = ?5) AND (?6 IS NULL OR (is_private = 1 AND host_id = ?6
+                AND EXISTS (SELECT 1 FROM users u WHERE u.id = ?6 AND u.status = 'active')))`,
       )
       .bind(t.id, now, opts.reason, opts.actorId, opts.baseVersion ?? null, opts.hostId ?? null),
     changed.statement,
@@ -306,13 +308,13 @@ const cryptoRand: Rand = (n) => {
 };
 
 export interface StartOptions {
-  /** The operator who started it (null: the automatic start when the last seat was taken). */
+  /** The operator who started it (null: the automatic start). */
   actorId: string | null;
-  /** The automatic start: never refuses (it reports why it did not start) and starts only with every seat taken. */
+  /** The automatic start: never refuses (it reports why it did not start) and starts only an open registration with every seat taken. */
   auto: boolean;
   /** The version the operator was looking at: a change meanwhile is a conflict. */
   baseVersion?: number;
-  /** The request's, to send the start's pushes in the background (without it the minute cron sends them). */
+  /** The request's or the cron run's, to send the start's pushes in the background (without it the minute cron sends them). */
   ctx?: Pick<ExecutionContext, 'waitUntil'>;
 }
 
@@ -399,7 +401,8 @@ export async function startTournament(env: Env, id: string, opts: StartOptions):
       if (opts.auto) return no('not_found');
       fail(404, 'tournament_not_found', 'tournament not found');
     }
-    if (t.status !== 'registering' && t.status !== 'closed') {
+    // One whose registration an operator closed is theirs to start.
+    if (t.status !== 'registering' && (opts.auto || t.status !== 'closed')) {
       if (opts.auto) return no('state');
       if (t.status === 'cancelled') fail(409, 'tournament_state', 'the tournament was cancelled', { status: t.status });
       fail(409, 'tournament_started', 'the tournament has already started', { status: t.status });

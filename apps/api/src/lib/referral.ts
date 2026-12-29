@@ -14,6 +14,7 @@ import type { Env } from '../env';
 import { sendMessages } from './community';
 import { hmacSign } from './crypto';
 import { notices } from './notices';
+import { networkOf } from './rate-limit';
 import { outboxToUsers, sendOutboxNow } from './realtime';
 
 /**
@@ -139,20 +140,6 @@ export function normalizeEmail(email: string): string {
   let local = e.slice(0, at).split('+')[0]!;
   if (domain === 'gmail.com') local = local.replace(/\./g, '');
   return `${local}@${domain}`;
-}
-
-/** The network an address belongs to: the address itself for IPv4, its /64 for IPv6 (one home's devices). */
-export function networkOf(ip: string): string {
-  if (!ip.includes(':')) return ip;
-  const lower = ip.toLowerCase();
-  const [head = '', tail] = lower.split('::');
-  const h = head ? head.split(':') : [];
-  const t = tail ? tail.split(':') : [];
-  const groups = tail === undefined ? h : [...h, ...Array<string>(Math.max(0, 8 - h.length - t.length)).fill('0'), ...t];
-  return `${groups
-    .slice(0, 4)
-    .map((g) => g.replace(/^0+(?=.)/, ''))
-    .join(':')}::/64`;
 }
 
 /** Keyed, so a stored value cannot be matched against a list of addresses without the server's secret. */
@@ -430,7 +417,7 @@ export async function settleReferral(env: Env, id: string, opts: { now?: number;
       );
       if (r.status === 'applied') {
         paid.invitee = row.inviteeAmount;
-        await notify(env, invitee, 'invitee', row.inviteeAmount, referrer?.status === 'deleted' ? null : (referrer?.nickname ?? null), wallet);
+        await notify(env, id, invitee, 'invitee', row.inviteeAmount, referrer, wallet);
       } else if (r.status === 'insufficient') raced = true;
     }
     if (plan.referrer === 'pay' && referrer) {
@@ -465,7 +452,7 @@ export async function settleReferral(env: Env, id: string, opts: { now?: number;
       );
       if (r.status === 'applied') {
         paid.referrer = row.referrerAmount;
-        await notify(env, referrer, 'referrer', row.referrerAmount, invitee?.nickname ?? null, wallet);
+        await notify(env, id, referrer, 'referrer', row.referrerAmount, invitee, wallet);
       } else if (r.status === 'insufficient') raced = true;
     } else if (plan.referrer === 'capped' || plan.referrer === 'skipped') {
       await db.prepare(`UPDATE referrals SET referrer_status = ?2, updated_at = ?3 WHERE id = ?1 AND status = 'pending' AND referrer_status = 'pending'`).bind(id, plan.referrer, now).run();
@@ -498,11 +485,13 @@ async function finish(db: D1Database, id: string, paid: SettleResult['paid']): P
 
 /**
  * A system message to the member just paid, in their language, then the payment's event (`wallet`, written with it) and
- * the message's. A message that fails never undoes the payment.
+ * the message's. A message that fails never undoes the payment. Its id names the referral and the side: that is how the
+ * withdrawal of the member it names (`other`) finds it (lib/withdrawal.ts); after one it names nobody.
  */
-async function notify(env: Env, to: Person, side: 'referrer' | 'invitee', amount: number, other: string | null, wallet: RealtimeOutboxRow) {
+async function notify(env: Env, id: string, to: Person, side: 'referrer' | 'invitee', amount: number, other: Person | null, wallet: RealtimeOutboxRow) {
   const n = notices(to.locale === 'en' ? 'en' : 'ko');
-  const msg = await sendMessages(env.DB, { userIds: [to.id], category: 'system', ...n.referralPaid(side, amount, other) }).catch((e: unknown) => {
+  const about = other ? { userId: other.id, gone: n.referralPaid(side, amount, null).body } : undefined;
+  const msg = await sendMessages(env.DB, { id: `rf:${id}:${side}`, userIds: [to.id], category: 'system', ...n.referralPaid(side, amount, other?.nickname ?? null), about }).catch((e: unknown) => {
     console.error('referral notice', e);
     return null;
   });

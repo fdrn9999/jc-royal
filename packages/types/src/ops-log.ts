@@ -16,9 +16,11 @@ export const OPS_SEVERITY_RANK: Record<OpsSeverity, 1 | 2 | 3 | 4> = { info: 1, 
  * What an alert is about.
  * - `seated_on_closed`: a closed table that still has seated rows (chips no room will cash out).
  * - `close_overdue`: a close unfinished past the sweep's limit.
- * - `table_stale`: a table in play whose room did not answer the check (what it is doing is unknown); critical once it
+ * - `table_stale`: a table whose room was asked and did not answer the check (what it is doing is unknown); critical once it
  *   has gone on for OPS_STALE_LONG_MS.
  * - `room_issue`: a problem the room reports in itself (`detail.issue`: TableRoom.issuesAt's code).
+ * - `tournament_issue`: a tournament that needs an operator (`detail.issue`: tournamentRecovery's code,
+ *   `detail.tournament`: its id, never its name: a private one is known to its members only).
  * - `settlement_failed`: cash-outs that failed in the window (ops_metrics cashout_fail).
  * - `recovery_failed`: rooms that could not finish a restart's half-done seats (recover_fail).
  * - `server_errors`: api 5xx and room failures together past a threshold.
@@ -31,6 +33,7 @@ export const OPS_ALERT_CODES = [
   'close_overdue',
   'table_stale',
   'room_issue',
+  'tournament_issue',
   'settlement_failed',
   'recovery_failed',
   'server_errors',
@@ -62,8 +65,8 @@ export type OpsHandling = (typeof OPS_HANDLINGS)[number];
 export const OPS_EVENT_KINDS = ['alert_opened', 'alert_raised', 'alert_resolved', 'alert_handled', 'admin_control'] as const;
 export type OpsEventKind = (typeof OPS_EVENT_KINDS)[number];
 
-/** Numbers and codes an alert carries: a metric's count in the window, the room's issue, how long a close is late. */
-export type OpsAlertDetail = Partial<Record<'issue' | 'metric', string>> & Partial<Record<'n' | 'threshold' | 'windowMs' | 'sinceMs', number>>;
+/** Numbers and codes an alert carries: a metric's count in the window, the room's or the tournament's issue, how long a close is late. */
+export type OpsAlertDetail = Partial<Record<'issue' | 'metric' | 'tournament', string>> & Partial<Record<'n' | 'threshold' | 'windowMs' | 'sinceMs', number>>;
 
 export interface OpsAlertDto {
   id: string;

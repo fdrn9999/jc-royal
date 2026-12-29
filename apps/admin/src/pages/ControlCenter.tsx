@@ -1989,6 +1989,19 @@ export function TableHealth(props: { table: MonitorTable; entry: RoomEntry | und
   );
 }
 
+/** The tournament an alert or a line of the log is about, by its id alone: its own page has the rest, for those who may open it. */
+export function TournamentLink({ id, className }: { id: string; className?: string }) {
+  const { t } = useT();
+  const { me } = useAdmin();
+  const text = t('opsTournament', { id });
+  if (!hasGrant(me, 'tournaments')) return <span className={className}>{text}</span>;
+  return (
+    <Link to={`/tournaments/${id}`} className={cx('text-gold-300 hover:underline', className)} data-testid="ops-tournament">
+      {text}
+    </Link>
+  );
+}
+
 /** The check runs every minute; past this, its silence says nothing. */
 const WATCH_LATE_MS = 3 * 60_000;
 const SERVER_ALERTS_SHOWN = 5;
@@ -2041,7 +2054,9 @@ export function ServerAlerts({ data, error, skew, onOpen }: { data: OpsAlertsRes
             <li key={a.id} data-testid="cc-ops-alert" data-code={a.code} data-severity={a.severity} data-table={a.tableId ?? ''} className={cx('rounded-lg border border-white/8 bg-ink-950/40 px-2.5 py-2', a.handling === 'dismissed' && 'opacity-60')}>
               <div className="flex min-w-0 items-center gap-1.5">
                 <LevelChip level={sevLevel(a.severity)} word={t(LEVEL_KEY[sevLevel(a.severity)])} />
-                {a.tableId && onOpen && a.table && a.table.status !== 'closed' ? (
+                {a.detail.tournament ? (
+                  <TournamentLink id={a.detail.tournament} className="min-w-0 truncate text-sm font-semibold" />
+                ) : a.tableId && onOpen && a.table && a.table.status !== 'closed' ? (
                   <button type="button" onClick={() => onOpen(a.tableId!)} className="min-w-0 truncate text-left text-sm font-semibold text-ivory hover:underline">
                     {a.table.name}
                   </button>

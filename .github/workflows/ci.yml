@@ -44,16 +44,24 @@ jobs:
           pnpm exec wrangler deploy --dry-run --env production -c apps/admin/wrangler.jsonc --outdir .dry/admin
 
   e2e:
+    name: e2e (${{ matrix.name }})
     runs-on: ubuntu-latest
     # Its own runner: Playwright's web server builds the apps and tests/e2e/server.mjs starts from a fresh local state,
     # so it needs nothing from the test job.
-    # In two shards, each its own runner and fresh state, in the same file order: on 2026-11-04 PR #50 (214 E2E tests)
+    # In parts, each its own runner and fresh state, in the same file order: on 2026-11-04 PR #50 (214 E2E tests)
     # took 84.9 minutes in one job, and PRs #51-#56 (216-228 tests) ran out of 90 minutes at test 186-198.
+    # Playwright cuts shards by the number of tests, not by their time. In two shards the table specs, which play whole
+    # hands, all fell into the second: 78-88 minutes against 51-57 in nine runs of December 2026. A third shard would not
+    # have helped (24, 80 and 29 minutes), so those specs (19 of 287 tests, 44 minutes) are a part of their own and the
+    # rest is cut in two (36 and 53 minutes). E2E_PART: see tests/playwright.config.ts.
     timeout-minutes: 90
     strategy:
       fail-fast: false
       matrix:
-        shard: [1, 2]
+        include:
+          - { name: tables, part: tables, shard: 1/1 }
+          - { name: rest-1, part: rest, shard: 1/2 }
+          - { name: rest-2, part: rest, shard: 2/2 }
     steps:
       - uses: actions/checkout@v4
       - uses: pnpm/action-setup@v4
@@ -65,12 +73,14 @@ jobs:
       - name: Install Playwright Chromium
         run: pnpm exec playwright install --with-deps chromium
       - name: E2E (Playwright)
-        run: pnpm test:e2e --shard=${{ matrix.shard }}/2
+        run: pnpm test:e2e --shard=${{ matrix.shard }}
+        env:
+          E2E_PART: ${{ matrix.part }}
       - uses: actions/upload-artifact@v4
         # Cancelled too: a run stopped by the time limit leaves no failure summary in the log.
         if: failure() || cancelled()
         with:
-          name: playwright-report-${{ matrix.shard }}
+          name: playwright-report-${{ matrix.name }}
           path: playwright-report
           retention-days: 7
 

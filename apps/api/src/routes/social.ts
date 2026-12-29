@@ -225,11 +225,13 @@ export const friendRoutes = new Hono<AppEnv>()
     const { results } = await c.env.DB.prepare(
       `SELECT f.status, f.requester_id AS requesterId, f.created_at AS createdAt, f.accepted_at AS acceptedAt,
               u.id, u.nickname, u.avatar_url AS avatarUrl, u.role, u.status AS userStatus, u.is_bot AS isBot, u.vip_color AS vipColor,
-              (SELECT COUNT(*) FROM direct_messages d WHERE d.pair_key = f.user_a || ':' || f.user_b AND d.recipient_id = ?1 AND d.read_at IS NULL) AS unread,
+              COALESCE(n.unread, 0) AS unread,
               (SELECT json_object('body', d.body, 'senderId', d.sender_id, 'at', d.created_at, 'kind', d.kind) FROM direct_messages d
                 WHERE d.pair_key = f.user_a || ':' || f.user_b ORDER BY d.created_at DESC LIMIT 1) AS last
          FROM friendships f
          JOIN users u ON u.id = CASE WHEN f.user_a = ?1 THEN f.user_b ELSE f.user_a END
+         LEFT JOIN (SELECT pair_key, COUNT(*) AS unread FROM direct_messages WHERE recipient_id = ?1 AND read_at IS NULL GROUP BY pair_key) n
+                ON n.pair_key = f.user_a || ':' || f.user_b
         WHERE (f.user_a = ?1 OR f.user_b = ?1) AND u.status != 'deleted'`,
     )
       .bind(uid)
@@ -431,6 +433,7 @@ const toDm =
  * statement as the insert, so an unfriend or a block that lands meanwhile is never overtaken by this message.
  * The same statement takes the conversation's next seq: D1 runs statements one at a time, so seq follows the order
  * messages are saved, and the unique (pair_key, seq) index would refuse a repeat rather than store it.
+ * An invite says what its table is called at that moment, whatever the caller read before.
  */
 async function insertDm(c: Context<AppEnv>, me: string, other: string, m: { body: string; kind: DmKind; tableId: string | null }): Promise<DmRow> {
   const row = { id: crypto.randomUUID(), pairKey: pairKey(me, other), senderId: me, recipientId: other, ...m, readAt: null, createdAt: Date.now() };
@@ -449,9 +452,9 @@ async function insertDm(c: Context<AppEnv>, me: string, other: string, m: { body
     db
       .prepare(
         `INSERT INTO direct_messages (id, pair_key, sender_id, recipient_id, body, kind, table_id, created_at, seq)
-         SELECT ?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, (SELECT COALESCE(MAX(seq), 0) + 1 FROM direct_messages WHERE pair_key = ?2)
+         SELECT ?1, ?2, ?3, ?4, COALESCE((SELECT name FROM tables WHERE id = ?7), ?5), ?6, ?7, ?8, (SELECT COALESCE(MAX(seq), 0) + 1 FROM direct_messages WHERE pair_key = ?2)
           WHERE EXISTS (SELECT 1 FROM friendships WHERE user_a = ?9 AND user_b = ?10 AND status = 'accepted') AND ${notBlocked('?3', '?4')}
-         RETURNING seq`,
+         RETURNING seq, body`,
       )
       .bind(row.id, row.pairKey, me, other, row.body, row.kind, row.tableId, row.createdAt, a, b),
     ...told.map((e) => realtimeOutboxStatement(db, e, saved, seqOf)),
@@ -466,13 +469,13 @@ async function insertDm(c: Context<AppEnv>, me: string, other: string, m: { body
       saved,
     ),
   ]);
-  const seq = (r?.results[0] as { seq: number } | undefined)?.seq;
-  if (seq === undefined) fail(403, 'not_friends', 'you can only message friends');
+  const written = r?.results[0] as { seq: number; body: string } | undefined;
+  if (!written) fail(403, 'not_friends', 'you can only message friends');
   realtimeOutboxSend(
     c,
-    told.map((e, i) => ({ ...e, event: { ...e.event, payload: { peerId: peers[i]![1], seq } } })),
+    told.map((e, i) => ({ ...e, event: { ...e.event, payload: { peerId: peers[i]![1], seq: written.seq } } })),
   );
-  return { ...row, seq };
+  return { ...row, ...written };
 }
 
 /** 1:1 messages. Only friends can send; past messages stay readable after unfriending. */

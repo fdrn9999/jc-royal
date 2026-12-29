@@ -21,21 +21,25 @@ import {
 import { and, eq, gt, inArray, isNull, lt, ne, or, sql, type SQL } from 'drizzle-orm';
 import { Hono, type Context } from 'hono';
 import type { AppEnv, AuthUser, Env } from '../env';
+import { adminMonitorTableChanged } from '../lib/admin-monitor';
 import { requireUser } from '../lib/auth';
 import { sendMessages } from '../lib/community';
-import { DUMMY_HASH, hashPassword, randomToken, sha256, verifyPassword } from '../lib/crypto';
+import { dummyHash, hashPassword, randomToken, sha256, verifyPassword } from '../lib/crypto';
 import { fail, parseBody } from '../lib/http';
 import { mailEnabled, passwordResetMail, sendMail, verificationCodeMail } from '../lib/mail';
 import { inboxSignIn } from '../lib/inbox';
 import { notices } from '../lib/notices';
 import { saveSignupConsent } from '../lib/notification-settings';
 import { setPassword } from '../lib/password';
-import { clientIp, rateLimit } from '../lib/rate-limit';
+import { clientIp, clientNetwork, rateLimit } from '../lib/rate-limit';
 import { realtimeOutboxSend, realtimeToUsers } from '../lib/realtime';
 import { checkReferralCode, findReferrer, recordReferral, settleReferral } from '../lib/referral';
 import { refuseSignInInMaintenance } from '../lib/service';
 import { createSession, destroySession, renewUserCookie } from '../lib/session';
 import { signedOut } from '../lib/signout';
+import { reloadRoom } from '../lib/tournament';
+import { takeNickname } from '../lib/withdrawal';
+import { lobbyTableChanged } from './tables';
 
 /** `u`: the signed-in member, or their row read from D1 (which carries the stored VIP color instead). */
 export function toMe(u: AuthUser & { vipColor?: string | null; isBot?: boolean }): MeDto {
@@ -101,7 +105,7 @@ export const authRoutes = new Hono<AppEnv>()
   .post('/email-verification/request', async (c) => {
     const body = await parseBody(c, EmailVerificationRequestSchema);
     if (!emailVerificationOn(c.env)) fail(400, 'verification_off', 'email verification is not enabled');
-    await rateLimit(c, `verify-ip:${clientIp(c)}`, 20, HOUR, { perIp: true });
+    await rateLimit(c, `verify-ip:${clientNetwork(c)}`, 20, HOUR, { perIp: true });
     // Per-address cap so nobody can flood an inbox.
     await rateLimit(c, `verify-email:${body.email}`, 5, HOUR);
     const db = c.var.db;
@@ -143,7 +147,7 @@ export const authRoutes = new Hono<AppEnv>()
   })
   .post('/email-verification/confirm', async (c) => {
     const body = await parseBody(c, EmailVerificationConfirmSchema);
-    await rateLimit(c, `verify-confirm:${clientIp(c)}`, 60, HOUR, { perIp: true });
+    await rateLimit(c, `verify-confirm:${clientNetwork(c)}`, 60, HOUR, { perIp: true });
     const db = c.var.db;
     const ev = schema.emailVerifications;
     const now = Date.now();
@@ -168,7 +172,7 @@ export const authRoutes = new Hono<AppEnv>()
     return c.json({ verificationToken: token, expiresInMinutes: PROOF_MINUTES });
   })
   .post('/register', async (c) => {
-    await rateLimit(c, `register:${clientIp(c)}`, 10, HOUR, { perIp: true });
+    await rateLimit(c, `register:${clientNetwork(c)}`, 10, HOUR, { perIp: true });
     const body = await parseBody(c, RegisterSchema);
     await refuseSignInInMaintenance(c);
     if (ageOn(body.birthDate, isoDate()) < MIN_SIGNUP_AGE) fail(400, 'underage', `members must be ${MIN_SIGNUP_AGE} or older`);
@@ -261,16 +265,20 @@ export const authRoutes = new Hono<AppEnv>()
   })
   /** The signup form's check of a referral code (lib/referral.ts): whose it is and what it gives now. */
   .get('/referral/:code', async (c) => {
-    await rateLimit(c, `referral-code:${clientIp(c)}`, 30, 60_000, { perIp: true });
+    await rateLimit(c, `referral-code:${clientNetwork(c)}`, 30, 60_000, { perIp: true });
     return c.json(await checkReferralCode(c.env.DB, c.req.param('code').slice(0, 40)));
   })
   .post('/login', async (c) => {
     const body = await parseBody(c, LoginSchema);
-    await rateLimit(c, `login-ip:${clientIp(c)}`, 30, 15 * 60 * 1000, { perIp: true });
-    await rateLimit(c, `login-acct:${body.email}`, 10, 15 * 60 * 1000);
+    await rateLimit(c, `login-ip:${clientNetwork(c)}`, 30, 15 * 60 * 1000, { perIp: true });
+    // Per address and network, so the wrong passwords of a stranger who knows an address do not keep its owner out.
+    // By /48, because one IPv6 line has many /64 networks: ten of them, counted one by one, would reach the next limit.
+    await rateLimit(c, `login-acct-net:${body.email}:${clientNetwork(c, 48)}`, 10, 15 * 60 * 1000);
+    // Per address from everywhere, so guessing from many networks ends as well. A try refused above is not counted here: keeping the owner out takes ten networks.
+    await rateLimit(c, `login-acct:${body.email}`, 100, 15 * 60 * 1000);
     const u = await c.var.db.query.users.findFirst({ where: eq(schema.users.email, body.email) });
     // A table bot's account has no password: it is refused like an unknown address.
-    const ok = await verifyPassword(body.password, u && !u.isBot ? u.passwordHash : DUMMY_HASH);
+    const ok = await verifyPassword(body.password, u && !u.isBot ? u.passwordHash : dummyHash(Number(c.env.PBKDF2_ITERATIONS)));
     if (!u || u.isBot || !ok || u.status === 'deleted') fail(401, 'invalid_credentials', 'email or password is incorrect');
     if (u.status === 'suspended') fail(403, 'suspended', u.suspendedReason ?? 'account suspended');
     // After the password check, so the refusal tells nothing to someone who does not know it.
@@ -287,7 +295,7 @@ export const authRoutes = new Hono<AppEnv>()
   })
   .post('/password-reset/request', async (c) => {
     const body = await parseBody(c, ResetRequestSchema);
-    await rateLimit(c, `reset:${clientIp(c)}`, 5, 60 * 60 * 1000, { perIp: true });
+    await rateLimit(c, `reset:${clientNetwork(c)}`, 5, 60 * 60 * 1000, { perIp: true });
     // Per-address cap, applied whether or not the account exists, so nobody can flood an inbox.
     await rateLimit(c, `reset-email:${body.email}`, 3, 60 * 60 * 1000);
     const u = await c.var.db.query.users.findFirst({ where: and(eq(schema.users.email, body.email), eq(schema.users.status, 'active'), eq(schema.users.isBot, false)) });
@@ -310,7 +318,7 @@ export const authRoutes = new Hono<AppEnv>()
   })
   .post('/password-reset/confirm', async (c) => {
     const body = await parseBody(c, ResetConfirmSchema);
-    await rateLimit(c, `reset-confirm:${clientIp(c)}`, 10, 60 * 60 * 1000, { perIp: true });
+    await rateLimit(c, `reset-confirm:${clientNetwork(c)}`, 10, 60 * 60 * 1000, { perIp: true });
     const hash = await sha256(body.token);
     const db = c.var.db;
     const row = await db.query.passwordResets.findFirst({
@@ -339,8 +347,9 @@ export const authRoutes = new Hono<AppEnv>()
       });
       if (taken) fail(409, 'nickname_taken', 'nickname already in use');
     }
+    let saved: D1Result;
     try {
-      await db
+      saved = await db
         .update(schema.users)
         .set({
           ...(body.nickname !== undefined ? { nickname: body.nickname } : {}),
@@ -348,18 +357,20 @@ export const authRoutes = new Hono<AppEnv>()
           ...(body.locale !== undefined ? { locale: body.locale } : {}),
           updatedAt: Date.now(),
         })
-        .where(eq(schema.users.id, me.id));
+        // (An account withdrawn since the request was let in stays as the withdrawal left it.)
+        .where(and(eq(schema.users.id, me.id), eq(schema.users.status, 'active')));
     } catch (e) {
       if (isUniqueViolation(e, 'nickname')) fail(409, 'nickname_taken', 'nickname already in use');
       throw e;
     }
+    if (!saved.meta.changes) fail(401, 'unauthorized', 'login required');
     // The member's other pages and devices read the account again (the header's nickname and avatar, the language).
     realtimeToUsers(c, [me.id], { scope: 'user', type: 'account.changed' });
     return c.json(await loadMe(c, me.id));
   })
   .get('/nickname-available', async (c) => {
     const nick = c.req.query('nickname') ?? '';
-    await rateLimit(c, `nick:${clientIp(c)}`, 60, 60 * 1000, { perIp: true });
+    await rateLimit(c, `nick:${clientNetwork(c)}`, 60, 60 * 1000, { perIp: true });
     const u = await c.var.db.query.users.findFirst({ where: sql`lower(${schema.users.nickname}) = lower(${nick})`, columns: { id: true } });
     return c.json({ available: !u });
   })
@@ -407,12 +418,7 @@ export const authRoutes = new Hono<AppEnv>()
     // The account goes only while the password it was asked with still counts: a reset or a change meanwhile keeps it, and
     // everything the statements after the first would take.
     const ifGone = (where: SQL | undefined) => and(where, sql`EXISTS (SELECT 1 FROM users WHERE id = ${me.id} AND status = 'deleted')`);
-    const [gone] = await db.batch([
-      db
-        .update(schema.users)
-        // A VIP name color goes too (the audit log keeps who gave it).
-        .set({ status: 'deleted', email: `${tomb}@deleted.invalid`, nickname: tomb.slice(0, 24), avatarUrl: null, passwordHash: 'disabled', birthDate: null, lastLoginAt: null, lastOnlineAt: null, vipColor: null, updatedAt: Date.now() })
-        .where(and(eq(schema.users.id, me.id), eq(schema.users.passwordHash, u.passwordHash))),
+    const rest = [
       db.delete(schema.sessions).where(ifGone(eq(schema.sessions.userId, me.id))),
       // Friends, pending requests and blocks (made by or against the account) go with it.
       db.delete(schema.friendships).where(ifGone(or(eq(schema.friendships.userA, me.id), eq(schema.friendships.userB, me.id)))),
@@ -460,9 +466,40 @@ export const authRoutes = new Hono<AppEnv>()
         .set({ referrerStatus: 'skipped', failureCode: 'referrer_deleted', updatedAt: Date.now() })
         .where(ifGone(and(eq(schema.referrals.referrerId, me.id), eq(schema.referrals.referrerStatus, 'pending'), inArray(schema.referrals.status, ['pending', 'review'])))),
       // Kept, under the pseudonymous id only: chip ledger, hands and seats (integrity), posts and comments (shown as
-      // a withdrawn member), and reports. See docs/PRIVACY_OPERATIONS.md.
-    ]);
-    if (!gone.meta.changes) fail(400, 'invalid_credentials', 'password is incorrect');
+      // a withdrawn member), and reports. A report's evidence and the audit log also keep names as they were on record.
+      // See docs/PRIVACY_OPERATIONS.md.
+    ] as const;
+    // What the member named is read first. If another device changed that, or the nickname, before the account went,
+    // nothing went: it is read again.
+    const withdraw = async () => {
+      for (let attempt = 1, now = u; ; attempt++) {
+        const nickname = await takeNickname(db, now, ifGone);
+        const [gone, renamed] = await db.batch([
+          db
+            .update(schema.users)
+            // A VIP name color goes too (the audit log keeps who gave it).
+            .set({ status: 'deleted', email: `${tomb}@deleted.invalid`, nickname: tomb.slice(0, 24), avatarUrl: null, passwordHash: 'disabled', birthDate: null, lastLoginAt: null, lastOnlineAt: null, vipColor: null, updatedAt: Date.now() })
+            .where(and(eq(schema.users.id, me.id), eq(schema.users.passwordHash, u.passwordHash), nickname.asRead)),
+          nickname.rooms,
+          ...rest,
+          ...nickname.copies,
+        ]);
+        if (gone.meta.changes) return renamed;
+        const again = await db.query.users.findFirst({ where: eq(schema.users.id, me.id) });
+        if (again?.passwordHash !== u.passwordHash) fail(400, 'invalid_credentials', 'password is incorrect');
+        if (attempt === 3) fail(409, 'account_conflict', 'the account or its rooms changed meanwhile');
+        now = again;
+      }
+    };
+    const renamed = await withdraw();
+    // Whoever sits in one of the rooms, or sees it in a list, reads the new name now; a room that does not answer has it
+    // from its next reload.
+    for (const t of renamed) {
+      if (t.status === 'closed') continue;
+      c.executionCtx.waitUntil(reloadRoom(c.env, t.id));
+      lobbyTableChanged(c, t.id);
+      adminMonitorTableChanged(c, t.id);
+    }
     await destroySession(c, 'user');
     signedOut(c, { user: me.id });
     return c.json({ ok: true });

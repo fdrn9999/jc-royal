@@ -1,12 +1,14 @@
 import { schema } from '@jc/db';
 import { MessageSendSchema } from '@jc/types';
-import { and, eq, inArray, like, sql } from 'drizzle-orm';
+import { and, eq, sql } from 'drizzle-orm';
 import { Hono } from 'hono';
 import { z } from 'zod';
 import type { AppEnv } from '../env';
 import { sendMessages } from '../lib/community';
 import { fail, parseBody } from '../lib/http';
+import { inIds } from '../lib/in-ids';
 import { realtimeOutboxSend } from '../lib/realtime';
+import { contains } from '../lib/search';
 import { audit } from './admin-auth';
 import { listItems, postDetail, recountComments } from './board';
 
@@ -27,13 +29,13 @@ export const adminCommunityRoutes = new Hono<AppEnv>()
     const q = paged ? (c.req.query('q') ?? '').trim().slice(0, 100) : '';
     const where = and(
       status === 'visible' || status === 'hidden' || status === 'deleted' ? eq(schema.posts.status, status) : undefined,
-      q ? like(schema.posts.title, `%${q}%`) : undefined,
+      q ? contains(schema.posts.title, q) : undefined,
     );
     const limit = paged ? Math.min(Math.max(Number(c.req.query('limit') ?? 50) || 50, 1), 100) : 100;
     const offset = paged ? Math.max(Number(c.req.query('offset') ?? 0) || 0, 0) : 0;
     const rows = await listItems(c, where, paged ? limit + 1 : limit, offset, true);
     const items = rows.slice(0, limit);
-    const statuses = await c.var.db.select({ id: schema.posts.id, status: schema.posts.status }).from(schema.posts).where(inArray(schema.posts.id, items.map((i) => i.id).concat('-')));
+    const statuses = await c.var.db.select({ id: schema.posts.id, status: schema.posts.status }).from(schema.posts).where(inIds(schema.posts.id, items.map((i) => i.id)));
     const st = new Map(statuses.map((s) => [s.id, s.status]));
     const out = items.map((i) => ({ ...i, status: st.get(i.id) }));
     return c.json(paged ? { items: out, limit, offset, more: rows.length > limit } : out);
@@ -79,7 +81,7 @@ export const adminCommunityRoutes = new Hono<AppEnv>()
   .post('/messages', async (c) => {
     const body = await parseBody(c, MessageSendSchema);
     const ids = [...new Set(body.userIds)];
-    const existing = await c.var.db.select({ id: schema.users.id }).from(schema.users).where(and(inArray(schema.users.id, ids), sql`${schema.users.status} != 'deleted'`));
+    const existing = await c.var.db.select({ id: schema.users.id }).from(schema.users).where(and(inIds(schema.users.id, ids), sql`${schema.users.status} != 'deleted'`));
     if (existing.length !== ids.length) fail(400, 'bad_request', 'some recipients do not exist');
     const batchId = crypto.randomUUID();
     const { sent, event } = await sendMessages(c.env.DB, { userIds: ids, category: body.category, title: body.title, body: body.body, senderId: c.var.user!.id, batchId });

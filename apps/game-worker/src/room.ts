@@ -130,6 +130,8 @@ const MSG_RATE = { capacity: 20, refillPerSec: 10 };
 /** How soon the room retries work a failed D1 call left unfinished (a cash-out, a close, a hand record). */
 const RETRY_MS = 15_000;
 const UNRECORDED_PREFIX = 'unrecorded:';
+/** How often a recorded hand is written again because its statistics, achievements or challenges did not go through. */
+const RECOUNTS_MAX = 3;
 /**
  * Operations counters and the latest problem ride along with the next occupancy write; with nothing else to write they
  * go out at most this often, so a failing D1 is not called on every error.
@@ -201,8 +203,11 @@ export class TableRoom extends DurableObject<Env> {
   private opsTimer: ReturnType<typeof setTimeout> | null = null;
   /** Connections already counted as dropped (an error may be followed by its close). */
   private dropped = new Set<string>();
-  /** Storage keys of finished hands D1 does not have yet (see `retryUnrecorded`). */
-  private unrecorded = new Set<string>();
+  /**
+   * Storage keys of finished hands to be written to D1 (see `retryUnrecorded`): 0 while D1 does not have the hand, then
+   * which extra write it waits for (1 to RECOUNTS_MAX), for what is counted from it.
+   */
+  private unrecorded = new Map<string, number>();
   /**
    * The service maintenance window D1 last showed (see `inMaintenance`). Read with the table, with each occupancy
    * write, when an admin changes it (`reload`) and once more when it seems to end. Not stored: a woken room reads it.
@@ -244,7 +249,7 @@ export class TableRoom extends DurableObject<Env> {
         ctx.storage.get<PersistedHand>('hand'),
         ctx.storage.get<ChatMessage[]>('chat'),
         ctx.storage.get<string>('tableId'),
-        ctx.storage.list({ prefix: UNRECORDED_PREFIX }),
+        ctx.storage.list<UnrecordedHand>({ prefix: UNRECORDED_PREFIX }),
         ctx.storage.get<number>(MONITOR_UNTIL_KEY),
       ]);
       this.tableId = tableId ?? null;
@@ -257,7 +262,7 @@ export class TableRoom extends DurableObject<Env> {
         delete s.autoRebuy;
       }
       this.chat = chat ?? [];
-      this.unrecorded = new Set(unrecorded.keys());
+      this.unrecorded = new Map([...unrecorded].map(([key, u]) => [key, u.recounts ?? 0]));
       if (hand) this.hand = HandEngine.restore(hand, Date.now());
     });
   }
@@ -411,7 +416,8 @@ export class TableRoom extends DurableObject<Env> {
   }
 
   private async roomOps(): Promise<RoomOps> {
-    return { connected: this.connectedUsers(), connections: this.sockets().length, unrecorded: this.unrecorded.size, alarmAt: await this.ctx.storage.getAlarm() };
+    const unrecorded = [...this.unrecorded.values()].filter((recounts) => !recounts).length;
+    return { connected: this.connectedUsers(), connections: this.sockets().length, unrecorded, alarmAt: await this.ctx.storage.getAlarm() };
   }
 
   private async adminStatus() {
@@ -1859,7 +1865,7 @@ export class TableRoom extends DurableObject<Env> {
         const key = `${UNRECORDED_PREFIX}${String(this.room.handNumber).padStart(10, '0')}`;
         const entry: UnrecordedHand = { handNumber: this.room.handNumber, record: h.record(now, muckOf(this.room, h)), log: h.persist(), tournament: recorded };
         await this.save({ [key]: entry });
-        this.unrecorded.add(key);
+        this.unrecorded.set(key, 0);
       } else await this.save();
     } else if (firstTime) {
       const stacks = h.finalStacks();
@@ -1912,7 +1918,7 @@ export class TableRoom extends DurableObject<Env> {
       if (opp) this.room.oppStats = true;
       await this.save({ [key]: entry, ...(opp ? { [OPP_STATS_KEY]: opp } : {}) });
       if (opp) this.opp = opp;
-      this.unrecorded.add(key);
+      this.unrecorded.set(key, 0);
     }
     // Results stay visible until the next hand starts. They go out before the D1 write: the result is already saved
     // here, nothing shown depends on D1 having it, and commands sent on seeing it wait in `run` until settle is done.
@@ -2083,7 +2089,7 @@ export class TableRoom extends DurableObject<Env> {
   /**
    * The tournament as D1 has it (table load and `reload`). The first time — or after this room lost its storage — the
    * players sit down with their tournament chips as D1 last had them; after that the room's own state leads, and D1 only
-   * brings an operator's pause request and an abort. Returns whether anything changed.
+   * brings an operator's pause request, an abort and the name. Returns whether anything changed.
    */
   private async takeTourney(row: TournamentRow | null): Promise<boolean> {
     if (this.table?.roomType !== 'tournament' || !row) return false;
@@ -2133,6 +2139,11 @@ export class TableRoom extends DurableObject<Env> {
     if (row.recordHands && !tn.record) {
       tn.record = true;
       tn.format ??= row.format;
+      changed = true;
+    }
+    // A private tournament named after its host is called something else once they withdrew.
+    if (tn.name !== row.name) {
+      tn.name = row.name;
       changed = true;
     }
     if (tn.status === 'running' && tn.pauseRequested !== row.pauseRequested) {
@@ -2942,11 +2953,16 @@ export class TableRoom extends DurableObject<Env> {
   /**
    * Writes the finished hands D1 does not have yet, oldest first; each stays in storage until its write succeeds. The
    * write reads the maintenance window back, so a room the admin's fan-out missed deals no hand after one starts.
+   * A hand that was written but not all of whose statistics, achievements and challenges went through stays for
+   * RECOUNTS_MAX more writes, after the hands D1 does not have: none of those waits for it. A write that fails
+   * altogether, as all do while D1 is away, is not one of them.
    */
   private async retryUnrecorded() {
-    for (const key of [...this.unrecorded].sort()) {
+    const waiting = [...this.unrecorded].sort(([a, m], [b, n]) => m - n || (a < b ? -1 : 1));
+    for (const [key] of waiting) {
       const u = await this.ctx.storage.get<UnrecordedHand>(key);
       const read = ++this.maintReads;
+      let failed: string[] = [];
       try {
         const r = u
           ? await recordHand(this.env.DB, this.tableId!, u.handNumber, u.record, u.log, { bots: u.bots ?? 0, botPolicy: !!this.table?.bots.enabled, timeBank: u.timeBank, botStats: u.botStats, tournament: u.tournament })
@@ -2958,10 +2974,18 @@ export class TableRoom extends DurableObject<Env> {
         if (r && this.table) this.table.timeBank = r.timeBank;
         // So does a social policy (reactions, staff badges): the next view sent shows it.
         if (r && this.table) this.takeSocial(this.table.social, r.social);
+        if (r) failed = r.failed;
       } catch (e) {
         this.fault('recordHand failed; will retry', e);
         return;
       }
+      const recounts = (u?.recounts ?? 0) + 1;
+      if (failed.length && recounts <= RECOUNTS_MAX) {
+        await this.ctx.storage.put(key, { ...u, recounts });
+        this.unrecorded.set(key, recounts);
+        continue;
+      }
+      if (failed.length) this.fault(`hand ${u!.handNumber} not fully counted`, new Error(failed.join(', ')));
       await this.ctx.storage.delete(key);
       this.unrecorded.delete(key);
     }

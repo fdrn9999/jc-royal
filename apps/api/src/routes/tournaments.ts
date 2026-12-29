@@ -32,7 +32,7 @@ import type { AppEnv } from '../env';
 import { requireUser } from '../lib/auth';
 import { sha256 } from '../lib/crypto';
 import { fail, parseBody } from '../lib/http';
-import { clientIp, rateLimit } from '../lib/rate-limit';
+import { clientNetwork, rateLimit } from '../lib/rate-limit';
 import { outboxToUsers, realtimeOutboxSend, realtimeToUsers } from '../lib/realtime';
 import { refuseNewGamesInMaintenance } from '../lib/service';
 import {
@@ -183,7 +183,8 @@ async function register(c: Context<AppEnv>, id: string, codeHash: string | null)
       try {
         start = await startTournament(c.env, id, { actorId: null, auto: true, ctx: c.executionCtx });
       } catch (err) {
-        // The registration stands; the tournament shows as needing a start (start_stuck) until an operator starts it.
+        // The registration stands. The minute cron tries the start again for some hours (lib/tournament-ops.ts); while that
+        // fails too, and after it, the tournament shows as needing a start (start_stuck).
         console.error('automatic tournament start failed', id, err);
       }
     }
@@ -332,7 +333,7 @@ export const tournamentRoutes = new Hono<AppEnv>()
     const me = c.var.user!.id;
     const { code } = await parseBody(c, TournamentJoinCodeSchema);
     await rateLimit(c, `tournament-code:${me}`, 10, 10 * 60_000);
-    await rateLimit(c, `tournament-code-ip:${clientIp(c)}`, 30, 10 * 60_000, { perIp: true });
+    await rateLimit(c, `tournament-code-ip:${clientNetwork(c)}`, 30, 10 * 60_000, { perIp: true });
     const hash = await joinCodeHash(code);
     const t = await c.env.DB.prepare(`SELECT id FROM tournaments WHERE join_code_hash = ?1 AND is_private = 1 AND status = 'registering'`).bind(hash).first<{ id: string }>();
     if (!t) fail(404, 'tournament_code_invalid', 'no open tournament has this code');
@@ -415,8 +416,9 @@ export const tournamentRoutes = new Hono<AppEnv>()
   })
   /**
    * Registers the viewer (again, after unregistering). Already registered: ok, nothing changes. The registration that
-   * takes the last seat of a tournament that starts by itself starts it; when the start cannot happen (a registered
-   * member no longer qualifies, maintenance) the tournament stays open and operators see it as needing a start.
+   * takes the last seat of a tournament that starts by itself starts it. When the start does not happen, registration
+   * stays open: for the seat of a member who no longer qualified, else until the minute cron, which tries for some hours
+   * (lib/tournament-ops.ts), or an operator has made the start.
    */
   .post('/:id/register', async (c) => c.json(await register(c, tournamentId(c), null)))
   /** Gives up the viewer's seat before the start. Not registered: ok. After the start nobody leaves a tournament. */

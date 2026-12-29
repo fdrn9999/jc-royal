@@ -213,7 +213,7 @@ describe('auth & sessions', () => {
     expect((await new Client().post('/api/auth/login', { email, password: PASSWORD })).status).toBe(401);
   });
 
-  it('rate-limits repeated failed logins per account (429 + Retry-After)', async () => {
+  it('rate-limits repeated failed logins per account and network (429 + Retry-After)', async () => {
     const { email } = await newUser();
     const c = new Client();
     const statuses: number[] = [];
@@ -222,6 +222,9 @@ describe('auth & sessions', () => {
     expect(statuses[10]).toBe(429);
     // Even the correct password is refused while the bucket is exhausted.
     expect((await c.post('/api/auth/login', { email, password: PASSWORD })).status).toBe(429);
+    // The owner, on another network, gets in meanwhile.
+    const headers = { Origin: WEB_ORIGIN, 'Content-Type': 'application/json', 'CF-Connecting-IP': '198.51.100.7' };
+    expect((await fetch(`${BASE()}/api/auth/login`, { method: 'POST', headers, body: JSON.stringify({ email, password: PASSWORD }) })).status).toBe(200);
   });
 
   it('password changes and resets enforce the password policy', async () => {

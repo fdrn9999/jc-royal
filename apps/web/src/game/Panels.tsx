@@ -4,7 +4,7 @@ import { Button, cx, Field, formatChips, Modal, MusicIcon, SendHorizontalIcon, T
 import { useEffect, useId, useLayoutEffect, useRef, useState, useSyncExternalStore, type FormEvent, type ReactNode } from 'react';
 import { Link } from 'react-router';
 import { EmojiPicker } from '../components/EmojiPicker';
-import { InstallSettingsLazy } from '../components/InstallLazy';
+import { InstallSettings } from '../components/Install';
 import { RefillHintLazy } from '../components/RefillHintLazy';
 import { MemberName, RoleBadge } from '../components/MemberName';
 import { PresenceModePicker } from '../components/Presence';
@@ -898,7 +898,7 @@ export function SettingsModal({ open, onClose, onLogout, top }: { open: boolean;
             </select>
           )}
         </Field>
-        <InstallSettingsLazy />
+        <InstallSettings />
         {onLogout && (
           <>
             <div className="jc-divider" />

@@ -2,7 +2,7 @@
  * Writes src/ai/equity-table.ts: each starting-hand class's all-in equity before the flop against one and against three
  * random hands, by Monte Carlo with a fixed seed (same output every run).
  *
- *   pnpm --filter @jc/poker-engine exec tsx sim/gen-equity.ts
+ *   node --import ./sim/ts.mjs sim/gen-equity.ts
  */
 import { writeFileSync } from 'node:fs';
 import { comboCodes, NUM_CLASSES } from '../src/ai/classes';
