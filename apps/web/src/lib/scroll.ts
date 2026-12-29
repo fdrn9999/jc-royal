@@ -9,7 +9,8 @@ import { useLocation, useNavigationType } from 'react-router';
 
 /** Per history entry (the router's key): how far down its page was. */
 const positions = new Map<string, number>();
-const entryKey = () => (window.history.state as { key?: string } | null)?.key;
+/** The router's key of the entry shown now. An address opened directly has none in its state: the router calls it 'default'. */
+const entryKey = () => (window.history.state as { key?: string } | null)?.key ?? 'default';
 
 /** In the shell: a new page starts at its top. Back and forward are left to the browser and useKeptScroll. */
 export function useTopOnNewPage() {
