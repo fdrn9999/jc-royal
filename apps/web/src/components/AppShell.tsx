@@ -152,7 +152,7 @@ export function AppShell({ children }: { children: ReactNode }) {
   async function signOut() {
     setSettings(false);
     await logout();
-    nav('/login');
+    nav('/login', { replace: true });
   }
   // Six tabs share the row as evenly as their labels allow: a label never wraps or clips (a longer one takes the room
   // it needs from the shorter ones), and below 360px the labels shrink with the width, to 11px at 304px, while the tabs

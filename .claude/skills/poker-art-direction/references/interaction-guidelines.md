@@ -31,7 +31,8 @@
 - the pending spinner on the pressed button
 
 **Guards stay:**
-- press-again confirm for a fold when checking is free and for all-in (`actionSafety.ts`)
+- press-again confirm for a fold when checking is free and for all-in (`actionSafety.ts`); the second press counts from
+  350 ms after the first, so a double click asks and does not act
 - one action per turn
 - the hotkeys (F, C, R, Enter)
 

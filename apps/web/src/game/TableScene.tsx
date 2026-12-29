@@ -11,7 +11,7 @@ import { useI18n, type MsgKey } from '../lib/i18n';
 import { serverNow } from '../lib/service';
 import { Flights, useCueStaging } from './CueLayer';
 import { planForText, planHeight, planTable, scalePlan, type Density, type PlanInput, type Point, type SeatGeometry, type TablePlan } from './layout';
-import type { ChatBubble } from './chatBubbles';
+import { bubblePlace, type ChatBubble } from './chatBubbles';
 import { RABBIT_CARD_STEP_MS } from './rabbitHunt';
 import type { SeatReaction } from './Reactions';
 import { WinnerBanner } from './ResultBanner';
@@ -129,12 +129,22 @@ export function useStackRoom(mode: string, side = false) {
  */
 export function useTableStatus(s: TableView | null, nextIn: number | null, amounts: Amounts) {
   const { t } = useI18n();
-  if (!s) return { status: null, sidePots: null };
+  if (!s) return { status: null, counting: false, sidePots: null };
   const hand = s.hand;
-  const status = !hand ? (nextIn !== null ? t('table.nextHand', { s: nextIn }) : t('table.waiting')) : hand.stage === 'settled' && nextIn !== null ? t('table.nextHand', { s: nextIn }) : null;
+  const counting = nextIn !== null && (!hand || hand.stage === 'settled');
+  const status = counting ? t('table.nextHand', { s: nextIn }) : !hand ? t('table.waiting') : null;
   const sidePots =
     hand && hand.pots.length > 1 && hand.stage !== 'settled' ? hand.pots.map((p, i) => `${i === 0 ? t('table.pot') : t('table.sidePot', { n: i })} ${amounts.fmt(p.amount, true)}`).join(' · ') : null;
-  return { status, sidePots };
+  return { status, counting, sidePots };
+}
+
+/** The status as drawn in the live region round it. A countdown is there to be read, not announced every second. */
+export function StatusText({ status, counting }: { status: string; counting: boolean }) {
+  return (
+    <span className="text-xs tracking-[0.06em]" aria-live={counting ? 'off' : undefined}>
+      {status}
+    </span>
+  );
 }
 
 export interface TableLayout {
@@ -409,7 +419,7 @@ export const TableScene = memo(function TableScene({
     drawn.current = { hand: hand?.id ?? '', n: boardShown };
   });
   const boardSize = `${plan.board}px`;
-  const { status, sidePots } = useTableStatus(s, nextIn, amounts);
+  const { status, counting, sidePots } = useTableStatus(s, nextIn, amounts);
   // Each seat's place and handlers stay the same objects from one draw to the next, so a seat is drawn again only when
   // what it shows changes (a staged chip or card moving drew every seat; TEST_REPORT). The handlers call the latest props.
   const latest = useRef({ s, onSit, onSeatClick, onShow });
@@ -418,6 +428,7 @@ export const TableScene = memo(function TableScene({
   // Where nothing fits, the layout may lay a seat across the table's left edge (nine seats on a 320px phone): its plate's
   // start (inside the badges poking out past it) is cut off there.
   const cut = useMemo(() => plan.rooms.map((r) => r.x + plan.dims.overhang < -0.5), [plan]);
+  const bubbles = useMemo(() => plan.seats.map((q) => bubblePlace(q, plan, textScale())), [plan]);
   // Another player's bet once they fold, their cards gone, lies where it still reads as theirs (layout's `folds`), and
   // its chips fly to the pot from there.
   const foldedKey = s.seats
@@ -540,7 +551,7 @@ export const TableScene = memo(function TableScene({
                 as drawn or takes a tap: where the seats leave no room for it, a bet may lie against the empty slot. */}
             <div className="pointer-events-auto flex max-w-full flex-col items-center" data-testid="table-status" aria-live="polite">
               {status ? (
-                <span className="text-xs tracking-[0.06em]">{status}</span>
+                <StatusText status={status} counting={counting} />
               ) : (
                 <>
                   {/* Read where it is, not announced street by street. */}
@@ -602,7 +613,8 @@ export const TableScene = memo(function TableScene({
               reveal={spots?.get(seat.seatIndex) ?? null}
               reaction={seat.userId ? reactions?.find((r) => r.seatIndex === seat.seatIndex && r.userId === seat.userId) : null}
               chat={seat.userId ? (chats?.get(seat.seatIndex) ?? null) : null}
-              chatAt={`${g.seat.y < 30 ? 'under' : 'over'}-${g.seat.x < 25 ? 'start' : g.seat.x > 75 ? 'end' : 'mid'}`}
+              chatAt={bubbles[seat.seatIndex]?.at}
+              chatFrom={bubbles[seat.seatIndex]?.from}
               startCut={cut[seat.seatIndex]}
               density={density}
               amounts={amounts}
