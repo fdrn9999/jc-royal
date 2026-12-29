@@ -24,7 +24,7 @@ export function SessionRow({ session: s }: { session: PlaySessionDto }) {
   const facts = [formatDate(s.startedAt, locale), s.endedAt === null ? null : stayText(s.endedAt - s.startedAt, locale), handsText(s.hands, m), blindText(s, m)];
   return (
     <li data-testid="session-row" data-session={s.id}>
-      <Link to={`/me/sessions/${s.id}`} className="-mx-2 flex min-h-14 items-center gap-3 rounded-lg px-2 py-2.5 hover:bg-white/[0.03]">
+      <Link to={`/me/sessions/${s.id}`} state={{ from: '/me/sessions' }} className="-mx-2 flex min-h-14 items-center gap-3 rounded-lg px-2 py-2.5 hover:bg-white/[0.03]">
         <span className="min-w-0 flex-1">
           <span className="block truncate text-sm font-semibold text-ivory">{s.tableName}</span>
           <span className="block text-xs text-ink-400">{facts.filter(Boolean).join(' · ')}</span>
@@ -253,7 +253,7 @@ export function SessionReport({ report: r }: { report: PlaySessionReportDto }) {
             <Figure>{signed(result)}</Figure>
           </span>
           {/* In big blinds only where the hands account for the whole result. */}
-          {r.bbWon !== null && missing === null && (
+          {r.bbWon !== null && r.counted === r.hands && missing === null && (
             <span className="font-mono text-sm text-ink-300 tabular-nums">{`${r.bbWon > 0 ? '+' : ''}${r.bbWon.toFixed(1)} BB`}</span>
           )}
         </div>

@@ -1,10 +1,12 @@
 // My stays at the cash tables: the list (/me/sessions) and one stay's report (/me/sessions/:id).
 import { PLAY_SESSIONS_MAX, PLAY_SESSIONS_PAGE, type PlaySessionDto, type PlaySessionListDto, type PlaySessionReportDto } from '@jc/types';
 import { Button, Empty } from '@jc/ui';
-import { useCallback, useEffect, useState, type ReactNode } from 'react';
+import { useCallback, useEffect, useState, type MouseEvent, type ReactNode } from 'react';
 import { Link, useLocation, useNavigationType, useParams } from 'react-router';
 import { SessionReport, SessionRow } from '../components/PlaySession';
 import { api, ApiError } from '../lib/api';
+import { useAuth } from '../lib/auth';
+import { useBack } from '../lib/back';
 import { useI18n } from '../lib/i18n';
 import { sessionText } from '../lib/playSessions';
 import { useKeptScroll } from '../lib/scroll';
@@ -12,11 +14,11 @@ import { useKeptScroll } from '../lib/scroll';
 /** How many sessions were on the list, by history entry: coming back to it reads as many again. */
 const shown = new Map<string, number>();
 
-function Head({ title, back, to }: { title: string; back: string; to: string }) {
+function Head({ title, back, to, onBack }: { title: string; back: string; to: string; onBack?: (e: MouseEvent) => void }) {
   return (
     <div className="flex items-center justify-between gap-3">
       <h1 className="text-xl font-bold text-ivory">{title}</h1>
-      <Link to={to} className="jc-tap -my-2.5 inline-flex min-h-11 items-center text-sm text-gold-300 hover:underline">
+      <Link to={to} onClick={onBack} className="jc-tap -my-2.5 inline-flex min-h-11 items-center text-sm text-gold-300 hover:underline">
         ← {back}
       </Link>
     </div>
@@ -42,7 +44,12 @@ function useFailText() {
   return (x: unknown) => (x instanceof ApiError && x.code === 'rate_limited' ? err(x.code) : sessionText(locale)('loadFailed'));
 }
 
+/** Another member signed in meanwhile (another tab): their own list, and nothing of the member before. */
 export function PlaySessionsPage() {
+  return <SessionList key={useAuth().me?.id} />;
+}
+
+function SessionList() {
   const { t, locale } = useI18n();
   const m = sessionText(locale);
   const failText = useFailText();
@@ -130,10 +137,15 @@ export function PlaySessionsPage() {
 }
 
 export function PlaySessionPage() {
+  return <OneSession key={useAuth().me?.id} />;
+}
+
+function OneSession() {
   const { t, locale } = useI18n();
   const m = sessionText(locale);
   const failText = useFailText();
   const { id = '' } = useParams();
+  const toList = useBack(/^\/me\/sessions$/, '/me/sessions');
   const [report, setReport] = useState<PlaySessionReportDto | null>(null);
   const [error, setError] = useState<unknown>(null);
 
@@ -156,7 +168,7 @@ export function PlaySessionPage() {
 
   return (
     <div className="flex flex-col gap-6">
-      <Head title={t('me.sessionReport')} back={m('title')} to="/me/sessions" />
+      <Head title={t('me.sessionReport')} back={m('title')} to={toList.to} onBack={toList.onClick} />
       {report ? (
         <SessionReport report={report} />
       ) : !error ? (

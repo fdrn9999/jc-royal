@@ -90,4 +90,38 @@ test('the running result is read with the mouse and the keyboard; the list comes
   await page.goBack();
   await expect(rows).toHaveCount(SHORT_SESSIONS + 1);
   await expect.poll(() => page.evaluate(() => Math.round(window.scrollY))).toBe(y);
+
+  // The report's own link leads back to that same list, too.
+  await rows.last().getByRole('link').click();
+  await expect(page.getByTestId('session-report')).toBeVisible();
+  await page.getByRole('link', { name: '← 플레이 세션' }).click();
+  await expect(rows).toHaveCount(SHORT_SESSIONS + 1);
+  await expect.poll(() => page.evaluate(() => Math.round(window.scrollY))).toBe(y);
+});
+
+test('nothing of a member stays on the page once another one is signed in in this browser', async ({ browser }) => {
+  const a = await signUp(browser);
+  const b = await signUp(browser);
+  const { id } = seedSessions(await idOf(a.page), await idOf(b.page));
+  const page = a.page;
+  const cookies = { a: await page.context().cookies(), b: await b.page.context().cookies() };
+  // As another tab would sign in: this one hears of it when it is looked at again. The answer to a look of the member
+  // before renews their cookie, and one still on its way would sign them in again: so it is done until it holds.
+  const becomes = (who: 'a' | 'b', seen: () => Promise<void>) =>
+    expect(async () => {
+      await page.context().addCookies(cookies[who]);
+      await page.evaluate(() => void window.dispatchEvent(new Event('focus')));
+      await seen();
+    }).toPass({ timeout: 30_000 });
+
+  await page.goto('/me/sessions');
+  await expect(page.getByTestId('session-row')).toHaveCount(20);
+  await becomes('b', () => expect(page.getByText('아직 캐시 테이블에 앉은 기록이 없습니다')).toBeVisible({ timeout: 3_000 }));
+  await expect(page.getByTestId('session-row')).toHaveCount(0);
+
+  await page.goto('about:blank');
+  await page.context().addCookies(cookies.a);
+  await page.goto(`/me/sessions/${id}`);
+  await expect(page.getByTestId('session-report')).toBeVisible();
+  await becomes('b', () => expect(page.getByTestId('session-report')).toHaveCount(0, { timeout: 3_000 }));
 });

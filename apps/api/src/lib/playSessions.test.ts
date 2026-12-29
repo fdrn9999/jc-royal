@@ -68,6 +68,17 @@ describe('the list of sessions', () => {
     expect(sessions.map((s) => [s.id, s.hands, s.bbWon])).toEqual([['s2', 1, 0.5], ['s1', 2, 2]]);
   });
 
+  it('counts a hand folded before standing up however long after that it ended, and nothing later at the table', async () => {
+    sit('s1', { from: T0, to: T0 + 10 * MIN });
+    sit('s2', { from: T0 + 400 * MIN, to: T0 + 500 * MIN });
+    hand('h1', { at: T0 + MIN, net: 300 });
+    hand('folded', { at: T0 + 9 * MIN, end: T0 + 390 * MIN, net: -100 });
+    hand('next', { at: T0 + 401 * MIN, net: 50 });
+    const { sessions } = await listPlaySessions(d1, 'me', {});
+    expect(sessions.map((s) => [s.id, s.hands, s.bbWon])).toEqual([['s2', 1, 0.5], ['s1', 2, 2]]);
+    expect(await playSessionReport(d1, 'me', 's1')).toMatchObject({ hands: 2, handsNet: 200 });
+  });
+
   it('leaves out hands at another table at the same time, of another member and of a tournament', async () => {
     sit('s1', { from: T0, to: T0 + 60 * MIN });
     sit('s2', { table: 'tb', from: T0, to: T0 + 60 * MIN });

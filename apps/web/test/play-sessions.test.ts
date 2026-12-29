@@ -176,6 +176,9 @@ describe('the report', () => {
     expect(html(r)).toContain('session-unrecorded');
     expect(words(r)).toContain('+250');
   });
+  it('gives the result in big blinds only when every hand has its blind', () => {
+    expect(words(report({ counted: REPORT.hands - 1 }))).not.toMatch(/\+125\.0 BB/);
+  });
   it('promises no result while still seated', () => {
     const w = words(report({ ...OPEN, handsNet: 1250 }));
     expect(w).toContain('아직 앉아 있습니다');

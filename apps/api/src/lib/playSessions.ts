@@ -10,17 +10,17 @@ import {
 } from '@jc/types';
 import { PLAY_STATS_COLUMNS, playRatios, type PlayStatsRow } from './play-stats';
 
-/** How long after the member stood up a hand they had folded may still end and be found (ms). */
-const LATE_END_MS = 60 * 60_000;
 const SWINGS = 5;
 
 /**
  * The FROM and WHERE of a stay's hands, `hp` and `h`; the arguments are SQL expressions, `to` NULL while seated. A hand
- * belongs to the stay it started in: whoever folds and stands up is cashed out before the hand ends. The range on
+ * belongs to the stay it started in: whoever folds and stands up is cashed out before the hand ends. A table
+ * plays one hand at a time, so that is the first one to end there after they left, however long it took. The range on
  * ended_at only lets hp_user_idx find them.
  */
 const handsOf = (user: string, table: string, from: string, to: string) => `FROM hand_players hp CROSS JOIN hands h
-  WHERE hp.user_id = ${user} AND hp.ended_at >= ${from} AND hp.ended_at < IFNULL(${to} + ${LATE_END_MS}, 9007199254740991)
+  WHERE hp.user_id = ${user} AND hp.ended_at >= ${from}
+    AND hp.ended_at <= IFNULL((SELECT e.ended_at FROM hands e WHERE e.table_id = ${table} AND e.ended_at >= ${to} ORDER BY e.ended_at LIMIT 1), IFNULL(${to}, 9007199254740991))
     AND hp.tournament_id IS NULL
     AND h.id = hp.hand_id AND h.table_id = ${table} AND h.started_at >= ${from} AND h.started_at < IFNULL(${to}, 9007199254740991)`;
 
