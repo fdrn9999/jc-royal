@@ -13,15 +13,19 @@ function seedMany(hero: string, villain: string, n: number) {
   const hands = Array.from({ length: n }, (_, i) => ({ id: `${key}-${String(i).padStart(2, '0')}`, at: now - (i + 1) * HOUR, pos: i % 5 === 4 ? 'BB' : 'BTN', net: i % 2 ? 20 : -10 }));
   const player = (h: string, user: string, seat: number, pos: string, net: number, at: number) =>
     `('${h}', '${user}', ${seat}, '["Ah","5d"]', 1000, ${1000 + net}, ${net}, ${net > 0 ? 40 : 0}, NULL, NULL, NULL, 0, ${at}, '${pos}', 0, 0, 0, ${net > 0 ? 40 : 0})`;
-  sql(
-    `INSERT INTO tables (id, name, max_seats, small_blind, big_blind, min_buy_in, max_buy_in, status, room_type) VALUES ('${key}', 'E2E Hand Return', 2, 5, 10, 100, 1000, 'closed', 'official');` +
+  sql(`INSERT INTO tables (id, name, max_seats, small_blind, big_blind, min_buy_in, max_buy_in, status, room_type) VALUES ('${key}', 'E2E Hand Return', 2, 5, 10, 100, 1000, 'closed', 'official');`);
+  // In parts: the statement goes on the command line, which Windows ends at 32,767 characters.
+  for (let from = 0; from < n; from += 50) {
+    const part = hands.slice(from, from + 50);
+    sql(
       `INSERT INTO hands (id, table_id, hand_number, started_at, ended_at, board, pot_total, engine_version, event_log) VALUES ` +
-      hands.map((h, i) => `('${h.id}', '${key}', ${i + 1}, ${h.at - 60_000}, ${h.at}, '["2c","3d","4h","5s","6c"]', 40, 'e2e', '{"actions":[]}')`).join(', ') +
-      ';' +
-      `INSERT INTO hand_players (hand_id, user_id, seat_index, hole_cards, stack_start, stack_end, net, won, rank_class, rank_value, best_five, went_to_showdown, ended_at, position, vpip, pfr, saw_flop, pot_won) VALUES ` +
-      hands.flatMap((h) => [player(h.id, hero, 0, h.pos, h.net, h.at), player(h.id, villain, 1, h.pos === 'BB' ? 'BTN' : 'BB', -h.net, h.at)]).join(', ') +
-      ';',
-  );
+        part.map((h, i) => `('${h.id}', '${key}', ${from + i + 1}, ${h.at - 60_000}, ${h.at}, '["2c","3d","4h","5s","6c"]', 40, 'e2e', '{"actions":[]}')`).join(', ') +
+        ';' +
+        `INSERT INTO hand_players (hand_id, user_id, seat_index, hole_cards, stack_start, stack_end, net, won, rank_class, rank_value, best_five, went_to_showdown, ended_at, position, vpip, pfr, saw_flop, pot_won) VALUES ` +
+        part.flatMap((h) => [player(h.id, hero, 0, h.pos, h.net, h.at), player(h.id, villain, 1, h.pos === 'BB' ? 'BTN' : 'BB', -h.net, h.at)]).join(', ') +
+        ';',
+    );
+  }
   return hands;
 }
 
@@ -77,6 +81,32 @@ test('hand list → a hand → back: the same filter, as many hands as were load
   // Opened directly (a shared address), back goes to My Page's play history.
   await page.goto(`/me/hands/${pick.id}`);
   await expect(page.getByTestId('hand-back')).toHaveAttribute('href', '/me?tab=history');
+});
+
+test('a hand list longer than one answer of the server (100) comes back whole, too', async ({ browser }) => {
+  const a = await signUp(browser);
+  const b = await signUp(browser);
+  const hands = seedMany(await idOf(a.page), await idOf(b.page), 125);
+  const page = a.page;
+  await page.goto('/me/hands');
+  const rows = page.getByTestId('hand-row');
+  for (let n = 20; n < hands.length; n += 20) {
+    await expect(rows).toHaveCount(n);
+    await page.getByTestId('hands-more').click();
+  }
+  await expect(rows).toHaveCount(hands.length);
+  await expect(page.getByTestId('hands-more')).toHaveCount(0);
+
+  const row = page.locator(`[data-testid=hand-row][data-hand="${hands[119]!.id}"]`);
+  await row.evaluate((el) => el.scrollIntoView({ block: 'center' }));
+  const y = await scrollY(page);
+  await row.getByRole('link').click();
+  await expect(page).toHaveURL(`/me/hands/${hands[119]!.id}`);
+  await page.getByTestId('hand-back').click();
+  await expect(rows).toHaveCount(hands.length);
+  await expect.poll(() => scrollY(page)).toBe(y);
+  await expect(row).toBeInViewport();
+  await expect(page.getByTestId('hands-more')).toHaveCount(0);
 });
 
 test('a hand → the lesson or practice it points to → back: the hand again; a lesson opened directly goes back to the Academy', async ({ browser }) => {

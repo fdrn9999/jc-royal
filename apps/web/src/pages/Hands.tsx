@@ -13,7 +13,9 @@ import { useI18n, type MsgKey } from '../lib/i18n';
 import { useKeptScroll } from '../lib/scroll';
 
 const PAGE = 20;
-/** Per history entry: how many hands the list showed, so coming back shows as many (in one request, at most 100). */
+/** The most hands the server gives in one answer. */
+const ANSWER_MAX = 100;
+/** Per history entry: how many hands the list showed, so coming back shows as many. */
 const shown = new Map<string, number>();
 const PERIODS = ['all', 'today', '7', '30', 'custom'] as const;
 /** Address keys, in the order they read. */
@@ -59,7 +61,7 @@ export function HandsPage() {
   const query = useMemo(() => apiQuery(params).toString(), [params]);
   const { key } = useLocation();
   const back = useNavigationType() === 'POP';
-  const [again] = useState(() => ({ query, n: back ? Math.min(100, Math.max(PAGE, shown.get(key) ?? PAGE)) : PAGE }));
+  const [again] = useState(() => ({ query, n: back ? Math.max(PAGE, shown.get(key) ?? PAGE) : PAGE }));
   const [hands, setHands] = useState<HandSummaryDto[] | null>(null);
   const [error, setError] = useState<string | null>(null);
   const [more, setMore] = useState(false);
@@ -70,16 +72,25 @@ export function HandsPage() {
 
   const load = useCallback(
     async (after?: HandSummaryDto, signal?: AbortSignal) => {
-      const q = new URLSearchParams(query);
-      const n = !after && query === again.query ? again.n : PAGE;
-      q.set('limit', String(n));
-      if (after) {
-        q.set('before', String(after.endedAt));
-        q.set('beforeId', after.id);
+      const count = !after && query === again.query ? again.n : PAGE;
+      const list: HandSummaryDto[] = [];
+      let full = true;
+      // One hand more than the list shows tells whether there are more.
+      while (full && list.length <= count) {
+        const q = new URLSearchParams(query);
+        const n = Math.min(ANSWER_MAX, count + 1 - list.length);
+        const last = list.at(-1) ?? after;
+        q.set('limit', String(n));
+        if (last) {
+          q.set('before', String(last.endedAt));
+          q.set('beforeId', last.id);
+        }
+        const page = await api<HandSummaryDto[]>(`/api/me/hands?${q}`, { signal });
+        list.push(...page);
+        full = page.length === n;
       }
-      const page = await api<HandSummaryDto[]>(`/api/me/hands?${q}`, { signal });
-      setMore(page.length === n);
-      return page;
+      setMore(list.length > count);
+      return list.slice(0, count);
     },
     [query, again],
   );
