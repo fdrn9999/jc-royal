@@ -24,8 +24,10 @@ const kb = Math.round(initial.reduce((n, f) => n + statSync(join(dist, 'assets',
 // the voices) lives on the sound engine every page shares, as its synthesized table sounds already do (+6 KB). The
 // recordings themselves are separate files, fetched only once a table opens. 666 since the footer's trust badges: main
 // stood at 662 (661.5), and the badges (components/TrustBadges.tsx: three icons, their links and Korean labels) are in
-// every page's footer (+3 KB); what they link to, /trust, loads on demand.
-const LIMIT_KB = 666;
+// every page's footer (+3 KB); what they link to, /trust, loads on demand. 602, down from 666, since what no first screen
+// needs left it (662 to 598 KB): the settings dialog with the table's panels and the sound engine, the arrival notices,
+// the password reset, the referral link's box and what the Academy's lessons do to their progress load on demand.
+const LIMIT_KB = 602;
 if (kb > LIMIT_KB) problems.push(`entry bundle ${kb} KB exceeds ${LIMIT_KB} KB`);
 console.log(`entry ${initial.join(' + ')}: ${kb} KB; engine in: ${engineChunks.join(', ') || '—'}`);
 if (problems.length) {

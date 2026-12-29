@@ -206,8 +206,9 @@ export const adminOpsRoutes = new Hono<AppEnv>()
   })
   /**
    * One alert and what acting on it needs, on one screen: the table as D1 has it now, the log around it (its own lines
-   * and the table's from an hour before it opened to its end), the table's other alerts then, and for an alert on the
-   * counters, the counters per minute. The room's live state is the console's rooms read (it asks the room itself).
+   * and the table's from an hour before it opened to its end), the other alerts then of the same table, tournament or
+   * whole service, and for an alert on the counters, the counters per minute. The room's live state is the console's
+   * rooms read (it asks the room itself).
    */
   .get('/monitor/alerts/:id', async (c) => {
     const id = idParam(c.req.param('id'));
@@ -221,7 +222,9 @@ export const adminOpsRoutes = new Hono<AppEnv>()
     const from = alert.openedAt - HOUR;
     const to = Math.min(alert.resolvedAt ?? now, now);
     const metricNames = alert.detail.metric ? alert.detail.metric.split('+').filter((m) => /^[a-z_]{1,32}$/.test(m)) : [];
-    const sameScope = alert.tableId ? 'a.table_id = ?2' : 'a.table_id IS NULL';
+    // An alert without a table is a tournament's (its id is in the detail) or the whole service's.
+    const tournament = alert.detail.tournament ?? null;
+    const sameScope = alert.tableId ? 'a.table_id = ?2' : `a.table_id IS NULL AND json_extract(a.detail, '$.tournament') ${tournament ? '= ?2' : 'IS NULL'}`;
     const [events, related, table, metrics, watch] = await c.env.DB.batch<Record<string, unknown>>([
       c.env.DB.prepare(
         `SELECT id, at, kind, code, severity, table_id, summary, alert_id, correlation_id FROM ops_events
@@ -231,7 +234,7 @@ export const adminOpsRoutes = new Hono<AppEnv>()
         `SELECT ${ALERT_COLUMNS} FROM ops_alerts a LEFT JOIN tables t ON t.id = a.table_id
           WHERE a.id <> ?1 AND ${sameScope} AND a.confirmed_at IS NOT NULL AND a.first_seen_at <= ?4 AND COALESCE(a.resolved_at, ?4) >= ?3
           ORDER BY a.first_seen_at DESC LIMIT 50`,
-      ).bind(id, alert.tableId, from, to),
+      ).bind(id, alert.tableId ?? tournament, from, to),
       alert.tableId
         ? c.env.DB.prepare(
             `SELECT ${MONITOR_COLUMNS},
@@ -267,19 +270,21 @@ export const adminOpsRoutes = new Hono<AppEnv>()
     const id = idParam(c.req.param('id'));
     const { handling } = await parseBody(c, OpsHandlingBodySchema);
     const row = id
-      ? await c.env.DB.prepare(`SELECT code, severity, table_id, handling FROM ops_alerts WHERE id = ?1 AND confirmed_at IS NOT NULL`)
+      ? await c.env.DB.prepare(`SELECT code, severity, table_id, json_extract(detail, '$.tournament') AS tournament, handling FROM ops_alerts WHERE id = ?1 AND confirmed_at IS NOT NULL`)
           .bind(id)
-          .first<{ code: string; severity: string; table_id: string | null; handling: string }>()
+          .first<{ code: string; severity: string; table_id: string | null; tournament: string | null; handling: string }>()
       : null;
     if (!id || !row) fail(404, 'not_found', 'alert not found');
     if (row.handling === handling) return c.json({ ok: true, changed: false });
     const now = Date.now();
-    const auditId = await audit(c, 'monitor.alert_handling', undefined, { alert: id, code: row.code, table: row.table_id, from: row.handling, to: handling });
+    const auditId = await audit(c, 'monitor.alert_handling', undefined, { alert: id, code: row.code, table: row.table_id, ...(row.tournament ? { tournament: row.tournament } : {}), from: row.handling, to: handling });
+    // A line has a column for a table only: its tournament is named in its words, as in the check's own lines.
+    const summary = `${row.tournament ? `tournament ${row.tournament}: ` : ''}handling ${row.handling} -> ${handling}`;
     await c.env.DB.batch([
       c.env.DB.prepare(`UPDATE ops_alerts SET handling = ?2, handled_at = ?3 WHERE id = ?1`).bind(id, handling, now),
       c.env.DB.prepare(
         `INSERT INTO ops_events (id, at, kind, code, severity, table_id, summary, alert_id, correlation_id) VALUES (?1, ?2, 'alert_handled', ?3, ?4, ?5, ?6, ?7, ?8)`,
-      ).bind(crypto.randomUUID(), now, row.code, row.severity, row.table_id, `handling ${row.handling} -> ${handling}`, id, auditId),
+      ).bind(crypto.randomUUID(), now, row.code, row.severity, row.table_id, summary, id, auditId),
     ]);
     c.executionCtx.waitUntil(sendToAdmins(c.env, { type: 'admin.monitor.changed', kind: 'ops', resourceId: 'alerts', revision: now }).catch(() => {}));
     return c.json({ ok: true, changed: true });

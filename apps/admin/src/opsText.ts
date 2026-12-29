@@ -5,7 +5,7 @@
  */
 import { OPS_SEVERITY_RANK, type MonitorTable, type OpsAlertDto, type OpsEventDto, type OpsSeverity } from '@jc/types';
 import type { Key } from './i18n';
-import { tableIssueLabel, type Tr } from './labels';
+import { tableIssueLabel, tnRecoveryLabel, type Tr } from './labels';
 import type { Freshness, RoomEntry } from './monitor';
 
 /** The console's levels (정보 / 주의 / 경고 / 긴급) for INFO / WARNING / ERROR / CRITICAL. */
@@ -39,6 +39,8 @@ export function opsAlertText(t: Tr, a: Pick<OpsAlertDto, 'code' | 'detail'>): st
       return t('opsATableStale');
     case 'room_issue':
       return d.issue ? tableIssueLabel(t, d.issue) : t('opsARoomIssue');
+    case 'tournament_issue':
+      return [t('opsCode_tournament_issue'), tnRecoveryLabel(t, d.issue)].filter(Boolean).join(': ');
     case 'outbox_backlog':
       return t('opsAOutboxBacklog', { n: d.n ?? 0 });
     case 'ledger_mismatch':
@@ -71,15 +73,22 @@ export function opsEventText(t: Tr, e: Pick<OpsEventDto, 'kind' | 'code' | 'summ
     return [name, sub, failed ? t('ccOutcomeFailed') : unconfirmed ? t('ccOutcomeUnconfirmed') : t('ccOutcomeOk')].filter(Boolean).join(' · ');
   }
   const what = OPS_CODE_KEYS.has(e.code) ? t(`opsCode_${e.code}` as Key) : e.code;
-  const issue = e.code === 'room_issue' ? / reports (\w+)/.exec(e.summary)?.[1] : undefined;
-  const subject = issue ? `${what}: ${tableIssueLabel(t, issue)}` : what;
+  const issue =
+    e.code === 'room_issue'
+      ? tableIssueLabel(t, / reports (\w+)/.exec(e.summary)?.[1])
+      : e.code === 'tournament_issue'
+        ? tnRecoveryLabel(t, / needs recovery: (\w+)/.exec(e.summary)?.[1])
+        : '';
+  const subject = issue ? `${what}: ${issue}` : what;
   if (e.kind === 'alert_handled') {
     const to = /-> (\w+)$/.exec(e.summary)?.[1];
     return t('opsEvHandled', { what: subject, to: to ? t(HANDLING_KEY[to as keyof typeof HANDLING_KEY] ?? 'opsHandlingNew') : '' });
   }
   return t(e.kind === 'alert_opened' ? 'opsEvOpened' : e.kind === 'alert_raised' ? 'opsEvRaised' : 'opsEvResolved', { what: subject });
 }
-const OPS_CODE_KEYS = new Set(['seated_on_closed', 'close_overdue', 'table_stale', 'room_issue', 'settlement_failed', 'recovery_failed', 'server_errors', 'delivery_failed', 'reconnect_surge', 'outbox_backlog', 'ledger_mismatch']);
+const OPS_CODE_KEYS = new Set(['seated_on_closed', 'close_overdue', 'table_stale', 'room_issue', 'tournament_issue', 'settlement_failed', 'recovery_failed', 'server_errors', 'delivery_failed', 'reconnect_surge', 'outbox_backlog', 'ledger_mismatch']);
+/** The tournament a line of the log is about, by its id. An alert has it in its detail; a line only in the api's words. */
+export const tournamentOf = (e: Pick<OpsEventDto, 'code' | 'summary'>): string | undefined => (e.code === 'tournament_issue' ? /^tournament (\w+)/.exec(e.summary)?.[1] : undefined);
 export const HANDLING_KEY = { new: 'opsHandlingNew', ack: 'opsHandlingAck', investigating: 'opsHandlingInvestigating', dismissed: 'opsHandlingDismissed' } as const satisfies Record<OpsAlertDto['handling'], Key>;
 
 // ------------------------------------------------------------------ one table's health
