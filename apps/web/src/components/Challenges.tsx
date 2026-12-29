@@ -118,7 +118,7 @@ function Item({ tr, c, at }: { tr: Tr; c: ChallengeDto; at: (ms: number) => stri
 
 /** The Me page's card: this day's and this week's challenges, what was completed so far, and the latest ones. */
 export function ChallengesCard() {
-  const { locale } = useI18n();
+  const { t, locale } = useI18n();
   const tr = translate(locale);
   const [data, setData] = useState<ChallengesDto | null>(null);
   const [failed, setFailed] = useState(false);
@@ -164,6 +164,7 @@ export function ChallengesCard() {
           failed ? <LoadFailed className="py-6" onRetry={() => void load()} /> : <p className="text-sm text-ink-400">{tr('loading')}</p>
         ) : (
           <>
+            {failed && <p className="text-sm text-danger" role="alert">{t('common.loadFailed')}</p>}
             <div className="grid grid-cols-1 gap-4 lg:grid-cols-2">
               {data.periods.map((p) => (
                 <section key={p.period} aria-labelledby={`challenges-${p.period}`} data-testid={`challenges-${p.period}`}>

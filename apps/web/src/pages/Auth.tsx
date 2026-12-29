@@ -15,6 +15,8 @@ export function LoginPage() {
   const { t, err } = useI18n();
   const { setMe } = useAuth();
   const { state } = useLocation();
+  // The page asked for goes along to the sign-up and reset pages; that the password was just changed (`reset`) is said here.
+  const onward = state?.from ? { from: state.from } : null;
   const [email, setEmail] = useState('');
   const [password, setPassword] = useState('');
   const [remember, setRemember] = useState(() => {
@@ -57,14 +59,19 @@ export function LoginPage() {
           </span>
         </label>
         {error && <p role="alert" className="rounded-lg border border-danger/40 bg-danger/10 px-3 py-2 text-sm text-[#f3b0b2]">{error}</p>}
+        {!error && state?.reset && (
+          <p role="status" className="rounded-lg border border-gold-500/30 bg-gold-500/5 px-3 py-2 text-sm text-gold-300" data-testid="reset-done">
+            {t('auth.resetDone')}
+          </p>
+        )}
         <Button type="submit" size="lg" loading={busy}>
           {t('auth.login')}
         </Button>
         <div className="flex items-center justify-between text-sm">
-          <Link to="/register" state={state} className="jc-tap -my-2.5 inline-flex min-h-10 items-center text-gold-300 hover:underline">
+          <Link to="/register" state={onward} className="jc-tap -my-2.5 inline-flex min-h-10 items-center text-gold-300 hover:underline">
             {t('nav.register')}
           </Link>
-          <Link to="/reset" state={state} className="jc-tap -my-2.5 inline-flex min-h-10 items-center text-ink-300 hover:text-ivory">
+          <Link to="/reset" state={onward} className="jc-tap -my-2.5 inline-flex min-h-10 items-center text-ink-300 hover:text-ivory">
             {t('auth.forgot')}
           </Link>
         </div>

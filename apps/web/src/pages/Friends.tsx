@@ -777,10 +777,15 @@ function Conversation({ userId }: { userId: string }) {
   async function older() {
     const first = msgs[0];
     if (!first) return;
-    const r = await api<ConversationDto>(`/api/dm/${userId}?beforeSeq=${first.seq}`);
-    scroll.current = { kind: 'keep', height: (box.current?.scrollHeight ?? 0) - (box.current?.scrollTop ?? 0) };
-    merge(r.messages);
-    setConv((c) => (c ? { ...c, hasMore: r.hasMore } : c));
+    setError(null);
+    try {
+      const r = await api<ConversationDto>(`/api/dm/${userId}?beforeSeq=${first.seq}`);
+      scroll.current = { kind: 'keep', height: (box.current?.scrollHeight ?? 0) - (box.current?.scrollTop ?? 0) };
+      merge(r.messages);
+      setConv((c) => (c ? { ...c, hasMore: r.hasMore } : c));
+    } catch (x) {
+      setError(err(x instanceof ApiError ? x.code : null));
+    }
   }
 
   async function send(e: FormEvent) {

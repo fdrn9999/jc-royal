@@ -202,6 +202,15 @@ function BotStyleInfo({ style }: { style: BotStyle }) {
   );
 }
 
+/** What became of a request: done, or why not, as an error to the eye and to a screen reader. */
+export interface Result {
+  ok: boolean;
+  text: string;
+}
+export function ResultLine({ result }: { result: Result | null }) {
+  return result && <p className={cx('text-sm', result.ok ? 'text-gold-300' : 'text-danger')} role={result.ok ? 'status' : 'alert'}>{result.text}</p>;
+}
+
 /**
  * A player's name card: friend request / accept / message, block, and optionally a report button and (at a table)
  * a device-local mute for that player's table chat. Staff cannot be blocked, and the super admin cannot be reported
@@ -211,7 +220,7 @@ export function PlayerCard({ user, onClose, onReport, newTab, chatMute, hud }: {
   const { t, err } = useI18n();
   const { me } = useAuth();
   const [rel, setRel] = useState<RelationKind | null>(null);
-  const [note, setNote] = useState<string | null>(null);
+  const [note, setNote] = useState<Result | null>(null);
   const [busy, setBusy] = useState(false);
   const [confirmBlock, setConfirmBlock] = useState(false);
   const muted = useMuted(me?.id);
@@ -237,7 +246,7 @@ export function PlayerCard({ user, onClose, onReport, newTab, chatMute, hud }: {
       await fn();
       void refreshUnread();
     } catch (x) {
-      setNote(err(x instanceof ApiError ? x.code : null));
+      setNote({ ok: false, text: err(x instanceof ApiError ? x.code : null) });
     } finally {
       setBusy(false);
     }
@@ -248,11 +257,11 @@ export function PlayerCard({ user, onClose, onReport, newTab, chatMute, hud }: {
       if (rel === 'incoming') {
         await api(`/api/friends/${user.id}/accept`, { body: {} });
         setRel('friend');
-        setNote(t('friends.nowFriends', { name: user.nickname }));
+        setNote({ ok: true, text: t('friends.nowFriends', { name: user.nickname }) });
       } else {
         const r = await api<FriendRequestResultDto>('/api/friends/requests', { body: { userId: user.id } });
         setRel(r.status === 'accepted' ? 'friend' : 'outgoing');
-        setNote(t(r.status === 'accepted' ? 'friends.nowFriends' : 'friends.sent', { name: user.nickname }));
+        setNote({ ok: true, text: t(r.status === 'accepted' ? 'friends.nowFriends' : 'friends.sent', { name: user.nickname }) });
       }
     });
   const block = () =>
@@ -261,14 +270,14 @@ export function PlayerCard({ user, onClose, onReport, newTab, chatMute, hud }: {
       await blockUser(user.id);
       setRel('blocked');
       setConfirmBlock(false);
-      setNote(t('block.done', { name: user.nickname }));
+      setNote({ ok: true, text: t('block.done', { name: user.nickname }) });
     });
   const unblock = () =>
     run(async () => {
       if (!user) return;
       await unblockUser(user.id);
       setRel('none');
-      setNote(t('block.undone', { name: user.nickname }));
+      setNote({ ok: true, text: t('block.undone', { name: user.nickname }) });
     });
   const self = !!user && user.id === me?.id;
   const isMuted = !!user && muted.has(user.id);
@@ -294,8 +303,9 @@ export function PlayerCard({ user, onClose, onReport, newTab, chatMute, hud }: {
             </Suspense>
           )}
           {hud && self && <p className="text-xs text-ink-400" data-testid="hud-self-note">{t('hud.selfNote')}</p>}
-          {note && <p className="text-sm text-gold-300" role="status">{note}</p>}
           {confirmBlock && <BlockConfirm name={user.nickname} busy={busy} onConfirm={block} onCancel={() => setConfirmBlock(false)} />}
+          {/* Under the question: a block that failed is said by the button to press again. */}
+          <ResultLine result={note} />
           <div className="flex flex-wrap justify-end gap-2">
             {onReport && !self && user.role !== 'super_admin' && (
               <Button variant="ghost" className="mr-auto text-[#f0a0a2]" onClick={onReport} data-testid="player-report">

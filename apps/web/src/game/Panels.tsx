@@ -690,8 +690,8 @@ function SettingsSyncLine() {
   );
 }
 
-/** Sound, table look and language; from the header it also offers logout (`onLogout`), at a table its invite link (`top`). */
-export function SettingsModal({ open, onClose, onLogout, top }: { open: boolean; onClose: () => void; onLogout?: () => void; top?: ReactNode }) {
+/** Sound, table look and language; from the header it also offers logout (`onLogout`; `loggingOut` while it runs), at a table its invite link (`top`). */
+export function SettingsModal({ open, onClose, onLogout, loggingOut, top }: { open: boolean; onClose: () => void; onLogout?: () => void; loggingOut?: boolean; top?: ReactNode }) {
   const { t, locale } = useI18n();
   const { me, chooseLocale } = useAuth();
   const prefs = usePrefs();
@@ -902,7 +902,7 @@ export function SettingsModal({ open, onClose, onLogout, top }: { open: boolean;
         {onLogout && (
           <>
             <div className="jc-divider" />
-            <Button variant="outline" className="w-full" onClick={onLogout} data-testid="settings-logout">
+            <Button variant="outline" className="w-full" onClick={onLogout} loading={loggingOut} data-testid="settings-logout">
               {t('nav.logout')}
             </Button>
           </>

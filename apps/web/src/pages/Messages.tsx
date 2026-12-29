@@ -2,7 +2,7 @@ import type { MessageDto } from '@jc/types';
 import { Badge, Button, Empty, formatDate } from '@jc/ui';
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { LoadFailed, Loading } from '../components/Loading';
-import { api } from '../lib/api';
+import { api, ApiError } from '../lib/api';
 import { useI18n, type MsgKey } from '../lib/i18n';
 import { coalesced, onRealtimeResync, useRealtime } from '../lib/realtime';
 import { refreshUnread } from '../lib/unread';
@@ -10,10 +10,12 @@ import { refreshUnread } from '../lib/unread';
 const tone = { system: 'neutral', event: 'green', sanction: 'red', notice: 'gold', admin: 'blue' } as const;
 
 export function MessagesPage() {
-  const { t, locale } = useI18n();
+  const { t, err, locale } = useI18n();
   const [list, setList] = useState<MessageDto[] | null>(null);
   const [open, setOpen] = useState<string | null>(null);
   const [failed, setFailed] = useState(false);
+  // A change that was not saved, said where it was asked for: at the top ('all') or in the message (its id).
+  const [error, setError] = useState<{ at: string; text: string } | null>(null);
   const fetchList = useCallback(async () => {
     setFailed(false);
     try {
@@ -51,18 +53,36 @@ export function MessagesPage() {
 
   async function expand(m: MessageDto) {
     setOpen((o) => (o === m.id ? null : m.id));
+    setError(null);
     if (!m.readAt) {
-      await api(`/api/messages/${m.id}/read`, { body: {} });
+      // Not saved: the dot stays, and the next opening sends it again.
+      const saved = await api(`/api/messages/${m.id}/read`, { body: {} }).then(() => true, () => false);
+      if (!saved) return;
       setList((l) => l?.map((x) => (x.id === m.id ? { ...x, readAt: Date.now() } : x)) ?? null);
       void refreshUnread();
     }
   }
+  /** Saves a change and shows it, then reads the list again. */
+  async function change(at: string, save: () => Promise<unknown>, shown: (l: MessageDto[]) => MessageDto[]) {
+    setError(null);
+    try {
+      await save();
+      setList((l) => l && shown(l));
+    } catch (x) {
+      setError({ at, text: err(x instanceof ApiError ? x.code : null) });
+    }
+    await load();
+  }
+  const readAll = () => change('all', () => api('/api/messages/read-all', { body: {} }), (l) => l.map((x) => (x.readAt ? x : { ...x, readAt: Date.now() })));
+  const remove = (id: string) => change(id, () => api(`/api/messages/${id}`, { method: 'DELETE' }), (l) => l.filter((x) => x.id !== id));
+  const said = (at: string) => error?.at === at && <p className="text-sm text-danger" role="alert">{error.text}</p>;
   return (
     <div className="flex flex-col gap-5">
       <div className="flex items-center justify-between">
         <h1 className="text-xl font-bold text-ivory sm:text-2xl">{t('msg.title')}</h1>
-        <Button size="sm" variant="subtle" className="min-h-10" onClick={async () => { await api('/api/messages/read-all', { body: {} }); await load(); }}>{t('msg.readAll')}</Button>
+        <Button size="sm" variant="subtle" className="min-h-10" onClick={() => void readAll()}>{t('msg.readAll')}</Button>
       </div>
+      {said('all')}
       <p className="text-xs text-ink-400">{t('msg.oneWay')}</p>
       {!list ? failed ? <LoadFailed onRetry={() => void load()} /> : <Loading /> : list.length === 0 ? <Empty>{t('msg.empty')}</Empty> : (
         <ul className="jc-panel divide-y divide-white/5 overflow-hidden">
@@ -79,7 +99,8 @@ export function MessagesPage() {
                   <div className="mb-2 text-xs text-ink-400">{t('msg.from')}: {m.fromAdmin ?? t('msg.system')}</div>
                   <p className="whitespace-pre-wrap break-words text-sm text-ink-100">{m.body}</p>
                   <div className="mt-3 text-right">
-                    <Button size="sm" variant="ghost" onClick={async () => { await api(`/api/messages/${m.id}`, { method: 'DELETE' }); await load(); }}>{t('msg.delete')}</Button>
+                    {said(m.id)}
+                    <Button size="sm" variant="ghost" onClick={() => void remove(m.id)}>{t('msg.delete')}</Button>
                   </div>
                 </div>
               )}
