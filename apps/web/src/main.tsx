@@ -124,6 +124,8 @@ const loadRegister = () => import('./pages/Register');
 const loadReset = () => import('./pages/Reset');
 /** The advanced (GTO) course is its own chunk: the beginner academy never fetches it. */
 const loadGto = () => import('./academy/gto/routes');
+/** The course on the member's own hands reads the hand history as well, so it is a chunk of its own too. */
+const loadGtoMine = () => import('./academy/gto/mine');
 
 /**
  * The table (its scene, layout, cues and controls) loads on demand as well, so sign-in and the lobby come up sooner.
@@ -365,6 +367,8 @@ const router = createBrowserRouter([
               { path: 'hands', element: onDemand(loadGto, 'GtoHandsPage') },
               { path: 'glossary', element: onDemand(loadGto, 'GtoGlossaryPage') },
               { path: 'review', element: onDemand(loadGto, 'GtoReviewPage') },
+              { path: 'mine', element: onDemand(loadGtoMine, 'GtoMinePage') },
+              { path: 'mine/:id', element: onDemand(loadGtoMine, 'GtoMineHandPage') },
               { path: ':module', element: onDemand(loadGto, 'GtoModulePage') },
             ],
           },
