@@ -18,9 +18,10 @@ function sql(command: string) {
 const DAY = 86_400_000;
 const shot = (name: string) => `test-results/me-numbers-${name}.png`;
 /**
- * The figures are drawn in the device's own monospace font (the app names JetBrains Mono but doesn't load it). Windows
- * has Consolas, 0.55em a digit; phones, Macs and Linux have 0.6em (Droid Sans Mono, SF Mono, Menlo, DejaVu Sans Mono).
- * Courier New and Liberation Mono are 0.6em as well, so the page is measured the way a phone draws it on any machine.
+ * The figures are drawn in JetBrains Mono, 0.6em a digit. Until it is there, and where it can't be loaded, the device's
+ * own monospace font draws them: 0.6em on phones, Macs and Linux (Droid Sans Mono, SF Mono, Menlo, DejaVu Sans Mono),
+ * 0.55em in Consolas on Windows. Courier New and Liberation Mono are 0.6em as well, so the page is measured the way a
+ * phone draws it on any machine, with or without the web font.
  */
 const PHONE_MONO = `:root { --font-mono: 'Courier New', 'Liberation Mono', 'DejaVu Sans Mono', monospace; }`;
 

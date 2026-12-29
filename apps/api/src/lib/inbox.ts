@@ -11,7 +11,9 @@ import {
 } from '@jc/types';
 import type { Context } from 'hono';
 import type { AppEnv } from '../env';
+import { errorText } from './log';
 import { realtimeToUsers } from './realtime';
+import { visibleSql } from './tournament';
 
 /**
  * The notification inbox as the member reads it (packages/types/src/inbox.ts): their own rows of `notifications`, and
@@ -79,7 +81,7 @@ const STATE_SQL = `CASE x.kind
     WHEN 'tournament_start' THEN COALESCE((SELECT CASE status WHEN 'running' THEN 'open' ELSE 'done' END FROM tournaments WHERE id = x.ref), 'expired')
     WHEN 'tournament_invite' THEN COALESCE((SELECT CASE
         WHEN EXISTS (SELECT 1 FROM tournament_entries e WHERE e.tournament_id = t.id AND e.user_id = ?1 AND e.status NOT IN ('unregistered', 'dropped')) THEN 'done'
-        WHEN t.status = 'registering' AND (SELECT COUNT(*) FROM tournament_entries e WHERE e.tournament_id = t.id AND e.status = 'registered') < t.capacity THEN 'open'
+        WHEN t.status = 'registering' AND ${visibleSql('t', '?1')} AND (SELECT COUNT(*) FROM tournament_entries e WHERE e.tournament_id = t.id AND e.status = 'registered') < t.capacity THEN 'open'
         ELSE 'expired' END FROM tournaments t WHERE t.id = x.ref), 'expired')
     WHEN 'friend_table' THEN CASE WHEN x.at > ?2 - ${INBOX_INVITE_TTL_MS}
       AND EXISTS (SELECT 1 FROM tables t WHERE t.id = x.ref AND t.status = 'open' AND t.entry_blocked = 0 AND t.is_private = 0)
@@ -290,6 +292,6 @@ export async function inboxSignIn(c: Context<AppEnv>, userId: string, sessionId:
       .run();
     if (r.meta.changes && !known) realtimeToUsers(c, [userId], { scope: 'user', type: 'notification.changed' });
   } catch (e) {
-    console.warn('inbox sign-in not saved', e instanceof Error ? e.message : String(e));
+    console.warn('inbox sign-in not saved', errorText(e));
   }
 }

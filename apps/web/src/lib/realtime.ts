@@ -1,5 +1,6 @@
 import { useEffect, useRef, useSyncExternalStore } from 'react';
-import { REALTIME_CLOSE, RealtimeEventSchema, type RealtimeEventOf, type RealtimeEventType, type RealtimeTopic } from '@jc/types';
+import { REALTIME_CLOSE, type RealtimeEvent, type RealtimeEventOf, type RealtimeEventType, type RealtimeTopic } from '@jc/types';
+import { reportWebError } from './webErrors';
 
 /**
  * The page's one realtime socket (GET /ws/realtime, docs/REALTIME.md), shared by every screen of this tab and opened for
@@ -17,6 +18,7 @@ const BACKOFF_MS = [1_000, 2_000, 5_000, 10_000, 20_000, 30_000];
 /** A socket refused before it opened has the account read at most this often. */
 const SIGN_IN_CHECK_MS = 60_000;
 
+type Frame = { t?: string; e?: unknown };
 type Handler = (e: never) => void;
 const handlers = new Map<RealtimeEventType, Set<Handler>>();
 const resyncs = new Set<() => void>();
@@ -42,6 +44,30 @@ let parked = false;
 let onSignedOut: (() => void) | null = null;
 let checkedAt = 0;
 
+/** The event, when it is one this page can take. */
+type Check = (e: unknown) => RealtimeEvent | undefined;
+/**
+ * Only an event's outline, for a page that could not load the check: offline just then, or after a deploy, when the files
+ * a page opened before it named are gone. The hub checks every event with the same schema before it sends it.
+ */
+const outline: Check = (e) => {
+  const { eventId, type } = (e ?? {}) as Partial<RealtimeEvent>;
+  return typeof eventId === 'string' && typeof type === 'string' ? (e as RealtimeEvent) : undefined;
+};
+/** The check of events. It loads beside the first socket; one that did not load is asked for again with the next. */
+let check: Check | undefined;
+let loading: Promise<void> | undefined;
+const loadCheck = () =>
+  (loading ??= import('./realtimeCheck').then(
+    (m) => void (check = (e) => m.RealtimeEventSchema.safeParse(e).data),
+    (e: unknown) => {
+      loading = undefined;
+      check = outline;
+      console.error('[realtime] the check of events did not load', e);
+      reportWebError();
+    },
+  ));
+
 const setStatus = (s: RealtimeStatus) => {
   if (status === s) return;
   status = s;
@@ -63,17 +89,26 @@ function connect(g: number) {
   }
   ws = s;
   let opened = false;
+  const checkThere = loadCheck();
   s.onmessage = (ev) => {
     if (g !== gen) return;
     clearTimeout(pongWait);
-    let frame: { t?: string; e?: unknown };
+    let frame: Frame;
     try {
-      frame = JSON.parse(String(ev.data)) as typeof frame;
+      frame = JSON.parse(String(ev.data)) as Frame;
     } catch {
       return;
     }
+    if (frame.t === 'hello') opened = true;
+    // Until the check is there, what arrives waits for it in order, `hello` too: the screens go on as without a socket.
+    if (check) take(frame, check);
+    else void checkThere.then(() => take(frame, check!));
+  };
+  const take = (frame: Frame, checked: Check) => {
+    if (g !== gen) return;
     if (frame.t === 'hello') {
-      opened = true;
+      // Closed again while this waited.
+      if (ws !== s) return;
       attempt = 0;
       setStatus('open');
       sendTopics();
@@ -83,10 +118,9 @@ function connect(g: number) {
       return;
     }
     if (frame.t !== 'event') return;
-    const parsed = RealtimeEventSchema.safeParse(frame.e);
+    const e = checked(frame.e);
     // An event this page does not know (a newer server) is left alone.
-    if (!parsed.success) return;
-    const e = parsed.data;
+    if (!e) return;
     if (seenSet.has(e.eventId)) return;
     seenSet.add(e.eventId);
     seen.push(e.eventId);

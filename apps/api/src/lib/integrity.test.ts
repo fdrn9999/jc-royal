@@ -156,13 +156,20 @@ function fakeD1(db: SqliteDb) {
   return { prepare: (sql: string) => new Stmt(sql), batch: async (stmts: Stmt[]) => stmts.map((s) => exec(s.sql, s.params)) } as unknown as D1Database;
 }
 let stored = 0;
-function store(db: SqliteDb, table: string, at: number, seats: Seat[]) {
+/** A hand as the game worker records it: its big blind on every player's row (`row`) and in its log (`log`). */
+function store(db: SqliteDb, table: string, at: number, seats: Seat[], { row = BB, log = BB }: { row?: number | null; log?: number | null } = {}) {
   const id = `s${++stored}`;
-  db.prepare(`INSERT INTO hands (id, table_id, hand_number, started_at, ended_at, board, pot_total, engine_version, event_log) VALUES (?1, ?2, ?3, ?4, ?4, '[]', 0, 'test', '[]')`).run(id, table, stored, at);
+  db.prepare(`INSERT INTO hands (id, table_id, hand_number, started_at, ended_at, board, pot_total, engine_version, event_log) VALUES (?1, ?2, ?3, ?4, ?4, '[]', 0, 'test', ?5)`).run(
+    id,
+    table,
+    stored,
+    at,
+    JSON.stringify({ actions: [], blinds: log === null ? null : { sb: log / 2, bb: log } }),
+  );
   seats.forEach(([u, net, sd], i) =>
     db
-      .prepare(`INSERT INTO hand_players (hand_id, user_id, seat_index, hole_cards, stack_start, stack_end, net, won, went_to_showdown, ended_at) VALUES (?1, ?2, ?3, '[]', 1000, 1000 + ?4, ?4, 0, ?5, ?6)`)
-      .run(id, u, i, net, sd ? 1 : 0, at),
+      .prepare(`INSERT INTO hand_players (hand_id, user_id, seat_index, hole_cards, stack_start, stack_end, net, won, went_to_showdown, ended_at, big_blind) VALUES (?1, ?2, ?3, '[]', 1000, 1000 + ?4, ?4, 0, ?5, ?6, ?7)`)
+      .run(id, u, i, net, sd ? 1 : 0, at, row),
   );
   return id;
 }
@@ -205,6 +212,41 @@ describe('the integrity page’s reading of D1', () => {
     const again = await integrityPair(fakeD1(db), 'a', 'b', 7, NOW);
     const { fromUser, toUser, review, ...listed } = shared.pairs[0]!;
     expect(again).toEqual({ since: NOW - 7 * DAY, pair: listed });
+    expect(await integrityPair(fakeD1(db), 'a', 'c', 7, NOW)).toBeNull();
+  });
+
+  it('judges a hand by the blinds it was played with, whatever the table’s are now', async () => {
+    const db = database();
+    const blinds = (bb: number) => db.prepare(`UPDATE tables SET small_blind = ?1 / 2, big_blind = ?1 WHERE id = 'cash'`).run(bb);
+    const read = async () => {
+      const { pairs } = await integrity(fakeD1(db), 7, NOW);
+      const one = await integrityPair(fakeD1(db), 'a', 'b', 7, NOW);
+      return { list: pairs.map((p) => [p.from, p.to, p.dumps, p.flowBb, p.hands[0]!.bb]), review: one && [one.pair.dumps, one.pair.flowBb] };
+    };
+    // Three folds of 250 chips at 5/10, 25 big blinds each: a sign, and still the same one once the table plays 25/50.
+    times(3, (i) => store(db, 'cash', NOW - DAY - i * 60_000, [['a', -250], ['b', 250]]));
+    const signed = { list: [['a', 'b', 3, 75, 25]], review: [3, 75] };
+    expect(await read()).toEqual(signed);
+    blinds(50);
+    expect(await read()).toEqual(signed);
+    // Three folds of 250 chips at 25/50, 5 big blinds each: none, also once the table is back at 5/10.
+    times(3, (i) => store(db, 'cash', NOW - DAY - i * 60_000, [['b', -250], ['c', 250]], { row: 50, log: 50 }));
+    expect(await read()).toEqual(signed);
+    blinds(BB);
+    expect(await read()).toEqual(signed);
+  });
+
+  it('takes the blind from the hand’s log when its rows hold none, and leaves out a hand that has none anywhere', async () => {
+    const db = database();
+    db.prepare(`UPDATE tables SET small_blind = 25, big_blind = 50 WHERE id = 'cash'`).run();
+    times(3, (i) => store(db, 'cash', NOW - DAY - i * 60_000, [['a', -250], ['b', 250]], { row: null }));
+    times(3, (i) => store(db, 'cash', NOW - DAY - i * 60_000, [['a', -5_000], ['c', 5_000]], { row: null, log: null }));
+    const unread = store(db, 'cash', NOW - DAY, [['a', -5_000], ['c', 5_000]], { row: null });
+    db.prepare(`UPDATE hands SET event_log = 'not a log' WHERE id = ?1`).run(unread);
+    const out = await integrity(fakeD1(db), 7, NOW);
+    expect(out.pairs.map((p) => [p.from, p.to, p.shared, p.dumps, p.flowBb])).toEqual([['a', 'b', 3, 3, 75]]);
+    expect(out.hands).toBe(3);
+    expect((await integrityPair(fakeD1(db), 'a', 'b', 7, NOW))?.pair).toMatchObject({ shared: 3, dumps: 3, flowBb: 75 });
     expect(await integrityPair(fakeD1(db), 'a', 'c', 7, NOW)).toBeNull();
   });
 

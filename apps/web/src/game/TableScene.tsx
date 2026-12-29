@@ -268,6 +268,7 @@ export const TableScene = memo(function TableScene({
   huntPhase = null,
   onHunt,
   showOnCards = false,
+  showLocked = false,
   reactions,
   chats,
   notes,
@@ -308,6 +309,8 @@ export const TableScene = memo(function TableScene({
   onHunt?: () => void;
   /** The show-card buttons lie on my cards instead of above them (a short screen keeps no room there: short.ts). */
   showOnCards?: boolean;
+  /** Not in step with the room (useTableSocket's `synced`): a card shown now would be lost. */
+  showLocked?: boolean;
   /** Quick reactions showing now (the real table only), each at its sender's seat while that player still sits there. */
   reactions?: SeatReaction[];
   /** Chat lines showing as speech bubbles now (the real table only), per seat index of the player who wrote them. */
@@ -599,6 +602,7 @@ export const TableScene = memo(function TableScene({
               onPick={onSeatClick && seat.userId && (pickSelf || seat.seatIndex !== mySeat) ? handlersOf(seat.seatIndex).pick : undefined}
               onShow={onShow && seat.seatIndex === mySeat && s.you.canShow ? show : undefined}
               showOver={showOnCards}
+              showLocked={seat.seatIndex === mySeat && showLocked}
               reveal={spots?.get(seat.seatIndex) ?? null}
               reaction={seat.userId ? reactions?.find((r) => r.seatIndex === seat.seatIndex && r.userId === seat.userId) : null}
               chat={seat.userId ? (chats?.get(seat.seatIndex) ?? null) : null}

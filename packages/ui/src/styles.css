@@ -10,7 +10,8 @@
 @theme {
   --font-sans: 'Pretendard Variable', Pretendard, 'Noto Sans KR', system-ui, -apple-system, 'Segoe UI', sans-serif;
   --font-display: 'Cinzel', 'Times New Roman', serif;
-  --font-mono: 'JetBrains Mono', ui-monospace, 'SFMono-Regular', Menlo, monospace;
+  /* The system's own until JetBrains Mono is there. It has no Hangul: Korean words among the figures are Pretendard. */
+  --font-mono: 'JetBrains Mono', ui-monospace, 'SFMono-Regular', Menlo, Consolas, 'Roboto Mono', 'Droid Sans Mono', 'DejaVu Sans Mono', 'Pretendard Variable', Pretendard, monospace;
 
   --color-ink-950: #050506;
   --color-ink-900: #0a0b0d;

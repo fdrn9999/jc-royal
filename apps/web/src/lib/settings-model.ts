@@ -13,7 +13,7 @@ import {
   SETTINGS_FAV_MAX,
   SYNCED_PREF_DEFAULTS,
   SYNCED_PREF_KEYS,
-  SyncedPrefsSchema,
+  syncedPrefOk,
   type SettingsDto,
   type SyncedPrefKey,
   type SyncedPrefs,
@@ -53,7 +53,7 @@ const time = (x: unknown): x is number => typeof x === 'number' && Number.isFini
 export function cleanPrefs(raw: unknown): Partial<SyncedPrefs> {
   const out: Partial<Record<SyncedPrefKey, unknown>> = {};
   if (!obj(raw)) return {};
-  for (const [k, v] of Object.entries(raw)) if (isKey(k) && SyncedPrefsSchema.shape[k].safeParse(v).success) out[k] = v;
+  for (const [k, v] of Object.entries(raw)) if (isKey(k) && syncedPrefOk(k, v)) out[k] = v;
   return out as Partial<SyncedPrefs>;
 }
 
@@ -79,7 +79,7 @@ export function parseAccount(raw: string | null): AccountSettings {
     const pending: Pending = { prefs: {}, fav: {} };
     if (obj(v.pending) && obj(v.pending.prefs))
       for (const [k, c] of Object.entries(v.pending.prefs))
-        if (isKey(k) && obj(c) && time(c.at) && SyncedPrefsSchema.shape[k].safeParse(c.v).success) (pending.prefs as Record<string, unknown>)[k] = { v: c.v, at: c.at };
+        if (isKey(k) && obj(c) && time(c.at) && syncedPrefOk(k, c.v)) (pending.prefs as Record<string, unknown>)[k] = { v: c.v, at: c.at };
     if (obj(v.pending) && obj(v.pending.fav))
       for (const [id, c] of Object.entries(v.pending.fav)) if (tableId(id) && obj(c) && typeof c.on === 'boolean' && time(c.at)) pending.fav[id] = { on: c.on, at: c.at };
     const legacy = obj(v.legacy) ? { prefs: cleanPrefs(v.legacy.prefs), fav: favIds(v.legacy.fav) } : null;

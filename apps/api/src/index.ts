@@ -3,6 +3,7 @@ import { Hono, type Context } from 'hono';
 import type { AppEnv, Env } from './env';
 import { countingD1, type D1Counts } from './lib/d1-stats';
 import { housekeeping } from './lib/housekeeping';
+import { errorText, routeText } from './lib/log';
 import { flushPush } from './lib/notify';
 import { watchOps } from './lib/ops-watch';
 import { flushRealtimeOutbox } from './lib/realtime';
@@ -120,7 +121,7 @@ app.onError((err, c) => {
     if (err.status >= 500 && err.code !== 'maintenance') countOps(c, 'api_error');
     return c.json({ error: { code: err.code, message: err.message, ...(err.details ? { details: err.details } : {}) } }, err.status);
   }
-  console.error('unhandled', err instanceof Error ? err.message : String(err));
+  console.error('unhandled', routeText(c), errorText(err));
   countOps(c, 'api_error');
   return c.json({ error: { code: 'internal', message: 'internal error' } }, 500);
 });
@@ -144,26 +145,26 @@ export default {
         const rt = await flushRealtimeOutbox(env, { limit: 50 });
         if (rt.claimed || rt.dropped) console.log('realtime outbox', JSON.stringify(rt));
       } catch (e) {
-        console.error('realtime outbox failed', e instanceof Error ? e.message : String(e));
+        console.error('realtime outbox failed', errorText(e));
       }
       try {
         const sent = await flushPush(env, { limit: 50 });
         if (sent.claimed) console.log('push outbox', JSON.stringify(sent));
       } catch (e) {
         failed = e;
-        console.error('push outbox failed', e instanceof Error ? e.message : String(e));
+        console.error('push outbox failed', errorText(e));
       }
       try {
         const ops = await watchOps(env);
         if (ops.changes) console.log('ops watch', JSON.stringify(ops));
       } catch (e) {
-        console.error('ops watch failed', e instanceof Error ? e.message : String(e));
+        console.error('ops watch failed', errorText(e));
       }
       try {
         const started = await retryStarts(env, ctx);
         if (started.length) console.log('tournaments started', JSON.stringify(started));
       } catch (e) {
-        console.error('tournament start retry failed', e instanceof Error ? e.message : String(e));
+        console.error('tournament start retry failed', errorText(e));
       }
     } else {
       const step = async (name: string, run: () => Promise<unknown>) => {
@@ -171,7 +172,7 @@ export default {
           console.log(name, JSON.stringify(await run()));
         } catch (e) {
           failed ??= e;
-          console.error(`${name} failed`, e instanceof Error ? e.message : String(e));
+          console.error(`${name} failed`, errorText(e));
         }
       };
       await step('stats rollup', () => rollup(env.DB, { maxChunks: 12 }));

@@ -11,6 +11,7 @@ import {
 } from '@jc/types';
 import type { AppEnv, Env } from '../env';
 import { INTERNAL_HEADER } from '../routes/tables';
+import { errorText } from './log';
 import type { SignOutScope } from './presence';
 
 /**
@@ -26,11 +27,18 @@ import type { SignOutScope } from './presence';
  * least once: a page that gets one twice handles it once (its eventId).
  */
 
+/**
+ * How long a hub may take to answer. One that never does counts as one that could not be reached, so the minute cron goes
+ * on to its other work, and two calls one after another end within the claim of an outbox run (OUTBOX_LEASE_MS).
+ */
+const HUB_TIMEOUT_MS = 10_000;
+
 const hubFetch = (env: Env, shard: number, op: 'publish' | 'publish-batch' | 'revoke', body: unknown): Promise<Response> =>
   env.REALTIME.get(env.REALTIME.idFromName(realtimeHubName(shard))).fetch(`https://realtime/${op}`, {
     method: 'POST',
     headers: { [INTERNAL_HEADER]: env.INTERNAL_SECRET, 'content-type': 'application/json' },
     body: JSON.stringify(body),
+    signal: AbortSignal.timeout(HUB_TIMEOUT_MS),
   });
 
 const hubPost = async (env: Env, shard: number, op: 'publish' | 'revoke', body: unknown): Promise<void> => {
@@ -78,11 +86,11 @@ async function settle(env: Env, calls: Promise<void>[], what: string) {
 /** In the background of a request, after its write: never throws, never delays the response. */
 export function realtimeToUsers(c: Context<AppEnv>, userIds: readonly string[], e: PersonalRealtimeEvent) {
   if (userIds.length === 0) return;
-  c.executionCtx.waitUntil(sendToUsers(c.env, userIds, e).catch((err) => console.warn('realtime publish failed', e.type, String(err))));
+  c.executionCtx.waitUntil(sendToUsers(c.env, userIds, e).catch((err) => console.warn('realtime publish failed', e.type, errorText(err))));
 }
 
 export function realtimeToAll(c: Context<AppEnv>, e: PublicRealtimeEvent) {
-  c.executionCtx.waitUntil(sendToAll(c.env, e).catch((err) => console.warn('realtime publish failed', e.type, String(err))));
+  c.executionCtx.waitUntil(sendToAll(c.env, e).catch((err) => console.warn('realtime publish failed', e.type, errorText(err))));
 }
 
 /**
@@ -109,7 +117,7 @@ export function outboxToAll(e: PublicRealtimeEvent, now = Date.now()): RealtimeO
 type Outgoing = { id: string; users: readonly string[] | null; event: unknown };
 type BatchItem = { event: unknown; users?: string[] };
 
-const errorText = (e: unknown) => (e instanceof Error ? e.message : String(e)).slice(0, 200);
+const reason = (e: unknown) => errorText(e).slice(0, 200);
 
 /**
  * Sends outbox events, one call a hub for all of them (/publish-batch), and gives back why the ones that failed did: a
@@ -152,7 +160,7 @@ export async function publishOutbox(env: Env, rows: readonly Outgoing[]): Promis
                 part.map((p) =>
                   hubPost(env, shard, 'publish', p.item).then(
                     () => 0,
-                    (e: unknown) => errorText(e),
+                    (e: unknown) => reason(e),
                   ),
                 ),
               );
@@ -164,7 +172,7 @@ export async function publishOutbox(env: Env, rows: readonly Outgoing[]): Promis
             }
             results = ((await res.json()) as { results?: unknown[] }).results;
           } catch (e) {
-            for (const p of part) if (!failed.has(p.id)) failed.set(p.id, errorText(e));
+            for (const p of part) if (!failed.has(p.id)) failed.set(p.id, reason(e));
             return;
           }
           finish(shard, part, results);
@@ -183,7 +191,7 @@ export async function publishOutbox(env: Env, rows: readonly Outgoing[]): Promis
  */
 export function realtimeOutboxSend(c: Context<AppEnv>, rows: readonly RealtimeOutboxRow[]) {
   if (rows.length === 0) return;
-  c.executionCtx.waitUntil(sendOutboxNow(c.env, rows).catch((err) => console.warn('realtime outbox send failed', String(err))));
+  c.executionCtx.waitUntil(sendOutboxNow(c.env, rows).catch((err) => console.warn('realtime outbox send failed', errorText(err))));
 }
 
 
@@ -300,7 +308,7 @@ export function realtimeSignOut(c: Context<AppEnv>, scope: SignOutScope) {
     hubPost(c.env, shard, 'revoke', body)
       .catch(() => hubPost(c.env, shard, 'revoke', body))
       .catch((err) => {
-        console.warn('realtime sign-out not delivered', String(err));
+        console.warn('realtime sign-out not delivered', errorText(err));
         return writeOps(c.env.DB, 'rt_revoke_fail');
       }),
   );

@@ -28,9 +28,11 @@ import { IF_CHANGED, outboxForEntries, realtimeOutboxForMembers, realtimeOutboxS
 import type { Env } from '../env';
 import { adminTournamentChanged } from './admin-monitor';
 import { fail } from './http';
+import { errorText } from './log';
 import { notices } from './notices';
 import { queuePush } from './notify';
 import { outboxToAll, outboxToUsers, sendOutboxNow } from './realtime';
+import { notBlocked } from '../routes/social';
 import { INTERNAL_HEADER } from '../routes/tables';
 import { roomCallEnv } from './room';
 import { currentMaintenance } from './service';
@@ -99,11 +101,13 @@ export const privateInviteKey = (id: string) => `tournament_private:${id}`;
 /**
  * Whether member `user` may see (and register for) tournament `tn`: any public one; a private one only as its host,
  * with an entry in it (registered with the code or an invite once, whatever came after), or with its host's invite in
- * their inbox. The server's only test of a private tournament's access: the list, the page and registering use it.
+ * their inbox while neither blocks the other. The server's only test of a private tournament's access: the list, the
+ * page and registering use it, and the inbox for whether an invite still opens anything.
  */
 export const visibleSql = (tn: string, user: string) => `(${tn}.is_private = 0 OR ${tn}.host_id = ${user}
   OR EXISTS (SELECT 1 FROM tournament_entries v WHERE v.tournament_id = ${tn}.id AND v.user_id = ${user})
-  OR EXISTS (SELECT 1 FROM notifications n WHERE n.user_id = ${user} AND n.key = 'tournament_private:' || ${tn}.id AND n.actor_id = ${tn}.host_id))`;
+  OR EXISTS (SELECT 1 FROM notifications n WHERE n.user_id = ${user} AND n.key = 'tournament_private:' || ${tn}.id AND n.actor_id = ${tn}.host_id
+       AND ${notBlocked(user, `${tn}.host_id`)}))`;
 
 export function summaryOf(r: Record<string, unknown>): TournamentSummaryDto {
   const levels = parseLevels(r.levels);
@@ -215,7 +219,7 @@ export function tournamentNoticeTold(db: D1Database, tournamentId: string, kind:
     statement: realtimeOutboxForMembers(db, row, { sql: 'SELECT user_id FROM messages WHERE id > ? AND id < ? AND created_at = ?', params: [`${prefix}:`, `${prefix};`, now] }),
     send(env: Env, ctx: Pick<ExecutionContext, 'waitUntil'> | undefined, notice: D1Result | undefined) {
       const users = ((notice?.results ?? []) as { userId: string }[]).map((r) => r.userId);
-      if (users.length) ctx?.waitUntil(sendOutboxNow(env, [{ ...row, users }]).catch((err) => console.warn('realtime tournament notice not sent', String(err))));
+      if (users.length) ctx?.waitUntil(sendOutboxNow(env, [{ ...row, users }]).catch((err) => console.warn('realtime tournament notice not sent', errorText(err))));
     },
   };
 }
@@ -346,8 +350,8 @@ export function tournamentTold(db: D1Database, id: string, now: number) {
  * too, with its version (admin.monitor.changed).
  */
 export function tournamentChanged(env: Env, id: string, told: RealtimeOutboxRow, ctx: Pick<ExecutionContext, 'waitUntil'> | undefined) {
-  ctx?.waitUntil(sendOutboxNow(env, [told]).catch((err) => console.warn('realtime tournament change not sent', String(err))));
-  ctx?.waitUntil(adminTournamentChanged(env, id).catch((err) => console.warn('admin monitor tournament publish failed', String(err))));
+  ctx?.waitUntil(sendOutboxNow(env, [told]).catch((err) => console.warn('realtime tournament change not sent', errorText(err))));
+  ctx?.waitUntil(adminTournamentChanged(env, id).catch((err) => console.warn('admin monitor tournament publish failed', errorText(err))));
 }
 
 /** Tries before giving up on a roster that keeps changing (each registration changes it). */

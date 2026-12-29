@@ -97,10 +97,12 @@ import {
   muckOf,
   mustRefuse,
   nextBankRules,
+  openSeatFor,
   openSeats,
   OVERDUE_MS,
   revealedSeats,
   seatIndexOf,
+  sitAndGoChips,
   spectatorsOf,
   unfinishedWork,
   type RoomNow,
@@ -130,7 +132,7 @@ const MSG_RATE = { capacity: 20, refillPerSec: 10 };
 /** How soon the room retries work a failed D1 call left unfinished (a cash-out, a close, a hand record). */
 const RETRY_MS = 15_000;
 const UNRECORDED_PREFIX = 'unrecorded:';
-/** How often a recorded hand is written again because its statistics, achievements or challenges did not go through. */
+/** How often a recorded hand is written again because its statistics, achievements or challenges did not go through (a tournament's finish: its pushes or achievement). */
 const RECOUNTS_MAX = 3;
 /**
  * Operations counters and the latest problem ride along with the next occupancy write; with nothing else to write they
@@ -1132,13 +1134,9 @@ export class TableRoom extends DurableObject<Env> {
     if (this.room.seats[seatIndex] || handHolds(this.hand, seatIndex)) throw new CommandError('seat_taken', 'seat taken');
   }
 
-  /** A held reservation or a waitlist that covers every open seat keeps others out. */
+  /** Members waiting before `userId` who cover every open seat keep them out. */
   private assertNoWaitlistPriority(userId: string) {
-    const res = this.room.reservation;
-    if (res && res.until > Date.now() && res.userId !== userId) throw new CommandError('seat_taken', 'a seat is reserved for the waitlist');
-    if (!res && this.room.waitlist.length > 0 && this.room.waitlist[0]!.userId !== userId && openSeats(this.room, this.hand) <= this.room.waitlist.length) {
-      throw new CommandError('seat_taken', 'waitlist has priority');
-    }
+    if (!openSeatFor(this.room, this.hand, userId)) throw new CommandError('seat_taken', 'waitlist has priority');
   }
 
   /**
@@ -1213,6 +1211,9 @@ export class TableRoom extends DurableObject<Env> {
     const guard = signInGuard(a.sessionId);
     // Reserve the seat durably before touching the wallet (crash safety).
     this.room.seats[seatIndex] = seat;
+    // Taken by someone else (`openSeatFor`): the hold is for one of the seats left.
+    const held = this.room.reservation;
+    if (held?.seatIndex === seatIndex && held.userId !== a.userId) held.seatIndex = this.room.seats.findIndex((s, i) => !s && !handHolds(this.hand, i));
     await this.save();
     // If this throws, the outcome is unknown: the seat stays pending and the retry alarm asks the ledger
     // (recoverPendingSeats).
@@ -1860,6 +1861,9 @@ export class TableRoom extends DurableObject<Env> {
       else {
         bustOut(tn, h.startingSeats, stacks, now, (id) => this.room.seats.find((s) => s?.userId === id)?.vip);
         if (tn.status !== 'aborted') tn.dirty = true;
+        // Told here too: after the last hand the room's `issues` have only the minute until the table closes.
+        const chips = sitAndGoChips(this.room);
+        if (chips && chips.held !== chips.started) this.fault('tournament chips do not add up', new Error(`${chips.held} of ${chips.started}`));
       }
       if (recorded) {
         const key = `${UNRECORDED_PREFIX}${String(this.room.handNumber).padStart(10, '0')}`;
@@ -2172,6 +2176,8 @@ export class TableRoom extends DurableObject<Env> {
   /**
    * Writes the tournament's progress to D1 (`syncTournament`); a failure leaves it to the retry alarm, and the table does
    * not close before D1 has the result. D1 answers with the operator's pause request and an abort, taken on here.
+   * A finish D1 has without its pushes or its achievement is written RECOUNTS_MAX more times, like a hand not fully
+   * counted; those tries end before the table is due to close.
    */
   private async syncTourney(): Promise<boolean> {
     const tn = this.room.tourney;
@@ -2186,7 +2192,10 @@ export class TableRoom extends DurableObject<Env> {
       this.fault('tournament sync failed; will retry', e);
       return false;
     }
-    tn.dirty = false;
+    const recounts = (tn.recounts ?? 0) + 1;
+    tn.dirty = r.failed.length > 0 && recounts <= RECOUNTS_MAX;
+    if (tn.dirty) tn.recounts = recounts;
+    else if (r.failed.length) this.fault('tournament result not fully written', new Error(r.failed.join(', ')));
     tn.confirmed = tn.places.length;
     // A bust or the finish, now in D1, for the tournament pages; stacks and the level clock they read on their own.
     if (r.standings) this.published(publishToAll(this.env, { scope: 'lobby', type: 'tournament.changed', resourceId: tn.id }));

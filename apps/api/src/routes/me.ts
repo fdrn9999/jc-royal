@@ -1,6 +1,6 @@
 import { schema } from '@jc/db';
 import { HAND_RANK_CLASSES, HandListQuerySchema, HandNoteInputSchema, POSITIONS, SettingsSaveSchema, type SettingsSaveResult, TREND_DAYS, type HandDetailDto, type HandSummaryDto, type LedgerEntryDto, type PositionStatsDto, type StatsDto, type StatsTrendDto, type TrendDays } from '@jc/types';
-import { and, desc, eq, lt, ne } from 'drizzle-orm';
+import { and, desc, eq, lt, ne, sql } from 'drizzle-orm';
 import { Hono } from 'hono';
 import type { AppEnv } from '../env';
 import { requireUser } from '../lib/auth';
@@ -77,14 +77,26 @@ export const meRoutes = new Hono<AppEnv>()
     await rateLimit(c, `challenges:${uid}`, 30, 60_000);
     return c.json(await challengesFor(c.env.DB, uid, Date.now()));
   })
+  /**
+   * Newest first, entries of one moment in the order they were written. The next page: `before` and `beforeId` of the
+   * last entry shown; with `before` alone it goes on by the time and can skip entries of that same moment.
+   */
   .get('/ledger', async (c) => {
     const { limit, before } = pageParams((k) => c.req.query(k));
+    const beforeId = c.req.query('beforeId');
+    const uid = c.var.user!.id;
+    const l = schema.chipLedger;
+    const older = !before
+      ? undefined
+      : beforeId
+        ? sql`(${l.createdAt}, ${l}.rowid) < (${before}, (SELECT rowid FROM ${l} WHERE id = ${beforeId} AND user_id = ${uid}))`
+        : lt(l.createdAt, before);
     const rows = await c.var.db
       .select()
-      .from(schema.chipLedger)
+      .from(l)
       // (A row of 0 chips marks a buy-in or top-up that was never taken: nothing of the member's moved.)
-      .where(and(eq(schema.chipLedger.userId, c.var.user!.id), ne(schema.chipLedger.amount, 0), before ? lt(schema.chipLedger.createdAt, before) : undefined))
-      .orderBy(desc(schema.chipLedger.createdAt))
+      .where(and(eq(l.userId, uid), ne(l.amount, 0), older))
+      .orderBy(desc(l.createdAt), sql`${l}.rowid DESC`)
       .limit(limit);
     const out: LedgerEntryDto[] = rows.map((r) => ({
       id: r.id,
