@@ -2,7 +2,7 @@ import { expect, type Page } from '@playwright/test';
 import { sql } from './analytics-helpers';
 import { idOf, seedHands } from './hand-review-seed';
 import { signUp, test } from './helpers';
-import { hold, settle } from './stale-helpers';
+import { hold, settle, tapPush } from './stale-helpers';
 
 const HOUR = 3_600_000;
 
@@ -198,4 +198,33 @@ test('hand list: "more" of the new filter works while the old one’s page is st
   await expect.poll(shownIds).toEqual(hands.map((h) => h.id));
   await expect(more).toHaveCount(0);
   expect(next.asked).toHaveLength(1);
+});
+
+test('hand page: from one hand to another in place, the first is gone at once', async ({ browser }) => {
+  const a = await signUp(browser);
+  const b = await signUp(browser);
+  const ids = seedHands(await idOf(a.page), await idOf(b.page));
+  const page = a.page;
+  const back = page.getByTestId('hand-back');
+  await page.goto(`/me/hands/${ids.A}`);
+  await expect(page.getByRole('heading', { name: '핸드 #1 기록' })).toBeVisible();
+
+  const held = await hold(page, (r) => r.url().endsWith(`/api/me/hands/${ids.B}`));
+  await tapPush(page, `/me/hands/${ids.B}`);
+  await expect.poll(() => held.asked.length).toBe(1);
+  await expect(page).toHaveURL(`/me/hands/${ids.B}`);
+  await expect(back).toHaveCount(0);
+  held.release();
+  await expect(page.getByRole('heading', { name: '핸드 #2 기록' })).toBeVisible();
+});
+
+test('hand page: from a hand that is gone to one that is there in place, the second is shown', async ({ browser }) => {
+  const a = await signUp(browser);
+  const b = await signUp(browser);
+  const ids = seedHands(await idOf(a.page), await idOf(b.page));
+  await a.page.goto('/me/hands/no-such-hand');
+  await expect(a.page.getByText('페이지를 찾을 수 없습니다.')).toBeVisible();
+  await tapPush(a.page, `/me/hands/${ids.A}`);
+  await expect(a.page).toHaveURL(`/me/hands/${ids.A}`);
+  await expect(a.page.getByRole('heading', { name: '핸드 #1 기록' })).toBeVisible();
 });

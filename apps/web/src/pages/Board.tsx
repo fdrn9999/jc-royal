@@ -299,8 +299,13 @@ function CommentItem({ c, onRun, onReply, replyTo, postId, onPick, onReport, pau
   );
 }
 
+// Another post to edit, or a new one, starts the form anew: nothing typed for the post before is published as it.
 export function PostEditorPage() {
   const { id } = useParams();
+  return <PostEditor key={id ?? ''} id={id} />;
+}
+
+function PostEditor({ id }: { id?: string }) {
   const { t, locale } = useI18n();
   const why = useWhy();
   const paused = useMaintenance().posting;
@@ -336,8 +341,12 @@ export function PostEditorPage() {
     void api<HandSummaryDto[]>('/api/me/hands?limit=50').then(setMyHands, () => setFailed('hands'));
   }, [picker, myHands, attempt]);
 
+  // One at a time: a second press comes before the button is off. Published, it stays so until the page has changed.
+  const sending = useRef(false);
   async function submit(e: FormEvent) {
     e.preventDefault();
+    if (sending.current) return;
+    sending.current = true;
     setBusy(true);
     setError(null);
     try {
@@ -350,7 +359,7 @@ export function PostEditorPage() {
       }
     } catch (x) {
       setError(why(x));
-    } finally {
+      sending.current = false;
       setBusy(false);
     }
   }

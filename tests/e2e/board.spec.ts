@@ -156,3 +156,38 @@ test('board: from a post that is gone to one that is there in place, the second 
   await expect(page).toHaveURL(`/board/${id}`);
   await expect(page.getByTestId('post-title')).toHaveText('E2E 있는 글');
 });
+
+test('board: from editing one post to editing another in place, the text of the first is never in the form of the second', async ({ browser }) => {
+  const { page } = await signUp(browser);
+  const [one, two] = [await newPost(page, 'E2E 고치던 글'), await newPost(page, 'E2E 다음에 고칠 글')];
+  await page.goto(`/board/${one}/edit`);
+  const title = page.getByLabel(/^(제목|Title)$/);
+  await expect(title).toHaveValue('E2E 고치던 글');
+
+  const held = await hold(page, (r) => r.method() === 'GET' && r.url().endsWith(`/api/board/posts/${two}`));
+  await tapPush(page, `/board/${two}/edit`);
+  await expect.poll(() => held.asked.length).toBe(1);
+  await expect(page).toHaveURL(`/board/${two}/edit`);
+  await expect(title).toHaveCount(0);
+  held.release();
+  await expect(title).toHaveValue('E2E 다음에 고칠 글');
+});
+
+test('board: a post published with two presses is written once, and one that failed can be published again', async ({ browser }) => {
+  const { page } = await signUp(browser);
+  await page.goto('/board/write');
+  await page.getByLabel(/^(제목|Title)$/).fill('E2E 한 번만 쓴 글');
+  await page.locator('form textarea').fill('본문');
+  const sent: string[] = [];
+  page.on('request', (r) => r.method() === 'POST' && r.url().endsWith('/api/board/posts') && sent.push(r.url()));
+
+  await page.route('**/api/board/posts', (r) => r.fulfill({ status: 503, contentType: 'application/json', body: '{"error":{"code":"internal","message":"refused"}}' }), { times: 1 });
+  await page.getByTestId('publish').click();
+  await expect(page.getByRole('alert')).toBeVisible();
+  expect(sent).toHaveLength(1);
+
+  await pressTwice(page.getByTestId('publish'));
+  await expect(page.getByTestId('post-title')).toHaveText('E2E 한 번만 쓴 글');
+  await settle(page);
+  expect(sent).toHaveLength(2);
+});
