@@ -81,6 +81,8 @@ it('a password change ends the connections of the other devices only, and a hand
   expect((await sa.request({ t: 'sit', seatIndex: 0, buyIn: 500 })).t).toBe('ack');
   expect((await sb.request({ t: 'sit', seatIndex: 1, buyIn: 500 })).t).toBe('ack');
   while (!isMyTurn(sa.state!) && !isMyTurn(sb.state!)) await nextState([sa, sb]);
+  // The turn may have reached only one of the two so far.
+  await Promise.all([sa, sb].map((s) => s.waitState((v) => v.hand !== null, 15_000, 'the hand')));
   const hand = sb.state!.hand!.id;
   const onPhone = await table(phone, 'it-emg-2');
 
