@@ -1,6 +1,7 @@
 import type { OutboxType } from '@jc/db';
 import { isKstNight, NOTIFICATION_TYPE_DB, type NotificationType, type PushPayload } from '@jc/types';
 import type { Env } from '../env';
+import { errorText } from './log';
 import { pushConfigured } from './notification-settings';
 import { isViewing } from './presence';
 import { pushTopic, SEND_TIMEOUT_MS, sendPush, type PushTarget, type SendResult, type VapidKeys } from './webpush';
@@ -187,8 +188,6 @@ export function afterError(
   return at === null ? { status: 'failed' } : { status: 'pending', at };
 }
 
-const message = (e: unknown) => (e instanceof Error ? e.message : String(e));
-
 /**
  * Sends what is due: one member's (right after an action queued it) or anyone's (the minute cron). Returns at once,
  * without touching D1, when the server has no push keys.
@@ -240,7 +239,7 @@ export async function flushPush(env: Env, opts: { user?: string; limit?: number;
     const rest = events
       .slice(from)
       .map((ev) => db.prepare(`UPDATE notification_events SET attempts = attempts - 1, lease_until = NULL WHERE id = ?1 AND lease_until = ?2 AND status = 'pending'`).bind(ev.id, ev.lease_until));
-    if (rest.length) await db.batch(rest).catch((e: unknown) => console.warn('push events not given back', message(e)));
+    if (rest.length) await db.batch(rest).catch((e: unknown) => console.warn('push events not given back', errorText(e)));
   };
   const skip = async (ev: EventRow, why: string) => {
     await finish(ev, why === 'expired' ? 'expired' : 'skipped', why, clock()).run();
@@ -393,7 +392,7 @@ export async function flushPush(env: Env, opts: { user?: string; limit?: number;
       else if (o === 'retry' && at !== null) out.retried++;
       else out.failed++;
     } catch (e) {
-      console.warn('push event not sent', message(e));
+      console.warn('push event not sent', errorText(e));
       // Recorded, not left claimed: an error that repeats never gets more than MAX_ATTEMPTS tries.
       const next = afterError(results, ev.attempts, clock(), ev.expires_at);
       try {
@@ -424,10 +423,10 @@ export async function queuePush(env: Env, statements: D1PreparedStatement[], ctx
     const res = await env.DB.batch(statements);
     const queued = res.reduce((n, r) => n + (r.meta?.changes ?? 0), 0);
     if (queued > 0 && ctx && pushConfigured(env))
-      ctx.waitUntil(flushPush(env, user ? { user, limit: 5 } : { limit: 20 }).then(() => undefined, (e: unknown) => console.warn('push flush failed', e instanceof Error ? e.message : String(e))));
+      ctx.waitUntil(flushPush(env, user ? { user, limit: 5 } : { limit: 20 }).then(() => undefined, (e: unknown) => console.warn('push flush failed', errorText(e))));
     return queued;
   } catch (e) {
-    console.warn('push not queued', e instanceof Error ? e.message : String(e));
+    console.warn('push not queued', errorText(e));
     return 0;
   }
 }

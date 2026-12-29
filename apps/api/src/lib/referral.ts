@@ -13,6 +13,7 @@ import {
 import type { Env } from '../env';
 import { sendMessages } from './community';
 import { hmacSign } from './crypto';
+import { errorText } from './log';
 import { notices } from './notices';
 import { networkOf } from './rate-limit';
 import { outboxToUsers, sendOutboxNow } from './realtime';
@@ -492,12 +493,12 @@ async function notify(env: Env, id: string, to: Person, side: 'referrer' | 'invi
   const n = notices(to.locale === 'en' ? 'en' : 'ko');
   const about = other ? { userId: other.id, gone: n.referralPaid(side, amount, null).body } : undefined;
   const msg = await sendMessages(env.DB, { id: `rf:${id}:${side}`, userIds: [to.id], category: 'system', ...n.referralPaid(side, amount, other?.nickname ?? null), about }).catch((e: unknown) => {
-    console.error('referral notice', e);
+    console.error('referral notice', errorText(e));
     return null;
   });
   // Paid here from a request or the daily run, with no request context to hand the send to: awaited, and it never
   // throws (what no hub took, the minute cron sends again).
-  await sendOutboxNow(env, msg?.event ? [wallet, msg.event] : [wallet]).catch((e) => console.warn('realtime referral', String(e)));
+  await sendOutboxNow(env, msg?.event ? [wallet, msg.event] : [wallet]).catch((e) => console.warn('realtime referral', errorText(e)));
 }
 
 /**

@@ -16,7 +16,7 @@ import { dayStart, statsDay, STATS_DAY, STATS_TZ_OFFSET_MS } from '@jc/db';
 import { Hono, type Context } from 'hono';
 import { z } from 'zod';
 import type { AppEnv } from '../env';
-import { audit } from '../lib/audit';
+import { recorded } from '../lib/audit';
 import { fail, isPreview, parseBody } from '../lib/http';
 import { currentPolicy, policyRow, publicPolicy, REFILL_FREQUENT, REFILL_LIMITS, refillSnapshot, type RefillPolicyRow } from '../lib/refill';
 
@@ -64,16 +64,14 @@ async function writeSwitch(c: Context<AppEnv>, to: 'pause' | 'resume', reason: s
   if (!current) fail(409, 'refill_no_policy', 'there is no refill policy');
   if (to === 'pause' && current.paused) fail(409, 'refill_already_paused', 'new refills are already paused');
   if (to === 'resume' && !current.paused) fail(409, 'refill_not_paused', 'new refills are not paused');
-  const r = await c.env.DB.prepare(
+  const change = c.env.DB.prepare(
     `INSERT INTO refill_policies (version, enabled, paused, below, amount, cooldown_ms, change, actor_id, reason, created_at)
      SELECT version + 1, enabled, ?1, below, amount, cooldown_ms, ?2, ?3, ?4, ?5 FROM refill_policies
       WHERE version = ?6 AND version = (SELECT MAX(version) FROM refill_policies)
      ON CONFLICT (version) DO NOTHING`,
-  )
-    .bind(to === 'pause' ? 1 : 0, to, c.var.user!.id, reason, now, current.version)
-    .run();
-  if (!r.meta.changes) conflict(await currentPolicy(c.env.DB));
-  await audit(c, `refill.${to}`, undefined, { version: current.version + 1, from: current.version, reason });
+  ).bind(to === 'pause' ? 1 : 0, to, c.var.user!.id, reason, now, current.version);
+  const r = await recorded(c, change, { action: `refill.${to}`, detail: { version: current.version + 1, from: current.version, reason } });
+  if (!r.changed) conflict(await currentPolicy(c.env.DB));
   return c.json({ ok: true, policy: publicPolicy({ ...current, version: current.version + 1, paused: to === 'pause' }) });
 }
 
@@ -108,24 +106,20 @@ export const adminRefillRoutes = new Hono<AppEnv>()
     }
     const reason = body.reason!;
     // From the version the administrator saw, and only while it is still the latest (the primary key stops a race).
-    const r = current
-      ? await c.env.DB.prepare(
+    const change = current
+      ? c.env.DB.prepare(
           `INSERT INTO refill_policies (version, enabled, paused, below, amount, cooldown_ms, change, actor_id, reason, created_at)
            SELECT version + 1, ?1, paused, ?2, ?3, ?4, 'policy', ?5, ?6, ?7 FROM refill_policies
             WHERE version = ?8 AND version = (SELECT MAX(version) FROM refill_policies)
            ON CONFLICT (version) DO NOTHING`,
-        )
-          .bind(next.enabled ? 1 : 0, next.below, next.amount, next.cooldownMs, c.var.user!.id, reason, now, current.version)
-          .run()
-      : await c.env.DB.prepare(
+        ).bind(next.enabled ? 1 : 0, next.below, next.amount, next.cooldownMs, c.var.user!.id, reason, now, current.version)
+      : c.env.DB.prepare(
           `INSERT INTO refill_policies (version, enabled, paused, below, amount, cooldown_ms, change, actor_id, reason, created_at)
            SELECT 1, ?1, 0, ?2, ?3, ?4, 'policy', ?5, ?6, ?7 WHERE NOT EXISTS (SELECT 1 FROM refill_policies)
            ON CONFLICT (version) DO NOTHING`,
-        )
-          .bind(next.enabled ? 1 : 0, next.below, next.amount, next.cooldownMs, c.var.user!.id, reason, now)
-          .run();
-    if (!r.meta.changes) conflict(await currentPolicy(c.env.DB));
-    await audit(c, 'refill.policy', undefined, { from: current ? publicPolicy(current) : null, to, reason });
+        ).bind(next.enabled ? 1 : 0, next.below, next.amount, next.cooldownMs, c.var.user!.id, reason, now);
+    const r = await recorded(c, change, { action: 'refill.policy', detail: { from: current ? publicPolicy(current) : null, to, reason } });
+    if (!r.changed) conflict(await currentPolicy(c.env.DB));
     return c.json({ ok: true, policy: to });
   })
   /** Emergency stop of new refills (any administrator with the feature). Refills already paid are not touched. */

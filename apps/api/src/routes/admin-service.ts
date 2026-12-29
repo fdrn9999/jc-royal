@@ -9,6 +9,7 @@ import { and, desc, eq, gt, isNotNull, isNull, lte, or } from 'drizzle-orm';
 import { Hono, type Context } from 'hono';
 import { z } from 'zod';
 import type { AppEnv } from '../env';
+import { auditStatement, type AuditRecord } from '../lib/audit';
 import { fail, parseBody } from '../lib/http';
 import { outboxToAll, realtimeOutboxSend, spreadFor } from '../lib/realtime';
 import { SERVICE_REV_SQL, tellRoomsAboutMaintenance, type RoomFanOut } from '../lib/service';
@@ -109,24 +110,28 @@ function checkMaintenanceWindow(startsAt: number, endsAt: number, now: number) {
  * after a random wait sized like an announcement to every member (spreadFor), so the reads come at a steady rate. The
  * event's outbox row is written right after the change (IF_CHANGED), with that `rev` read in the batch, so it is there
  * exactly when the change is, whatever happens after the commit; it is sent at once, in the background, and a hub that
- * misses it is sent it again. Returns the change's result.
+ * misses it is sent it again. `record`: the change's audit row, right after it in the same batch. Returns the change's
+ * result.
  */
-async function changeService(c: Context<AppEnv>, change: D1PreparedStatement, now: number): Promise<D1Result> {
+async function changeService(c: Context<AppEnv>, change: D1PreparedStatement, now: number, record?: AuditRecord): Promise<D1Result> {
   const db = c.env.DB;
   const members = await db.prepare(`SELECT COUNT(*) AS n FROM users WHERE status = 'active' AND is_bot = 0`).first<{ n: number }>();
   const spreadMs = spreadFor(Number(members?.n ?? 0));
   const told = outboxToAll({ scope: 'service', type: 'service.changed', payload: { rev: 0, spreadMs } }, now);
-  const [done, , read] = await db.batch([
+  const results = await db.batch([
     change,
+    ...(record ? [auditStatement(c, record).statement] : []),
     realtimeOutboxStatement(db, told, IF_CHANGED, { path: '$.payload.rev', sql: SERVICE_REV_SQL }),
     db.prepare(`SELECT ${SERVICE_REV_SQL} AS rev`),
   ]);
+  const done = results[0]!;
   // A change with RETURNING is told by its rows.
-  if (done!.meta.changes || done!.results.length) {
-    const rev = Number((read!.results[0] as { rev: number } | undefined)?.rev ?? 0);
+  if (done.meta.changes || done.results.length) {
+    if (record) c.set('audited', true);
+    const rev = Number((results.at(-1)!.results[0] as { rev: number } | undefined)?.rev ?? 0);
     realtimeOutboxSend(c, [{ ...told, event: { ...told.event, payload: { rev, spreadMs } } as typeof told.event }]);
   }
-  return done!;
+  return done;
 }
 
 /** The board post: Korean first, the English version below it (the board has one language per post). */
@@ -241,10 +246,14 @@ export const adminServiceRoutes = new Hono<AppEnv>()
         now,
       ),
       now,
+      {
+        action: 'service.notice.update',
+        target: { type: 'notice', id },
+        detail: { before: { titleKo: n.titleKo, startsAt: n.startsAt, endsAt: n.endsAt, kind: n.kind }, after: { titleKo: next.titleKo, startsAt, endsAt, kind: next.kind } },
+      },
     );
     // The board post written with it follows the edit; an inbox message already sent stays as it was.
     if (n.postId) await c.var.db.update(schema.posts).set({ title: next.titleKo, body: boardBody(next), updatedAt: now }).where(eq(schema.posts.id, n.postId));
-    await audit(c, 'service.notice.update', { type: 'notice', id }, { before: { titleKo: n.titleKo, startsAt: n.startsAt, endsAt: n.endsAt, kind: n.kind }, after: { titleKo: next.titleKo, startsAt, endsAt, kind: next.kind } });
     return c.json({ ok: true });
   })
   /** Stops showing it now (it stays in the list as ended). */
@@ -255,9 +264,9 @@ export const adminServiceRoutes = new Hono<AppEnv>()
       c,
       c.env.DB.prepare(`UPDATE service_notices SET ends_at = ?2, updated_at = ?2 WHERE id = ?1 AND deleted_at IS NULL AND (ends_at IS NULL OR ends_at > ?2)`).bind(id, now),
       now,
+      { action: 'service.notice.end', target: { type: 'notice', id } },
     );
     if (!r.meta.changes) fail(409, 'conflict', 'this notice has already ended');
-    await audit(c, 'service.notice.end', { type: 'notice', id });
     return c.json({ ok: true });
   })
   /** Removes it from every list but the audit trail; the board post, if any, is moderated on the board. */
@@ -266,12 +275,11 @@ export const adminServiceRoutes = new Hono<AppEnv>()
     const now = Date.now();
     const r = await changeService(
       c,
-      c.env.DB.prepare(`UPDATE service_notices SET deleted_at = ?2, updated_at = ?2 WHERE id = ?1 AND deleted_at IS NULL RETURNING title_ko AS titleKo`).bind(id, now),
+      c.env.DB.prepare(`UPDATE service_notices SET deleted_at = ?2, updated_at = ?2 WHERE id = ?1 AND deleted_at IS NULL`).bind(id, now),
       now,
+      { action: 'service.notice.delete', target: { type: 'notice', id }, detail: {}, fills: [{ path: '$.titleKo', sql: 'SELECT title_ko FROM service_notices WHERE id = ?', params: [id] }] },
     );
-    const gone = r.results[0] as { titleKo: string } | undefined;
-    if (!gone) fail(404, 'not_found', 'notice not found');
-    await audit(c, 'service.notice.delete', { type: 'notice', id }, { titleKo: gone.titleKo });
+    if (!r.meta.changes) fail(404, 'not_found', 'notice not found');
     return c.json({ ok: true });
   })
   // ---------------------------------------------------------------- maintenance

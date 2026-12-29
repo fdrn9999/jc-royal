@@ -7,6 +7,7 @@ import { requireUser } from '../lib/auth';
 import { badgesFor, type Badge } from '../lib/badges';
 import { sha256 } from '../lib/crypto';
 import { fail, parseBody } from '../lib/http';
+import { errorText } from '../lib/log';
 import { clientNetwork, rateLimit } from '../lib/rate-limit';
 import { sendToAll } from '../lib/realtime';
 import { roomCall } from '../lib/room';
@@ -84,7 +85,7 @@ export function lobbyTableChanged(c: Context<AppEnv>, id: string) {
     const { myParticipation: _, ...card } = toLobbyDto(r.t, r.host, await badgesFor(c, [r.t.roomType === 'member' ? r.host?.role : null]));
     await sendToAll(c.env, { scope: 'lobby', type: 'lobby.table.updated', resourceId: id, revision: r.t.updatedAt, payload: card });
   };
-  c.executionCtx.waitUntil(send().catch((err) => console.warn('realtime lobby card not sent', String(err))));
+  c.executionCtx.waitUntil(send().catch((err) => console.warn('realtime lobby card not sent', errorText(err))));
 }
 
 /**

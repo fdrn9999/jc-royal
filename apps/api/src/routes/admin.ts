@@ -4,18 +4,19 @@
  * to admin_audit_log, refused and failed attempts too (lib/audit.ts). Actions marked so take preview: true and answer
  * what they would change without changing it.
  */
-import { applyLedger, findLedgerMismatches, LEDGER_GUARD, realtimeOutboxStatement, realtimeOutboxValues, schema } from '@jc/db';
+import { applyLedger, findLedgerMismatches, LEDGER_GUARD, realtimeOutboxStatement, schema } from '@jc/db';
 import { botSettingsIssues, ChipAdjustSchema, TableInputSchema, TablePatchSchema, type AcademyStatRow } from '@jc/types';
 import { and, asc, desc, eq, gt, inArray, isNotNull, isNull, or, sql } from 'drizzle-orm';
 import { Hono, type Context } from 'hono';
 import { z } from 'zod';
 import type { AppEnv } from '../env';
 import { adminMonitorRevoke, adminMonitorTableChanged } from '../lib/admin-monitor';
-import { audit, auditFailures, searchAudit, AUDIT_COUNT_CAP } from '../lib/audit';
+import { audit, auditFailures, auditStatement, recorded, searchAudit, statementOf, AUDIT_COUNT_CAP } from '../lib/audit';
 import { assertRecentReauth, requireAdmin } from '../lib/auth';
 import { randomToken, sha256 } from '../lib/crypto';
 import { toCsv } from '../lib/csv';
 import { fail, isPreview, parseBody } from '../lib/http';
+import { errorText } from '../lib/log';
 import { inIds } from '../lib/in-ids';
 import { can, capabilitiesOf, hasGrant, matchedRoute, parseGrants, requirePermission } from '../lib/permissions';
 import { clientIp } from '../lib/rate-limit';
@@ -172,6 +173,9 @@ async function sanctionPreview(DB: D1Database, id: string) {
   return { sessions: { user: by.user ?? 0, admin: by.admin ?? 0 }, seats: open, buyIns: open.reduce((a, s) => a + s.buyIn, 0) };
 }
 
+/** For the statement of a change that takes a super admin: whether this administrator is one as it runs. */
+const stillSuperAdmin = (c: Context<AppEnv>) => sql`exists (select 1 from users as me where me.id = ${c.var.user!.id} and me.role = 'super_admin' and me.status = 'active')`;
+
 /**
  * Refuses a suspension of a member who is already suspended (409 already_suspended), after asking their tables once
  * more to end their connections and seats: the request that suspended them may have stopped before every table did.
@@ -183,7 +187,7 @@ async function alreadySuspended(c: Context<AppEnv>, id: string): Promise<never> 
   try {
     await audit(c, 'user.suspend.failed', { type: 'user', id }, { status: 409, code: 'already_suspended', message, route: matchedRoute(c)?.key, kick }, 'failed');
   } catch (e) {
-    console.error('failure audit not written', e);
+    console.error('failure audit not written', errorText(e));
   }
   return fail(409, 'already_suspended', message, { kick });
 }
@@ -654,9 +658,9 @@ const admin = new Hono<AppEnv>()
     if (!u || u.status === 'deleted') fail(404, 'not_found', 'user not found');
     const noteId = crypto.randomUUID();
     const createdAt = Date.now();
-    await c.var.db.insert(schema.adminNotes).values({ id: noteId, userId: id, authorId: c.var.user!.id, body, createdAt });
+    const note = c.var.db.insert(schema.adminNotes).values({ id: noteId, userId: id, authorId: c.var.user!.id, body, createdAt });
     // The note itself is the record; the audit row says who wrote one and when, not what it says.
-    await audit(c, 'note.create', { type: 'user', id }, { noteId, length: body.length });
+    await recorded(c, note, { action: 'note.create', target: { type: 'user', id }, detail: { noteId, length: body.length } });
     return c.json({ id: noteId, createdAt });
   })
   /** Deleted by its author or a super admin. The text is gone; the audit row keeps who removed whose note. */
@@ -666,8 +670,8 @@ const admin = new Hono<AppEnv>()
     const n = await c.var.db.query.adminNotes.findFirst({ where: and(eq(schema.adminNotes.id, noteId), eq(schema.adminNotes.userId, id)) });
     if (!n) fail(404, 'not_found', 'note not found');
     if (n.authorId !== c.var.user!.id && !can(c.var.user!.role, 'notes.delete_any')) fail(403, 'forbidden', 'only the author or a super admin can delete a note');
-    await c.var.db.delete(schema.adminNotes).where(eq(schema.adminNotes.id, noteId));
-    await audit(c, 'note.delete', { type: 'user', id }, { noteId, authorId: n.authorId, createdAt: n.createdAt });
+    const remove = c.var.db.delete(schema.adminNotes).where(eq(schema.adminNotes.id, noteId));
+    await recorded(c, remove, { action: 'note.delete', target: { type: 'user', id }, detail: { noteId, authorId: n.authorId, createdAt: n.createdAt } });
     return c.json({ ok: true });
   })
   /**
@@ -706,35 +710,54 @@ const admin = new Hono<AppEnv>()
     const at = Date.now();
     // Only an active account changes, so of two administrators suspending at once one does it (one reason, one notice,
     // one record) and the other is told it was already done. The language is checked by the same statement, so a
-    // switch made after the member was read above still stops it; the sign-ins then stay too, as nothing changed.
-    const [changed] = await c.var.db.batch([
-      c.var.db
-        .update(schema.users)
-        .set({ status: 'suspended', suspendedReason: reason, updatedAt: at })
-        .where(and(eq(schema.users.id, id), eq(schema.users.status, 'active'), body.reasonLocale ? eq(schema.users.locale, body.reasonLocale) : undefined))
-        .returning({ locale: schema.users.locale }),
-      c.var.db
-        .delete(schema.sessions)
-        .where(and(eq(schema.sessions.userId, id), sql`exists (select 1 from users where users.id = ${id} and users.status <> 'active')`)),
-    ]);
-    if (!changed[0]) {
-      const now = await c.var.db.query.users.findFirst({ where: eq(schema.users.id, id), columns: { status: true, locale: true } });
-      if (now?.status === 'active') localeChanged(now.locale);
-      await alreadySuspended(c, id);
+    // switch made after the member was read above still stops it; the sign-ins then stay too, as nothing changed. So is
+    // that an administrator is suspended by a super admin only.
+    const suspend = c.var.db
+      .update(schema.users)
+      .set({ status: 'suspended', suspendedReason: reason, updatedAt: at })
+      .where(
+        and(
+          eq(schema.users.id, id),
+          eq(schema.users.status, 'active'),
+          body.reasonLocale ? eq(schema.users.locale, body.reasonLocale) : undefined,
+          or(eq(schema.users.role, 'user'), stillSuperAdmin(c)),
+        ),
+      )
+      .returning({ locale: schema.users.locale });
+    const dropSessions = c.var.db
+      .delete(schema.sessions)
+      .where(and(eq(schema.sessions.userId, id), sql`exists (select 1 from users where users.id = ${id} and users.status <> 'active')`));
+    const changed = await recorded<{ locale: 'ko' | 'en' }>(
+      c,
+      suspend,
+      { action: 'user.suspend', target: { type: 'user', id }, detail: { ...body, from: target.status, to: 'suspended', previousReason: target.suspendedReason } },
+      [statementOf(c, dropSessions)],
+    );
+    if (!changed.rows[0]) {
+      const now = await c.var.db.query.users.findFirst({ where: eq(schema.users.id, id), columns: { status: true, locale: true, role: true } });
+      if (now?.status === 'active') {
+        if (body.reasonLocale && now.locale !== body.reasonLocale) localeChanged(now.locale);
+        fail(403, 'forbidden', 'only a super admin can suspend administrators');
+      }
+      return await alreadySuspended(c, id);
     }
     // The language the member had when the suspension was made, which is the reason's when it was given.
-    const lang = changed[0]!.locale;
+    const lang = changed.rows[0].locale;
     // Deleting the sessions does not reach table connections already open: each room ends them and the member leaves
     // their seats (in a hand: folded on their turn, cashed out when it settles). The wallet itself refuses new buy-ins.
     // First of what follows the commit, so a later step that fails cannot leave the member playing.
     const kick = await kickEverywhere(c.env, id, 'suspended', true);
     signedOut(c, { user: id });
+    // What the tables did, on the record written with the suspension.
+    await c.env.DB.prepare(`UPDATE admin_audit_log SET detail = json_set(detail, '$.kick', json(?2)) WHERE id = ?1`)
+      .bind(changed.auditId, JSON.stringify(kick))
+      .run()
+      .catch((e: unknown) => console.error('kick not added to the audit row', changed.auditId, errorText(e)));
     if (body.reportId) {
       await c.var.db.insert(schema.reportEvents).values({ id: crypto.randomUUID(), reportId: body.reportId, actorId: c.var.user!.id, kind: 'sanction', toValue: 'user.suspend', body: reason, createdAt: at });
     }
     const suspended = await sendMessages(c.env.DB, { userIds: [id], category: 'sanction', ...notices(lang).suspended(reason), senderId: c.var.user!.id });
     if (suspended.event) realtimeOutboxSend(c, [suspended.event]);
-    await audit(c, 'user.suspend', { type: 'user', id }, { ...body, from: target.status, to: 'suspended', previousReason: target.suspendedReason, kick });
     return c.json({ ok: true, kick });
   })
   /**
@@ -769,17 +792,19 @@ const admin = new Hono<AppEnv>()
     if (preview) {
       return c.json({ preview: true, member: { nickname: target.nickname, role: target.role }, from: target.status, to: target.status === 'suspended' ? 'active' : target.status, suspendedReason: target.suspendedReason });
     }
-    const lifted = await c.var.db
+    const lift = c.var.db
       .update(schema.users)
       .set({ status: 'active', suspendedReason: null, updatedAt: Date.now() })
-      .where(and(eq(schema.users.id, id), eq(schema.users.status, 'suspended')))
-      .returning({ id: schema.users.id });
-    if (lifted[0]) {
+      .where(and(eq(schema.users.id, id), eq(schema.users.status, 'suspended')));
+    // The suspension's own reason is cleared from the account, so the record keeps it next to the reason for lifting it.
+    const record = { action: 'user.unsuspend', target: { type: 'user', id }, detail: { reason: body.reason, from: target.status, to: 'active', suspendedReason: target.suspendedReason } };
+    if ((await recorded(c, lift, record)).changed) {
       const { event } = await sendMessages(c.env.DB, { userIds: [id], category: 'sanction', ...notices(target.locale).unsuspended(), senderId: c.var.user!.id });
       if (event) realtimeOutboxSend(c, [event]);
+    } else {
+      // Nothing to lift: that it was asked is recorded all the same.
+      await audit(c, record.action, record.target, { ...record.detail, to: target.status });
     }
-    // The suspension's own reason is cleared from the account, so the record keeps it next to the reason for lifting it.
-    await audit(c, 'user.unsuspend', { type: 'user', id }, { reason: body.reason, from: target.status, to: lifted[0] ? 'active' : target.status, suspendedReason: target.suspendedReason });
     return c.json({ ok: true });
   })
   /** Super admins (the rule). `preview`: the change, the console sessions it ends and the abilities gained or lost. */
@@ -817,27 +842,51 @@ const admin = new Hono<AppEnv>()
     // Role changes take effect immediately: drop existing admin sessions of the target, and the switches with the role.
     // Staff are never VIP, so a VIP member made staff loses it (and does not get it back with the role). The VIP state is
     // read and ended in the same transaction as the role, so a grant saved after `target` was read is ended too, and the
-    // record names the color that was actually there.
+    // record names the color that was actually there. The role changes only while this administrator is still a super
+    // admin; its audit row is there exactly when it did, and the rest of the batch depends on that row.
     const now = Date.now();
-    const staff = body.role !== 'user';
-    const vipNow = c.var.db.select({ color: schema.users.vipColor, version: schema.users.vipVersion }).from(schema.users).where(eq(schema.users.id, id));
-    const setRole = c.var.db.update(schema.users).set({ role: body.role, updatedAt: now }).where(eq(schema.users.id, id));
+    const setRole = c.var.db.update(schema.users).set({ role: body.role, updatedAt: now }).where(and(eq(schema.users.id, id), stillSuperAdmin(c)));
+    const member = { type: 'user', id };
+    const roleRow = auditStatement(c, { action: 'user.role', target: member, detail: { from: target.role, to: body.role, reason: body.reason } });
+    const done = { sql: 'EXISTS (SELECT 1 FROM admin_audit_log WHERE id = ?)', params: [roleRow.id] };
+    const ifDone = sql`exists (select 1 from admin_audit_log where id = ${roleRow.id})`;
     const endVip = c.var.db
       .update(schema.users)
       .set({ vipColor: null, vipVersion: sql`${schema.users.vipVersion} + 1`, vipChangedAt: now, vipChangedBy: c.var.user!.id })
-      .where(and(eq(schema.users.id, id), isNotNull(schema.users.vipColor)));
-    const dropSessions = c.var.db.delete(schema.sessions).where(and(eq(schema.sessions.userId, id), eq(schema.sessions.kind, 'admin')));
-    const dropSwitches = c.var.db.delete(schema.adminPermissions).where(eq(schema.adminPermissions.userId, id));
+      .where(and(eq(schema.users.id, id), isNotNull(schema.users.vipColor), ifDone));
+    const vipRow = auditStatement(
+      c,
+      {
+        action: 'user.vip',
+        target: member,
+        detail: { from: null, to: null, reason: body.reason, cause: 'role', role: body.role, version: 0 },
+        fills: [
+          { path: '$.from', sql: 'SELECT vip_color FROM users WHERE id = ?', params: [id] },
+          { path: '$.version', sql: 'SELECT vip_version + 1 FROM users WHERE id = ?', params: [id] },
+        ],
+      },
+      { sql: `${done.sql} AND EXISTS (SELECT 1 FROM users WHERE id = ? AND vip_color IS NOT NULL)`, params: [...done.params, id] },
+    );
+    const dropSessions = c.var.db.delete(schema.sessions).where(and(eq(schema.sessions.userId, id), eq(schema.sessions.kind, 'admin'), ifDone));
+    const switchesRow = auditStatement(
+      c,
+      { action: 'admin.grants.reset', target: member, detail: { before: cleared, after: [], reason: body.reason, cause: 'role', from: target.role, to: body.role } },
+      done,
+    );
+    const dropSwitches = c.var.db.delete(schema.adminPermissions).where(and(eq(schema.adminPermissions.userId, id), ifDone));
     // The member's own pages read their account again (the role, a VIP color it ended): written with the change.
     const changed = outboxToUsers([id], { scope: 'user', type: 'account.changed' }, now);
-    const tell = c.var.db.insert(schema.realtimeOutbox).values(realtimeOutboxValues(changed));
-    const [vipBefore] = staff
-      ? await c.var.db.batch([vipNow, endVip, setRole, dropSessions, dropSwitches, tell])
-      : await c.var.db.batch([vipNow, setRole, dropSessions, dropSwitches, tell]);
-    const vipEnded = staff && vipBefore[0]?.color ? vipBefore[0] : null;
-    await audit(c, 'user.role', { type: 'user', id }, { from: target.role, to: body.role, reason: body.reason });
-    if (switches) await audit(c, 'admin.grants.reset', { type: 'user', id }, { before: cleared, after: [], reason: body.reason, cause: 'role', from: target.role, to: body.role });
-    if (vipEnded) await audit(c, 'user.vip', { type: 'user', id }, { from: vipEnded.color, to: null, reason: body.reason, cause: 'role', role: body.role, version: vipEnded.version + 1 });
+    const [saved] = await c.env.DB.batch([
+      statementOf(c, setRole),
+      roleRow.statement,
+      ...(body.role !== 'user' ? [vipRow.statement, statementOf(c, endVip)] : []),
+      statementOf(c, dropSessions),
+      ...(switches ? [switchesRow.statement] : []),
+      statementOf(c, dropSwitches),
+      realtimeOutboxStatement(c.env.DB, changed, done),
+    ]);
+    if (!saved!.meta.changes) fail(403, 'forbidden', 'super admin only');
+    c.set('audited', true);
     // Their console sign-ins ended with the role change: their control center sockets close too.
     adminMonitorRevoke(c, { user: id });
     realtimeOutboxSend(c, [changed]);
@@ -941,7 +990,7 @@ const admin = new Hono<AppEnv>()
         ...notices(target?.locale).chips(body.amount, body.memo, r.balanceAfter),
         senderId: c.var.user!.id,
       }).catch((e: unknown) => {
-        console.error('chips notice not written', id, r.ledgerId, e);
+        console.error('chips notice not written', id, r.ledgerId, errorText(e));
         return null;
       });
       realtimeOutboxSend(c, notice?.event ? [wallet, notice.event] : [wallet]);
@@ -961,13 +1010,13 @@ const admin = new Hono<AppEnv>()
     // A reset link is an account takeover token: plain admins may only issue them for members.
     if (u.role !== 'user' && !can(c.var.user!.role, 'admins.manage')) fail(403, 'forbidden', 'only a super admin can issue reset links for administrators');
     const token = randomToken();
-    await c.var.db.insert(schema.passwordResets).values({ tokenHash: await sha256(token), userId: id, expiresAt: Date.now() + 30 * 60 * 1000 });
+    const mailed = mailEnabled(c.env);
+    const reset = c.var.db.insert(schema.passwordResets).values({ tokenHash: await sha256(token), userId: id, expiresAt: Date.now() + 30 * 60 * 1000 });
+    await recorded(c, reset, { action: 'user.reset_link', target: { type: 'user', id }, detail: { mailed } });
     const path = `/reset?token=${encodeURIComponent(token)}`;
     const origin = c.env.APP_ORIGIN ?? '';
     const message = passwordResetMail({ locale: u.locale, nickname: u.nickname, link: `${origin}${path}`, origin, minutes: 30 });
-    const mailed = mailEnabled(c.env);
-    if (mailed) c.executionCtx.waitUntil(sendMail(c.env, { to: u.email, ...message }).catch((e) => console.error('admin reset mail failed', e)));
-    await audit(c, 'user.reset_link', { type: 'user', id }, { mailed });
+    if (mailed) c.executionCtx.waitUntil(sendMail(c.env, { to: u.email, ...message }).catch((e) => console.error('admin reset mail failed', errorText(e))));
     return c.json({ path, url: `${origin}${path}`, expiresInMinutes: 30, locale: u.locale, mailed, message: { subject: message.subject, text: message.text } });
   })
   // ---------------------------------------------------------------- tables
@@ -1008,7 +1057,7 @@ const admin = new Hono<AppEnv>()
   .post('/tables', async (c) => {
     const body = await parseBody(c, TableInputSchema);
     const id = crypto.randomUUID().slice(0, 12);
-    await c.var.db.insert(schema.tables).values({
+    const table = c.var.db.insert(schema.tables).values({
       id,
       name: body.name,
       maxSeats: body.maxSeats,
@@ -1031,7 +1080,7 @@ const admin = new Hono<AppEnv>()
       botYield: body.botYield,
       createdBy: c.var.user!.id,
     });
-    await audit(c, 'table.create', { type: 'table', id }, { ...body, joinCode: body.joinCode ? '***' : undefined });
+    await recorded(c, table, { action: 'table.create', target: { type: 'table', id }, detail: { ...body, joinCode: body.joinCode ? '***' : undefined } });
     lobbyTableChanged(c, id);
     adminMonitorTableChanged(c, id);
     return c.json({ id }, 201);
@@ -1435,13 +1484,12 @@ const admin = new Hono<AppEnv>()
     const body = await parseBody(c, z.object({ note: z.string().trim().min(2).max(300), action: z.enum(['note', 'record', 'revert']).default('note') }));
     const ev = schema.reconciliationEvents;
     if (body.action === 'note') {
-      const r = await c.var.db
+      const change = c.var.db
         .update(ev)
         .set({ resolvedBy: c.var.user!.id, resolvedAt: Date.now(), resolution: 'note', detail: sql`COALESCE(${ev.detail}, '') || ' | resolved: ' || ${body.note}` })
-        .where(and(eq(ev.id, id), isNull(ev.resolvedAt)))
-        .returning();
-      if (!r[0]) fail(404, 'not_found', 'open event not found');
-      await audit(c, 'reconcile.resolve', { type: 'reconciliation', id }, body);
+        .where(and(eq(ev.id, id), isNull(ev.resolvedAt)));
+      const r = await recorded(c, change, { action: 'reconcile.resolve', target: { type: 'reconciliation', id }, detail: body });
+      if (!r.changed) fail(404, 'not_found', 'open event not found');
       return c.json({ ok: true, action: body.action });
     }
     if (!can(c.var.user!.role, 'ledger.correct')) fail(403, 'forbidden', 'only a super admin can correct a wallet or the ledger');
