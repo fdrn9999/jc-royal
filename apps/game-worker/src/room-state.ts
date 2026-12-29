@@ -124,7 +124,7 @@ export interface RoomMtt {
   /** This table's hands, and the last one's report until the coordinator has taken it. */
   seq: number;
   report: MttReport | null;
-  /** A call is owed (a hand to report, a wake-up, a call that failed): `unfinishedWork` retries it. */
+  /** A call is owed (a hand to report, a wake-up, a call that failed or whose answer is not kept yet): `unfinishedWork` retries it. */
   due: boolean;
   /** Answered since the last hand: the next deal may go ahead (not while it is the final table waiting for players). */
   ready: boolean;

@@ -1,7 +1,8 @@
-import type { ActionType, AutoBuyRequest, Card, ChatMessage, ClientMessage, ErrorCode, NoticeCode, PreActionKind, ReactionId, ServerMessage, TableCue, TableView } from '@jc/types';
+import type { ActionType, AutoBuyRequest, Card, ChatMessage, ClientMessage, ErrorCode, LobbyTableDto, NoticeCode, PreActionKind, ReactionId, ServerMessage, TableCue, TableView } from '@jc/types';
 import { useCallback, useEffect, useRef, useState } from 'react';
+import { api, ApiError } from '../lib/api';
 import { keepSeats } from './keepSeats';
-import { Heartbeat, Outbox, type Outgoing } from './link';
+import { endingOf, Heartbeat, Outbox, patienceLeft, type Outgoing } from './link';
 import { preActionSpot } from './preAction';
 import { answerHunt, failHunt, huntAt, huntOverdue, huntSeen, huntShownUntil, huntWhere, pressHunt, refuseHunt, type RabbitHunt } from './rabbitHunt';
 import { addBubble, CHAT_BUBBLE_MS, dropBubble, type ChatBubble } from './chatBubbles';
@@ -11,8 +12,11 @@ const NO_IDS: ReadonlySet<string> = new Set();
 import { RESTORED_MS, recoveryOf, type Recovery } from './recovery';
 import { RequestError, rid } from './request';
 
-/** `locked`: a private table that needs the join code first (the room closed the socket with 4003). */
-export type ConnStatus = 'connecting' | 'open' | 'reconnecting' | 'replaced' | 'closed' | 'unauthorized' | 'locked' | 'kicked';
+/**
+ * `locked`: a private table that needs the join code first (the room closed the socket with 4003). `missing`: there is no
+ * such table.
+ */
+export type ConnStatus = 'connecting' | 'open' | 'reconnecting' | 'replaced' | 'closed' | 'missing' | 'unauthorized' | 'locked' | 'kicked';
 
 export interface CueEvent {
   id: number;
@@ -36,8 +40,8 @@ export interface TableSocketApi {
   lastNotice: { code: NoticeCode; amount?: number; at: number } | null;
   /**
    * Sends a command and resolves on its ack. A connection lost on the way is replaced and the command sent again with
-   * the same id, which the server applies once. Rejects with `internal` when there is no connection, or no answer
-   * within the deadline: pass the same `reqId` to retry such a request.
+   * the same id, which the server applies once. Rejects with `not_connected` when there is no connection (it was not
+   * sent), and with `internal` without an answer within the deadline: pass the same `reqId` to retry such a request.
    */
   request: (
     msg:
@@ -51,7 +55,7 @@ export interface TableSocketApi {
   ) => Promise<void>;
   /**
    * Like request, without a result: a refusal shows in `lastError`. A reaction goes once, as is: one that missed its
-   * moment is not worth sending again after a reconnect.
+   * moment is not worth sending again after a reconnect. False: there is no connection, and nothing was sent or kept.
    */
   send: (
     msg:
@@ -66,13 +70,14 @@ export interface TableSocketApi {
       // One card at a time, which every room understands ("both" goes as two).
       | { t: 'show'; card: 0 | 1 }
       | { t: 'react'; reaction: ReactionId },
-  ) => void;
+  ) => boolean;
   act: (type: ActionType, amount?: number) => boolean;
   /**
    * Chooses (or with null clears) a pre-action for this street, against the hand, street and amount to call shown now.
    * The room keeps it only if those still hold when it arrives; `you.preAction` in the next state says what it kept.
+   * False: not sent, the view is not the room's yet (`synced`).
    */
-  preAct: (kind: PreActionKind | null) => void;
+  preAct: (kind: PreActionKind | null) => boolean;
   /** True while an action is in flight (until the next state arrives). */
   acting: boolean;
   /**
@@ -89,7 +94,7 @@ export interface TableSocketApi {
    * Asks the room for them (offered while `you.canRabbit`), or asks again after a failure. Pressed twice, sent once.
    */
   hunt: () => void;
-  /** Skip the backoff wait and reconnect now (no-op while connected). */
+  /** Skip the backoff wait, or an attempt that hangs, and reconnect now (no-op while connected). */
   reconnect: () => void;
   /**
    * The current connection delivered the room's state. Until then the view is the one from before (a drop, a restart of
@@ -174,6 +179,8 @@ export function useTableSocket(tableId: string): TableSocketApi {
   useEffect(() => {
     stop.current = false;
     let attempt = 0;
+    /** When the latest attempt began. */
+    let since = 0;
     let timer: ReturnType<typeof setTimeout> | undefined;
     let backTimer: ReturnType<typeof setTimeout> | undefined;
     const sync = (v: boolean) => {
@@ -223,6 +230,27 @@ export function useTableSocket(tableId: string): TableSocketApi {
       setHunt(null);
     };
 
+    const asking = new AbortController();
+    /**
+     * Whether a refused handshake is the end (endingOf): only then is the table asked, beside the next attempt, never
+     * while a connection works.
+     */
+    const askWhy = async () => {
+      const end = await api<LobbyTableDto>(`/api/tables/${encodeURIComponent(tableId)}`, { signal: asking.signal }).then(
+        (table) => endingOf(200, table),
+        (e) => (e instanceof ApiError ? endingOf(e.status, null) : null),
+      );
+      if (!end || asking.signal.aborted || stop.current || wsRef.current?.readyState === WebSocket.OPEN) return;
+      stop.current = true;
+      clearTimeout(timer);
+      failAll();
+      // Detached as in `fresh`: the attempt under way has nothing more to say.
+      const ws = wsRef.current;
+      wsRef.current = null;
+      ws?.close();
+      setStatus(end);
+    };
+
     /** `retry`: the previous connection was lost; the room counts these for the admin dashboard (`?r=1`). */
     const connect = (retry = false) => {
       const proto = location.protocol === 'https:' ? 'wss' : 'ws';
@@ -230,6 +258,7 @@ export function useTableSocket(tableId: string): TableSocketApi {
       const url = `${proto}://${location.host}/ws/tables/${encodeURIComponent(tableId)}${retry ? '?r=1' : ''}`;
       const ws = new WebSocket(url);
       wsRef.current = ws;
+      since = Date.now();
       let opened = false;
       sync(false);
       ws.onopen = () => {
@@ -359,6 +388,8 @@ export function useTableSocket(tableId: string): TableSocketApi {
             // table takes no new chips, and its last hand is still played.
             if (m.code === 'table_closed' && !m.reqId) {
               stop.current = true;
+              // Nothing is taken here any more, though the close itself may come seconds later.
+              sync(false);
               setStatus('closed');
             }
             return;
@@ -368,6 +399,7 @@ export function useTableSocket(tableId: string): TableSocketApi {
             return;
           case 'replaced':
             stop.current = true;
+            sync(false); // as for a closed table
             setStatus('replaced');
             return;
           case 'pong':
@@ -400,22 +432,15 @@ export function useTableSocket(tableId: string): TableSocketApi {
           failAll();
           return;
         }
-        // Commands still waiting go out again on the next connection.
-        if ((!opened && attempt >= 2) || code === 4005) {
-          // The sign-in it was opened with is over (4005), or the handshake keeps failing (most likely the same).
-          void fetch('/api/auth/me', { credentials: 'same-origin' }).then((r) => {
-            if (r.status === 401) {
-              stop.current = true;
-              failAll();
-              setStatus('unauthorized');
-            }
-          });
-        }
+        // Commands still waiting go out again on the next connection, unless there is none: the handshake was refused, or
+        // the sign-in it was opened with is over (4005), which may be for good.
+        if (!opened || code === 4005) void askWhy();
         setStatus('reconnecting');
         setFailures(opened ? 0 : attempt);
         // Spread a quarter either way: when a room restarts (a deploy), everyone at it would otherwise call back at the
         // same instants. The same waits on average.
         const delay = Math.min(10_000, 800 * 2 ** attempt++ * (0.75 + Math.random() * 0.5));
+        clearTimeout(timer); // a `kick` that waited for this attempt
         timer = setTimeout(() => !stop.current && connect(true), delay);
       };
       ws.onclose = (ev) => {
@@ -432,10 +457,18 @@ export function useTableSocket(tableId: string): TableSocketApi {
       };
     };
     kick.current = () => {
-      const rs = wsRef.current?.readyState;
-      if (stop.current || rs === WebSocket.OPEN || rs === WebSocket.CONNECTING) return;
+      const ws = wsRef.current;
+      if (stop.current || ws?.readyState === WebSocket.OPEN) return;
       clearTimeout(timer);
       attempt = 0;
+      // An attempt under way keeps its time first: replaced at every press, it would never get through a slow network.
+      const left = ws?.readyState === WebSocket.CONNECTING ? patienceLeft(since, Date.now()) : 0;
+      if (left > 0) {
+        timer = setTimeout(kick.current, left);
+        return;
+      }
+      wsRef.current = null; // detached as in `fresh`
+      ws?.close();
       connect(true);
     };
     fresh.current = () => {
@@ -469,10 +502,15 @@ export function useTableSocket(tableId: string): TableSocketApi {
       if (b === 'ping') ws.send(PING);
       else if (b === 'dead') drop();
     }, TICK_MS);
-    // Back online: the table says so at once and tries now instead of waiting out its backoff.
+    // Back online: the table says so at once and tries now instead of waiting out its backoff. A socket still open may
+    // have died with the network or outlived it: the answer to the sync shows which.
     const onOnline = () => {
       setOnline(true);
-      kick.current();
+      const ws = wsRef.current;
+      if (ws?.readyState === WebSocket.OPEN) {
+        beat.recheck(Date.now());
+        ws.send(SYNC);
+      } else kick.current();
     };
     const onOffline = () => setOnline(false);
     window.addEventListener('online', onOnline);
@@ -490,6 +528,7 @@ export function useTableSocket(tableId: string): TableSocketApi {
     document.addEventListener('visibilitychange', onVisible);
     return () => {
       stop.current = true;
+      asking.abort();
       clearTimeout(timer);
       clearTimeout(backTimer);
       clearInterval(tick);
@@ -518,7 +557,7 @@ export function useTableSocket(tableId: string): TableSocketApi {
     (msg, reqId = rid()) => {
       return new Promise<void>((resolve, reject) => {
         const full = { ...msg, reqId } as ClientMessage;
-        if (!raw(full)) return reject(new RequestError('internal', 'not connected'));
+        if (!raw(full)) return reject(new RequestError('not_connected', 'not connected'));
         box.add(reqId, full, { resolve, reject }, Date.now());
       });
     },
@@ -527,13 +566,12 @@ export function useTableSocket(tableId: string): TableSocketApi {
 
   const send = useCallback<TableSocketApi['send']>(
     (msg) => {
-      if (msg.t === 'sync' || msg.t === 'react') {
-        raw(msg);
-        return;
-      }
+      if (msg.t === 'sync' || msg.t === 'react') return raw(msg);
       const reqId = rid();
       const full = { ...msg, reqId } as ClientMessage;
-      if (raw(full)) box.add(reqId, full, {}, Date.now());
+      const ok = raw(full);
+      if (ok) box.add(reqId, full, {}, Date.now());
+      return ok;
     },
     [box],
   );
@@ -561,10 +599,12 @@ export function useTableSocket(tableId: string): TableSocketApi {
     (kind: PreActionKind | null) => {
       const s = stateRef.current;
       const spot = s && syncedRef.current && preActionSpot(s);
-      if (!spot) return;
+      if (!spot) return false;
       const reqId = rid();
       const msg: ClientMessage = { t: 'preAction', reqId, handId: spot.handId, stage: spot.stage, toCall: spot.toCall, kind };
-      if (raw(msg)) box.add(reqId, msg, {}, Date.now());
+      const ok = raw(msg);
+      if (ok) box.add(reqId, msg, {}, Date.now());
+      return ok;
     },
     [box],
   );

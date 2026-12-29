@@ -12,7 +12,7 @@ export interface Expected {
   /** The player's total on the street when all in. */
   allIn: number;
   bet: number;
-  /** Raising is open to them (they have chips to raise with, and the betting is open to them). */
+  /** Raising is open to them (they have chips to raise with, somebody has chips to answer with, and the betting is open to them). */
   mayRaise: boolean;
   /** The smallest full raise (or bet), as a street total. */
   minTo: number;
@@ -60,7 +60,8 @@ export function expectedFor(h: HandEngine, actor: number, seats: { seatIndex: nu
   const left = stack.get(actor)!;
   // Against players all in, only what they put in can be won.
   const others = seats.filter((s) => s.seatIndex !== actor && !folded.has(s.seatIndex));
-  if (!others.some((s) => stack.get(s.seatIndex)! > 0)) bet = Math.max(...put.values(), 0);
+  const answered = others.some((s) => stack.get(s.seatIndex)! > 0);
+  if (!answered) bet = Math.max(...put.values(), 0);
   const toCall = Math.max(0, bet - mine);
   const last = acted.get(actor);
   return {
@@ -68,7 +69,7 @@ export function expectedFor(h: HandEngine, actor: number, seats: { seatIndex: nu
     covers: left >= toCall,
     allIn: mine + left,
     bet,
-    mayRaise: mine + left > bet && (last === undefined || bet - last >= full),
+    mayRaise: answered && mine + left > bet && (last === undefined || bet - last >= full),
     minTo: bet + full,
   };
 }

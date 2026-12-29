@@ -1,5 +1,5 @@
 import { Button, Logo, Spinner } from '@jc/ui';
-import { lazy, StrictMode, Suspense, useEffect, useState, type ComponentType, type ReactNode } from 'react';
+import { Fragment, lazy, StrictMode, Suspense, useEffect, useState, type ComponentType, type ReactNode } from 'react';
 import { createRoot } from 'react-dom/client';
 import { createBrowserRouter, Navigate, Outlet, useLocation, useRouteError } from 'react-router';
 // The react-dom build of the provider: it honours `flushSync` on a navigation (the hand filters use it).
@@ -260,9 +260,12 @@ function AccountFailed() {
 function RequireAuth({ children }: { children: ReactNode }) {
   const { me, loading, failed, kept } = useAuth();
   const loc = useLocation();
+  // Another member signed in in this browser starts the page anew. A page kept after signing out stays as it is.
+  const [member, setMember] = useState(me?.id);
+  if (me && me.id !== member) setMember(me.id);
   if (loading) return failed ? <AccountFailed /> : <Splash />;
   if (!me && kept !== loc.pathname) return <Navigate to="/login" replace state={{ from: loc.pathname + loc.search }} />;
-  return <>{children}</>;
+  return <Fragment key={member}>{children}</Fragment>;
 }
 
 /** Signed in, or as soon as the sign-in or sign-up is done, these pages turn into the page asked for. */

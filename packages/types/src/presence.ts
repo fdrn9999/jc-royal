@@ -1,5 +1,3 @@
-import { z } from 'zod';
-
 /**
  * Friends' status (apps/game-worker/src/presence.ts PresenceHub, apps/api/src/routes/presence.ts). The server decides
  * it from each signed-in device's heartbeat; a device only says it is there and when the member last did something.
@@ -51,30 +49,6 @@ export function mergePresence(mode: PresenceMode, conns: readonly PresenceConn[]
   if (mode === 'away') return 'away';
   return live.some((c) => now - c.activeAt < PRESENCE_AWAY_MS) ? 'online' : 'away';
 }
-
-/** What a view names, for the push that would show what the member is already looking at (a conversation). */
-const view = z
-  .string()
-  .max(80)
-  .regex(/^[a-z]+:[A-Za-z0-9_-]{1,64}$/)
-  .optional();
-
-/** POST /api/me/presence/heartbeat. `idleMs`: since the member last did something on this device. */
-export const PresenceBeatSchema = z
-  .object({
-    conn: z.string().min(8).max(64).regex(/^[A-Za-z0-9_-]+$/),
-    idleMs: z.number().int().min(0).max(24 * 3_600_000),
-    visible: z.boolean(),
-    view,
-  })
-  .strict();
-export type PresenceBeat = z.infer<typeof PresenceBeatSchema>;
-
-/** POST /api/me/presence/leave: this device signs off (page closed). */
-export const PresenceLeaveSchema = z.object({ conn: z.string().min(8).max(64).regex(/^[A-Za-z0-9_-]+$/) }).strict();
-
-/** PUT /api/me/presence. */
-export const PresenceModeSchema = z.object({ mode: z.enum(PRESENCE_MODES) }).strict();
 
 /** GET/PUT /api/me/presence, and the heartbeat's answer (so another device's change shows on this one). */
 export interface MyPresenceDto {

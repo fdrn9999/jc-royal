@@ -305,7 +305,7 @@ export function ActionBar({
   // amount wraps instead of widening the row; three lines (a long press-again line over the amount) fit its 48px. Its
   // own width is what its amount's face is sized against (see `fit`): narrow, its sides thinner than the others' so a
   // wallet's amount (411,522 BB at 9px in the column) takes a line.
-  const commitBtn = cx(btnBase, '@container w-full', compact ? 'px-0.5' : 'flex-wrap content-center gap-x-1.5 gap-y-0 px-2 leading-[1.1]');
+  const commitBtn = cx(btnBase, '@container w-full [text-rendering:inherit]', compact ? 'px-0.5' : 'flex-wrap content-center gap-x-1.5 gap-y-0 px-2 leading-[1.1]');
   /** A button's amount, under its name when narrow; there, pressed once, the press-again line stands alone. */
   const amountOf = (key: ArmKey, sig: string, v: number) => !(compact && isArmed(key, sig)) && <span className={cx('font-mono', compact && 'text-[11px] font-semibold')}>{a.fmt(v, true)}</span>;
   const armedCls = 'ring-2 ring-ivory ring-offset-2 ring-offset-ink-950 animate-pulse';
@@ -383,8 +383,11 @@ export function ActionBar({
   );
   const commitArmed = isArmed('commit', commitSig);
   // The same button open or closed: it bets the amount set (the sizing only sets it), so it is never a way to open it.
+  // Its lines are sized by the width of their letters (`amountFit`), so they keep that width: Chrome on Linux otherwise
+  // rounds each letter of a web font to whole pixels (at 11px 7 for 6.6), and a line that fits would wrap. The button
+  // takes that from this box (`commitBtn`): the browser sets a button's own text back to `auto`.
   const commitButton = window_ && (
-    <div className={cx('@container relative flex min-w-0', column ? 'flex-[1.4]' : 'flex-[2]')}>
+    <div className={cx('@container relative flex min-w-0 [text-rendering:geometricPrecision]', column ? 'flex-[1.4]' : 'flex-[2]')}>
       <button
         ref={commitEl}
         type="button"

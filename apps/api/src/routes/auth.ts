@@ -26,6 +26,7 @@ import { requireUser } from '../lib/auth';
 import { sendMessages } from '../lib/community';
 import { dummyHash, hashPassword, randomToken, sha256, verifyPassword } from '../lib/crypto';
 import { fail, parseBody } from '../lib/http';
+import { errorText } from '../lib/log';
 import { mailEnabled, passwordResetMail, sendMail, verificationCodeMail } from '../lib/mail';
 import { inboxSignIn } from '../lib/inbox';
 import { notices } from '../lib/notices';
@@ -133,7 +134,7 @@ export const authRoutes = new Hono<AppEnv>()
       try {
         await sendMail(c.env, { to: body.email, ...verificationCodeMail({ locale: body.locale, code, origin: c.env.APP_ORIGIN!, minutes: CODE_MINUTES }) });
       } catch (e) {
-        console.error('verification mail failed', e);
+        console.error('verification mail failed', errorText(e));
         await db.delete(ev).where(eq(ev.email, body.email));
         fail(502, 'mail_failed', 'could not send the verification email');
       }
@@ -233,13 +234,13 @@ export const authRoutes = new Hono<AppEnv>()
     try {
       await saveSignupConsent(c.env, id, body.pushConsent, Date.now());
     } catch (e) {
-      console.error('signup push consent', e instanceof Error ? e.message : e);
+      console.error('signup push consent', errorText(e));
     }
     try {
       const welcome = await sendMessages(c.env.DB, { userIds: [id], category: 'system', ...notices(body.locale).welcome(grant) });
       if (welcome.event) realtimeOutboxSend(c, [welcome.event]);
     } catch (e) {
-      console.error('welcome message', e instanceof Error ? e.message : e);
+      console.error('welcome message', errorText(e));
     }
     // The referral is recorded under the policy in force now and paid if it may be; a failure here never fails the
     // signup (the referral, if recorded, is paid later by the member's card, the daily cron or an operator).
@@ -255,7 +256,7 @@ export const authRoutes = new Hono<AppEnv>()
         });
         await settleReferral(c.env, rid);
       } catch (e) {
-        console.error('referral at signup', e);
+        console.error('referral at signup', errorText(e));
       }
     }
     const sid = await createSession(c, { id, passwordHash }, 'user');
@@ -307,7 +308,7 @@ export const authRoutes = new Hono<AppEnv>()
         const origin = c.env.APP_ORIGIN!;
         const mail = passwordResetMail({ locale: u.locale, nickname: u.nickname, link: `${origin}/reset?token=${encodeURIComponent(token)}`, origin, minutes: 30 });
         // Sent after the response so its latency does not reveal whether the account exists.
-        c.executionCtx.waitUntil(sendMail(c.env, { to: u.email, ...mail }).catch((e) => console.error('password reset mail failed', e)));
+        c.executionCtx.waitUntil(sendMail(c.env, { to: u.email, ...mail }).catch((e) => console.error('password reset mail failed', errorText(e))));
       }
       // Without a mail provider an admin issues the link from the admin console
       // (docs/ADMIN_SECURITY.md). Outside production the token is also returned

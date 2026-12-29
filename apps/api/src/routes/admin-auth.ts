@@ -19,10 +19,11 @@ import { Hono, type MiddlewareHandler } from 'hono';
 import { z } from 'zod';
 import type { AppEnv } from '../env';
 import { adminMonitorRevoke } from '../lib/admin-monitor';
-import { audit } from '../lib/audit';
+import { audit, recorded } from '../lib/audit';
 import { requireAdmin } from '../lib/auth';
 import { dummyHash, sameSecret, verifyPassword } from '../lib/crypto';
 import { fail, parseBody } from '../lib/http';
+import { errorText } from '../lib/log';
 import { clientNetwork, rateLimit } from '../lib/rate-limit';
 import { capabilitiesOf, grantsOf } from '../lib/permissions';
 import { ADMIN_REAUTH_WINDOW, createSession, destroySession } from '../lib/session';
@@ -50,9 +51,9 @@ export const adminAuthRoutes = new Hono<AppEnv>()
     if (existing) fail(409, 'conflict', 'a super admin already exists');
     const u = await c.var.db.query.users.findFirst({ where: eq(schema.users.email, body.email) });
     if (!u || u.status !== 'active') fail(404, 'not_found', 'register the account first');
-    await c.var.db.update(schema.users).set({ role: 'super_admin', updatedAt: Date.now() }).where(eq(schema.users.id, u.id));
+    const promote = c.var.db.update(schema.users).set({ role: 'super_admin', updatedAt: Date.now() }).where(eq(schema.users.id, u.id));
     c.set('user', { ...u, role: 'super_admin' });
-    await audit(c, 'admin.bootstrap', { type: 'user', id: u.id });
+    await recorded(c, promote, { action: 'admin.bootstrap', target: { type: 'user', id: u.id } });
     return c.json({ ok: true });
   })
   .post('/login', async (c) => {
@@ -68,7 +69,7 @@ export const adminAuthRoutes = new Hono<AppEnv>()
       if (u) {
         c.set('user', { ...u });
         // Written after the response so its latency does not reveal whether the account exists.
-        c.executionCtx.waitUntil(audit(c, 'admin.login.failed', { type: 'user', id: u.id }, undefined, 'failed').catch((e) => console.error('failed login not audited', e)));
+        c.executionCtx.waitUntil(audit(c, 'admin.login.failed', { type: 'user', id: u.id }, undefined, 'failed').catch((e) => console.error('failed login not audited', errorText(e))));
       }
       fail(401, 'invalid_credentials', 'invalid credentials');
     }

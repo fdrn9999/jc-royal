@@ -97,12 +97,24 @@ test('mobile: the operator\'s multi-table screens: the format in the template fo
       { id: `mtt-${id}-3`, broken: true, players: 0, leaving: 0, behind: false, hands: 9 },
     ],
   };
+  // Its tables as D1 and their rooms have them: one plays, one deals nothing (everyone there is away), one is closed.
+  const now = Date.now();
+  const room = { answered: true, handInProgress: true, handNumber: 21, connections: 5, seated: 5, away: 0, issues: [] as string[] };
+  let tables: unknown = [
+    { id: `mtt-${id}-1`, status: 'open', lastAt: now - 60_000, room },
+    { id: `mtt-${id}-2`, status: 'open', lastAt: now - 20 * 60_000, room: { ...room, handInProgress: false, handNumber: 20, connections: 0, seated: 4, away: 4, issues: ['next_hand_overdue'] } },
+    { id: `mtt-${id}-3`, status: 'closed', lastAt: null, room: null },
+  ];
+  let changed: object = {};
   await page.route(`**/api/admin/tournaments/${id}`, async (route) => {
     if (route.request().method() !== 'GET') return route.continue();
     const res = await route.fetch();
     const json = await res.json();
     json.tournament.mtt = { tableSeats: 6, tablesLeft: 2 };
+    Object.assign(json.tournament, changed);
     json.coordinator = coordinator;
+    json.tables = tables;
+    json.entries = json.entries.map((e: object) => ({ ...e, status: 'playing', seat: 3, stack: 1500, tableId: `mtt-${id}-2`, connected: false }));
     await route.fulfill({ response: res, json });
   });
   await page.goto(`${ADMIN}/tournaments/${id}`);
@@ -115,6 +127,15 @@ test('mobile: the operator\'s multi-table screens: the format in the template fo
   await expect(panel.locator('[data-testid="tn-coord-table"][data-broken="true"]')).toHaveCount(1);
   await expect(panel).toContainText('이동 중 1명');
   await expect(panel).toContainText('지시 미반영');
+  const rows = panel.getByTestId('tn-coord-table');
+  await expect(rows.nth(0)).toContainText('핸드 #21 · 진행 중 · 연결 5');
+  await expect(rows.nth(1)).toContainText('핸드 #20 · 핸드 대기 · 연결 0');
+  await expect(rows.nth(1)).toContainText('자리 비움 4/4');
+  await expect(rows.nth(1)).toContainText('마지막 진행');
+  await expect(rows.nth(1)).toContainText('다음 핸드');
+  await expect(rows.nth(1).getByRole('link')).toHaveAttribute('href', new RegExp(`/tables/mtt-${id}-2$`));
+  await expect(rows.nth(2).getByRole('link')).toHaveCount(0);
+  await expect(page.getByTestId('tn-entry').first()).toContainText('테이블 2 · #4');
   expect(await widerThanDevice(page)).toBe(false);
   await panel.scrollIntoViewIfNeeded();
   await shot(page, 'mtt-coordinator-390.png');
@@ -130,9 +151,30 @@ test('mobile: the operator\'s multi-table screens: the format in the template fo
   await expect(panel).toContainText('파이널 테이블');
   await panel.scrollIntoViewIfNeeded();
   await shot(page, 'mtt-coordinator-final-1440.png');
+  // (Its tables are D1's, so they are still there, with the room that did not answer either.)
   coordinator = { answered: false };
+  tables = [
+    { id: `mtt-${id}-1`, status: 'open', lastAt: now - 60_000, room },
+    { id: `mtt-${id}-2`, status: 'open', lastAt: now - 60_000, room: { answered: false, handInProgress: null, handNumber: null, connections: null, seated: null, away: null, issues: [] } },
+  ];
   await page.reload();
   await expect(panel).toHaveAttribute('data-answered', 'false');
+  await expect(rows).toHaveCount(2);
+  await expect(rows.nth(1)).toContainText('응답하지 않았습니다');
   await panel.scrollIntoViewIfNeeded();
   await shot(page, 'mtt-coordinator-silent-1440.png');
+
+  // Over, and a table that was broken up is still open: it is marked, and its room can be asked to recover.
+  changed = { status: 'finished', endedAt: now - 11 * 60_000, tableStatus: 'open', recovery: ['table_open'] };
+  coordinator = { answered: true, level: 2, paused: false, hands: 60, playersLeft: 1, final: { table: `mtt-${id}-1`, drawn: true }, tables: [1, 2].map((k) => ({ id: `mtt-${id}-${k}`, broken: true, players: 0, leaving: 0, behind: false, hands: 30 })) };
+  tables = [
+    { id: `mtt-${id}-1`, status: 'closed', lastAt: null, room: null },
+    { id: `mtt-${id}-2`, status: 'open', lastAt: null, room: { ...room, handInProgress: false, connections: 0, seated: 0 } },
+  ];
+  await page.reload();
+  await expect(rows.nth(0)).not.toContainText('아직 닫히지 않음');
+  await expect(rows.nth(1)).toContainText('아직 닫히지 않음');
+  await expect(page.getByTestId('tn-act-recover')).toBeVisible();
+  await panel.scrollIntoViewIfNeeded();
+  await shot(page, 'mtt-table-open-1440.png');
 });

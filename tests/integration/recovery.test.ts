@@ -225,7 +225,8 @@ describe('game server recovery at every point of a hand', () => {
   it('dies while a hand with side pots settles (three stacks all in): each pot is paid once, to no more than each player could win', async () => {
     const { url: base } = await start();
     const cs = [await user('ua', base), await user('ub', base), await user('uc', base)];
-    const buyIns = [100, 200, 300];
+    // Seat 0 has the button and acts first: the deepest stack shoves, the others call for all they have.
+    const buyIns = [300, 200, 100];
     let { ws, handId } = await dealtToAll(cs, 'it-recover-side', buyIns, base);
     // Everyone goes all in (or calls an all-in that covers them): no one acts after that, the board runs out and the
     // hand settles at once. The server dies right then.
@@ -241,13 +242,13 @@ describe('game server recovery at every point of a hand', () => {
     expect(players.reduce((a, p) => a + p.net, 0)).toBe(0);
     // All three were all in for their whole stacks. The record's pot is what was paid out, so it holds the deepest
     // stack's uncalled 100 handed back too (as for every hand: the sum of the payouts).
-    expect(hands[0]!.pot_total).toBe(100 + 200 + 300);
+    expect(hands[0]!.pot_total).toBe(300 + 200 + 100);
     expect(players.reduce((a, p) => a + p.won, 0)).toBe(hands[0]!.pot_total);
     // The main pot (100 from each) is all the shortest stack could win, the side pot (100 more from two) the most the
     // next could add; the deepest gets at least its uncalled 100 back.
-    expect(players[0]!.won).toBeLessThanOrEqual(300);
+    expect(players[2]!.won).toBeLessThanOrEqual(300);
     expect(players[1]!.won).toBeLessThanOrEqual(500);
-    expect(players[2]!.won).toBeGreaterThanOrEqual(100);
+    expect(players[0]!.won).toBeGreaterThanOrEqual(100);
     const all = [...(JSON.parse(hands[0]!.board) as string[]), ...players.flatMap((p) => JSON.parse(p.hole_cards) as string[])];
     expect(new Set(all).size).toBe(all.length);
 
