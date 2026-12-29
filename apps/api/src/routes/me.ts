@@ -1,5 +1,5 @@
 import { schema } from '@jc/db';
-import { HAND_RANK_CLASSES, HandListQuerySchema, HandNoteInputSchema, POSITIONS, SettingsSaveSchema, type SettingsSaveResult, TREND_DAYS, type HandDetailDto, type HandSummaryDto, type LedgerEntryDto, type PositionStatsDto, type StatsDto, type StatsTrendDto, type TrendDays } from '@jc/types';
+import { HAND_RANK_CLASSES, HandExportQuerySchema, HandListQuerySchema, HandNoteInputSchema, POSITIONS, SettingsSaveSchema, type SettingsSaveResult, TREND_DAYS, type HandDetailDto, type HandExportDto, type HandSummaryDto, type LedgerEntryDto, type PositionStatsDto, type StatsDto, type StatsTrendDto, type TrendDays } from '@jc/types';
 import { and, desc, eq, lt, ne, sql } from 'drizzle-orm';
 import { Hono } from 'hono';
 import type { AppEnv } from '../env';
@@ -7,6 +7,7 @@ import { requireUser } from '../lib/auth';
 import { badgesFor } from '../lib/badges';
 import { challengesFor } from '../lib/challenges';
 import { replayLog, replayPlayer, replayUser } from '../lib/community';
+import { exportHands, handsCsv, handsJson } from '../lib/handExport';
 import { countNote, failureMetric, isFiltered, listHands, readNote, savedMetrics, saveNote } from '../lib/handNotes';
 import { fail, parseBody } from '../lib/http';
 import { countOps } from '../lib/ops';
@@ -237,6 +238,21 @@ export const meRoutes = new Hono<AppEnv>()
     const q = parsed.data;
     if (isFiltered(q)) await rateLimit(c, `hand-list:${uid}`, 60, 60_000);
     const out: HandSummaryDto[] = await listHands(c.env.DB, uid, { ...q, limit, before });
+    return c.json(out);
+  })
+  /**
+   * The member's own hands as one file, CSV or JSON, narrowed like the list (lib/handExport.ts). A file holds at most
+   * HAND_EXPORT_MAX hands; `next` asks for the ones after it.
+   */
+  .get('/hands/export', async (c) => {
+    const uid = c.var.user!.id;
+    const parsed = HandExportQuerySchema.safeParse(c.req.query());
+    if (!parsed.success) fail(400, 'bad_request', 'invalid export', parsed.error.issues.map((i) => ({ path: i.path, message: i.message })));
+    const { format, ...q } = parsed.data;
+    await rateLimit(c, `hand-export:${uid}`, 10, 60_000);
+    const { hands, next } = await exportHands(c.env.DB, uid, q);
+    const stamp = new Date().toISOString().replace(/[-:]/g, '').replace('T', '-').slice(0, 15);
+    const out: HandExportDto = { filename: `jc-royal-hands-${stamp}.${format}`, count: hands.length, text: format === 'csv' ? handsCsv(hands) : handsJson(hands), next };
     return c.json(out);
   })
   /**
