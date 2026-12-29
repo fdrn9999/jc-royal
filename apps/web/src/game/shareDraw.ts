@@ -2085,19 +2085,6 @@ export async function renderShare(snap: ShareSnap, opt: ShareOptions, art: Share
   }
 }
 
-/** Saves `blob` as `name` with the browser's download. */
-export function downloadShare(blob: Blob, name: string) {
-  const url = URL.createObjectURL(blob);
-  const a = document.createElement('a');
-  a.href = url;
-  a.download = name;
-  a.rel = 'noopener';
-  document.body.append(a);
-  a.click();
-  a.remove();
-  setTimeout(() => URL.revokeObjectURL(url), 60_000);
-}
-
 /** Whether the device's share sheet takes image files (phones: saving to Photos from there). */
 export function canShareFiles() {
   try {

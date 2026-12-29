@@ -341,7 +341,7 @@ export function MePage() {
               {view.data ? (
                 <PeriodStats ps={view.data} />
               ) : view.failed ? (
-                <Empty>{t('common.error')}</Empty>
+                <Empty>{view.failed}</Empty>
               ) : (
                 <div className="h-40 animate-pulse rounded-xl bg-ink-850/80" data-testid="stats-loading" />
               )}
