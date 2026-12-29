@@ -25,6 +25,17 @@ export interface GtoAnswer {
   at: number;
 }
 
+/** What is asked about a decision of one's own (own.ts): the equity a call needed, the size of a bet faced, the example opening range. */
+export const OWN_KINDS = ['price', 'size', 'open'] as const;
+export type OwnKind = (typeof OWN_KINDS)[number];
+const OWN_STAGES = ['preflop', 'flop', 'turn', 'river'] as const;
+/** Where the question comes from, so a list of them needs no hand fetched: the hand's number and the street. */
+export interface OwnSpot {
+  hand: number;
+  stage: (typeof OWN_STAGES)[number];
+}
+export interface OwnAnswer extends GtoAnswer, OwnSpot {}
+
 export interface GtoProgress {
   v: 1;
   /** Last local change (ms); the newer copy decides "last position" when two devices merge. */
@@ -37,10 +48,12 @@ export interface GtoProgress {
   quiz: Record<string, GtoAnswer>;
   /** By hand-analysis id (hands.ts). */
   hands: Record<string, GtoAnswer>;
+  /** Questions on one's own finished hands, by `<hand id>:<action>:<kind>` (own.ts), at most OWN_MAX. A client from before they existed drops them. */
+  own: Record<string, OwnAnswer>;
 }
 
 export const GTO_PROGRESS_VERSION = 1;
-export const emptyGtoProgress = (): GtoProgress => ({ v: 1, updatedAt: 0, resetAt: 0, modules: {}, last: null, quiz: {}, hands: {} });
+export const emptyGtoProgress = (): GtoProgress => ({ v: 1, updatedAt: 0, resetAt: 0, modules: {}, last: null, quiz: {}, hands: {}, own: {} });
 
 const nat = (x: unknown) => (typeof x === 'number' && Number.isFinite(x) && x >= 0 ? Math.floor(x) : 0);
 const obj = (x: unknown) => (x && typeof x === 'object' && !Array.isArray(x) ? (x as Record<string, unknown>) : {});
@@ -49,6 +62,9 @@ const isModule = (x: unknown): x is GtoModuleId => (GTO_MODULES as readonly unkn
 const ITEM_ID = /^[a-z0-9-]{1,32}$/;
 /** More quiz or hand records than this is not something the app writes; the extra ones are dropped. */
 const MAX_ITEMS = 200;
+/** Questions on own hands kept: the whole record has to fit what the server takes (32,000 characters). */
+export const OWN_MAX = 120;
+const OWN_ID = /^([A-Za-z0-9-]{1,40}):(\d{1,3}):(price|size|open)$/;
 
 /** `UPGRADES[n]` turns a version-n payload into n+1 (none yet). Old saves are upgraded in order, never thrown away. */
 const UPGRADES: Record<number, (r: Record<string, unknown>) => Record<string, unknown>> = {};
@@ -64,6 +80,32 @@ function answers(raw: unknown): Record<string, GtoAnswer> {
     out[id] = { correct, wrong, last: a.last === true, at: nat(a.at) };
   }
   return out;
+}
+
+function ownAnswers(raw: unknown): Record<string, OwnAnswer> {
+  const out: Record<string, OwnAnswer> = {};
+  for (const [id, v] of Object.entries(obj(raw)).slice(0, MAX_ITEMS)) {
+    const a = obj(v);
+    const correct = nat(a.correct);
+    const wrong = nat(a.wrong);
+    const stage = OWN_STAGES.find((x) => x === a.stage);
+    if (!OWN_ID.test(id) || !stage || correct + wrong === 0) continue;
+    out[id] = { correct, wrong, last: a.last === true, at: nat(a.at), hand: nat(a.hand), stage };
+  }
+  return keepOwn(out);
+}
+
+/** At most OWN_MAX of them: the oldest answered right go first, then the oldest wrong ones. */
+function keepOwn(own: Record<string, OwnAnswer>): Record<string, OwnAnswer> {
+  const all = Object.entries(own);
+  if (all.length <= OWN_MAX) return own;
+  const out = new Set(
+    [...all]
+      .sort(([a, x], [b, y]) => Number(y.last) - Number(x.last) || x.at - y.at || (a < b ? -1 : 1))
+      .slice(0, all.length - OWN_MAX)
+      .map(([id]) => id),
+  );
+  return Object.fromEntries(all.filter(([id]) => !out.has(id)));
 }
 
 export function migrateGto(raw: unknown): GtoProgress {
@@ -83,6 +125,7 @@ export function migrateGto(raw: unknown): GtoProgress {
   if (isModule(last.module)) out.last = { module: last.module, step: nat(last.step) };
   out.quiz = answers(r.quiz);
   out.hands = answers(r.hands);
+  out.own = ownAnswers(r.own);
   return out;
 }
 
@@ -90,8 +133,8 @@ export function migrateGto(raw: unknown): GtoProgress {
 
 const minSet = (a: number | null | undefined, b: number | null | undefined) => (a == null ? (b ?? null) : b == null ? a : Math.min(a, b));
 
-function mergeAnswers(a: Record<string, GtoAnswer>, b: Record<string, GtoAnswer>): Record<string, GtoAnswer> {
-  const out: Record<string, GtoAnswer> = {};
+function mergeAnswers<A extends GtoAnswer>(a: Record<string, A>, b: Record<string, A>): Record<string, A> {
+  const out: Record<string, A> = {};
   for (const id of new Set([...Object.keys(a), ...Object.keys(b)])) {
     const x = a[id];
     const y = b[id];
@@ -101,7 +144,7 @@ function mergeAnswers(a: Record<string, GtoAnswer>, b: Record<string, GtoAnswer>
     }
     // Counters keep the larger side (each device counts all it saw); the latest answer comes from whichever is later.
     const later = x.at >= y.at ? x : y;
-    out[id] = { correct: Math.max(x.correct, y.correct), wrong: Math.max(x.wrong, y.wrong), last: later.last, at: later.at };
+    out[id] = { ...later, correct: Math.max(x.correct, y.correct), wrong: Math.max(x.wrong, y.wrong) };
   }
   return out;
 }
@@ -120,12 +163,12 @@ function sinceReset(p: GtoProgress, resetAt: number): GtoProgress {
     if (m.startedAt >= resetAt) modules[id] = m;
     else if (m.completedAt !== null && m.completedAt >= resetAt) modules[id] = { ...m, startedAt: m.completedAt };
   }
-  const latest = (rec: Record<string, GtoAnswer>) => {
-    const out: Record<string, GtoAnswer> = {};
-    for (const [id, x] of Object.entries(rec)) if (x.at >= resetAt) out[id] = { correct: x.last ? 1 : 0, wrong: x.last ? 0 : 1, last: x.last, at: x.at };
+  const latest = <A extends GtoAnswer>(rec: Record<string, A>) => {
+    const out: Record<string, A> = {};
+    for (const [id, x] of Object.entries(rec)) if (x.at >= resetAt) out[id] = { ...x, correct: x.last ? 1 : 0, wrong: x.last ? 0 : 1 };
     return out;
   };
-  return { ...p, resetAt, modules, quiz: latest(p.quiz), hands: latest(p.hands) };
+  return { ...p, resetAt, modules, quiz: latest(p.quiz), hands: latest(p.hands), own: latest(p.own) };
 }
 
 /**
@@ -155,6 +198,7 @@ export function mergeGto(a: GtoProgress, b: GtoProgress): GtoProgress {
   }
   out.quiz = mergeAnswers(a.quiz, b.quiz);
   out.hands = mergeAnswers(a.hands, b.hands);
+  out.own = keepOwn(mergeAnswers(a.own, b.own));
   return out;
 }
 
@@ -187,6 +231,33 @@ function answer(rec: Record<string, GtoAnswer>, id: string, correct: boolean, no
 
 export const answerQuiz = (p: GtoProgress, id: string, correct: boolean, now: number): GtoProgress => ({ ...p, quiz: answer(p.quiz, id, correct, now) });
 export const answerHand = (p: GtoProgress, id: string, correct: boolean, now: number): GtoProgress => ({ ...p, hands: answer(p.hands, id, correct, now) });
+
+export function answerOwn(p: GtoProgress, id: string, spot: OwnSpot, correct: boolean, now: number): GtoProgress {
+  const next = answer(p.own, id, correct, now)[id]!;
+  return { ...p, own: keepOwn({ ...p.own, [id]: { ...next, hand: spot.hand, stage: spot.stage } }) };
+}
+
+export interface OwnWrong extends OwnSpot {
+  id: string;
+  handId: string;
+  action: number;
+  kind: OwnKind;
+  at: number;
+}
+
+/** Answers given on one's own hands, how many were right, and the questions whose latest answer was wrong, newest first. */
+export function ownSummary(p: GtoProgress): { answered: number; right: number; wrong: OwnWrong[] } {
+  let answered = 0;
+  let right = 0;
+  const wrong: OwnWrong[] = [];
+  for (const [id, x] of Object.entries(p.own)) {
+    answered += x.correct + x.wrong;
+    right += x.correct;
+    const m = x.last ? null : OWN_ID.exec(id);
+    if (m) wrong.push({ id, handId: m[1]!, action: Number(m[2]), kind: m[3] as OwnKind, hand: x.hand, stage: x.stage, at: x.at });
+  }
+  return { answered, right, wrong: wrong.sort((a, b) => b.at - a.at || a.action - b.action) };
+}
 
 // ------------------------------------------------------------------ reading it
 
