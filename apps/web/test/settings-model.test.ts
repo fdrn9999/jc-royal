@@ -1,4 +1,16 @@
-import { SETTINGS_AMOUNT_UNITS, SETTINGS_FAV_MAX, SETTINGS_THEMES, SYNCED_PREF_DEFAULTS, type SettingsDto } from '@jc/types';
+import {
+  SETTINGS_AMOUNT_UNITS,
+  SETTINGS_COLOR_VISIONS,
+  SETTINGS_FAV_MAX,
+  SETTINGS_FRIEND_SORTS,
+  SETTINGS_SHOWDOWN_MODES,
+  SETTINGS_THEMES,
+  SettingsSaveSchema,
+  SYNCED_PREF_DEFAULTS,
+  SYNCED_PREF_KEYS,
+  SyncedPrefsSchema,
+  type SettingsDto,
+} from '@jc/types';
 import { THEMES } from '@jc/ui';
 import { describe, expect, it } from 'vitest';
 import { AMOUNT_UNITS } from '../src/lib/prefs';
@@ -39,6 +51,23 @@ describe('settings on this device', () => {
   it('takes only valid settings that differ from the defaults from the device store from before sync', () => {
     expect(legacyPrefs({ theme: 'royal', fourColor: true, beginner: 'yes', amountUnit: 'bb', reactions: true, other: 1 })).toEqual({ fourColor: true, amountUnit: 'bb' });
     expect(legacyPrefs('nope')).toEqual({});
+  });
+
+  it('takes for each setting exactly what the server takes', () => {
+    const lists = [SETTINGS_THEMES, SETTINGS_AMOUNT_UNITS, SETTINGS_COLOR_VISIONS, SETTINGS_FRIEND_SORTS, SETTINGS_SHOWDOWN_MODES].flat() as unknown[];
+    const values = [...lists, true, false, 'true', '', 'Royal', ' royal', 'toString', 0, 1, null, [], ['royal'], [true], {}, { v: true }];
+    let taken = 0;
+    for (const k of SYNCED_PREF_KEYS)
+      for (const v of values) {
+        const ok = SyncedPrefsSchema.shape[k].safeParse(v).success;
+        const what = `${k} = ${JSON.stringify(v)}`;
+        expect(SettingsSaveSchema.safeParse({ user: 'u1', epoch: 0, base: 0, prefs: { [k]: { v, ago: 0 } } }).success, what).toBe(ok);
+        const a = parseAccount(JSON.stringify({ server: dto({ prefs: { [k]: v } }), pending: { prefs: { [k]: { v, at: NOW } }, fav: {} }, legacy: { prefs: { [k]: v } } }));
+        expect([a.server?.prefs, a.pending.prefs, a.legacy?.prefs], what).toEqual(ok ? [{ [k]: v }, { [k]: { v, at: NOW } }, { [k]: v }] : [{}, {}, {}]);
+        if (ok) taken++;
+      }
+    // Each list for its one setting, yes and no for the others.
+    expect(taken).toBe(lists.length + 2 * (SYNCED_PREF_KEYS.length - 5));
   });
 
   it('keeps a change back to the account’s value (a save may be out with the one before), but setting what shows changes nothing', () => {

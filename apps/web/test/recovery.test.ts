@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import { RECOVERY_FAIL_AFTER, recoveryOf, type RecoveryInput } from '../src/game/recovery';
-import { recoveryText } from '../src/game/recoveryText';
+import { endingBrief, recoveryText } from '../src/game/recoveryText';
 
 const base: RecoveryInput = { status: 'open', shown: true, inHand: false, synced: true, online: true, failures: 0, back: false };
 const at = (over: Partial<RecoveryInput>) => recoveryOf({ ...base, ...over });
@@ -29,7 +29,7 @@ describe('what the table says while its connection recovers', () => {
   });
 
   it('leaves the endings with banners of their own to them', () => {
-    for (const status of ['replaced', 'closed', 'unauthorized', 'locked', 'kicked'] as const) {
+    for (const status of ['replaced', 'closed', 'missing', 'unauthorized', 'locked', 'kicked'] as const) {
       expect(at({ status, synced: false })).toBeNull();
     }
   });
@@ -44,5 +44,17 @@ describe('what the table says while its connection recovers', () => {
     expect(recoveryText('en')('reconnecting')).toMatch(/Connection lost/);
     expect(recoveryText('ko')('syncing')).toMatch(/게임 상태 동기화 중/);
     expect(recoveryText('ko')('restoring')).toMatch(/현재 핸드 복구 중/);
+  });
+
+  it('has the endings in short in both languages, with what to do next: play on here, or go to the lobby', () => {
+    const [ko, en] = [endingBrief('ko'), endingBrief('en')];
+    expect(ko('replaced')).toEqual(['다른 탭 사용', '여기서 계속']);
+    expect(en('replaced')).toEqual(['Other tab', 'Use here']);
+    for (const end of ['closed', 'missing'] as const) {
+      expect(ko(end)[1]).toBe('로비로 이동');
+      expect(en(end)[1]).toBe('To the lobby');
+    }
+    expect(ko('closed')[0]).not.toBe(ko('missing')[0]);
+    expect(en('closed')[0]).not.toBe(en('missing')[0]);
   });
 });

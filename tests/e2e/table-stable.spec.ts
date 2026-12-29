@@ -1,6 +1,7 @@
 import { expect, type Browser, type BrowserContext, type Page, type WebSocketRoute } from '@playwright/test';
 import { answerAll, CARD_ANSWERS } from './academy-helpers';
 import { setAccountPrefs, setRange, signUp, standUp, test } from './helpers';
+import { openRoom } from './showdown-helpers';
 
 /**
  * The table is a fixed stage: what the game does around it never changes its size or place on a screen (Table.tsx's
@@ -392,9 +393,9 @@ async function frameOf(p: Page): Promise<Frame> {
  * how far it reaches out of the header. The note's own button and what is hidden under it on purpose (the table's name)
  * do not count. Every line of it on screen is read whole: none is cut short.
  */
-function bannerCovers(p: Page): Promise<string[]> {
-  return p.evaluate(() => {
-    const noteEl = document.querySelector('[data-testid=table-banner]');
+function bannerCovers(p: Page, note = 'table-banner'): Promise<string[]> {
+  return p.evaluate((note) => {
+    const noteEl = document.querySelector(`[data-testid=${note}]`);
     if (!noteEl) return ['no note'];
     const pill = noteEl.firstElementChild!.getBoundingClientRect();
     const out: string[] = [];
@@ -420,7 +421,29 @@ function bannerCovers(p: Page): Promise<string[]> {
       if (el.scrollWidth - el.clientWidth > 0.5 || el.scrollHeight - el.clientHeight > 0.5) out.push(`note's line cut: ${el.textContent} (${el.clientWidth}px of ${el.scrollWidth}px)`);
     }
     return out;
+  }, note);
+}
+
+/** Holds the table, the seats there both times and the dock's band to where they were. */
+function expectUnmoved(at: Frame, base: Frame, what: string) {
+  for (const k of ['x', 'y', 'w', 'h'] as const) expect(Math.abs(at.table[k] - base.table[k]), `${what}: table ${k} ${at.table[k]} (before: ${base.table[k]})`).toBeLessThan(0.5);
+  for (const [id, s] of Object.entries(at.seats)) {
+    const was = base.seats[id];
+    if (was) for (const k of ['x', 'y'] as const) expect(Math.abs(s[k] - was[k]), `${what}: ${id} ${k} ${s[k]} (before: ${was[k]})`).toBeLessThan(0.5);
+  }
+  for (const k of ['y', 'h'] as const) expect(Math.abs(at.dock[k] - base.dock[k]), `${what}: dock ${k} ${at.dock[k]} (before: ${base.dock[k]})`).toBeLessThan(0.5);
+}
+
+/** The note's action is a thumb's size, 44 × 44 px at least, wherever a finger lands on it. */
+async function expectThumbSize(p: Page, action: string, what: string) {
+  const hit = await p.getByTestId(action).evaluate((el) => {
+    const b = el.getBoundingClientRect();
+    const s = getComputedStyle(el, '::before');
+    const before = s.content !== 'none' && s.position === 'absolute' ? { top: parseFloat(s.top), bottom: parseFloat(s.bottom) } : { top: 0, bottom: 0 };
+    return { w: b.width, h: b.height - Math.min(0, before.top) - Math.min(0, before.bottom) };
   });
+  expect(hit.w, `${what}: the ${action}'s width`).toBeGreaterThanOrEqual(44);
+  expect(hit.h, `${what}: the ${action}'s height`).toBeGreaterThanOrEqual(44);
 }
 
 type Signed = Awaited<ReturnType<BrowserContext['storageState']>>;
@@ -462,13 +485,9 @@ async function throughDrops(browser: Browser, state: Signed, nickname: string, t
     const shot = (what: string) => p.screenshot({ path: test.info().outputPath(`${name}-${what}.png`) });
     const same = async (what: string) => {
       const at = await frameOf(p);
-      for (const k of ['x', 'y', 'w', 'h'] as const) expect(Math.abs(at.table[k] - base.table[k]), `${name} ${what}: table ${k} ${at.table[k]} (before: ${base.table[k]})`).toBeLessThan(0.5);
       // A bot may leave or take a seat meanwhile: the seats there both times (mine among them) are held to their places.
-      const both = Object.entries(at.seats).filter(([id]) => base.seats[id]);
-      expect(both.length, `${name} ${what}: seats there before and now`).toBeGreaterThan(0);
-      for (const [id, s] of both)
-        for (const k of ['x', 'y'] as const) expect(Math.abs(s[k] - base.seats[id]![k]), `${name} ${what}: ${id} ${k} ${s[k]} (before: ${base.seats[id]![k]})`).toBeLessThan(0.5);
-      for (const k of ['y', 'h'] as const) expect(Math.abs(at.dock[k] - base.dock[k]), `${name} ${what}: dock ${k} ${at.dock[k]} (before: ${base.dock[k]})`).toBeLessThan(0.5);
+      expect(Object.keys(at.seats).filter((id) => base.seats[id]).length, `${name} ${what}: seats there before and now`).toBeGreaterThan(0);
+      expectUnmoved(at, base, `${name} ${what}`);
     };
 
     // The network drops: the note says so, and the retry hangs.
@@ -480,17 +499,8 @@ async function throughDrops(browser: Browser, state: Signed, nickname: string, t
     await expect.poll(() => sockets.length).toBeGreaterThan(before);
     await same('reconnecting');
     expect(await bannerCovers(p), `${name} reconnecting`).toEqual([]);
-    // While it retries the note is a button: a thumb's size, 44 × 44 px at least, wherever a finger lands on it.
-    if ((await banner.getAttribute('data-recovery')) === 'reconnecting') {
-      const hit = await p.getByTestId('reconnect-now').evaluate((el) => {
-        const b = el.getBoundingClientRect();
-        const s = getComputedStyle(el, '::before');
-        const before = s.content !== 'none' && s.position === 'absolute' ? { top: parseFloat(s.top), bottom: parseFloat(s.bottom) } : { top: 0, bottom: 0 };
-        return { w: b.width, h: b.height - Math.min(0, before.top) - Math.min(0, before.bottom) };
-      });
-      expect(hit.w, `${name}: the retry's width`).toBeGreaterThanOrEqual(44);
-      expect(hit.h, `${name}: the retry's height`).toBeGreaterThanOrEqual(44);
-    }
+    // While it retries the note is a button.
+    if ((await banner.getAttribute('data-recovery')) === 'reconnecting') await expectThumbSize(p, 'reconnect-now', name);
     await shot('reconnecting');
 
     // Back online, the room's state held back: the page shows the hand it had, locked.
@@ -538,3 +548,56 @@ test('in English too, the connection note fits the narrowest phones whole and mo
   await page.close();
   await throughDrops(browser, state, nickname, 'e2e-rc2', { touch: true, sizes: [[320, 568], [360, 640]] }, 'en');
 });
+
+/**
+ * A connection that ended for good says so in the same place, and is the way on: the button that takes the table back
+ * from another tab, the link to the lobby once the table is closed. That moves and covers nothing either, and is read
+ * whole on every screen, in both languages. One player alone in a room of their own, so that it can be closed.
+ */
+const ENDING_SCREENS = [
+  { touch: true, sizes: [[320, 568], [360, 640], [390, 844], [667, 375], [844, 390]] },
+  { touch: false, sizes: [[1024, 768], [1440, 900]] },
+] as const;
+
+for (const lang of ['ko', 'en'] as const)
+  test(`the table keeps its size and place when its connection ends for good (${lang})`, async ({ browser }) => {
+    test.setTimeout(300_000);
+    const { page, nickname } = await signUp(browser);
+    expect(await page.evaluate(async (locale) => (await fetch('/api/auth/me', { method: 'PATCH', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ locale }) })).status, lang)).toBe(200);
+    const state = await page.context().storageState();
+
+    for (const { touch, sizes } of ENDING_SCREENS) {
+      const id = await openRoom(page);
+      const ctx = await browser.newContext({ storageState: state, viewport: { width: sizes[0][0], height: sizes[0][1] }, isMobile: touch, hasTouch: touch, reducedMotion: 'reduce' });
+      const p = await ctx.newPage();
+      await sitDown(p, id, nickname);
+      await expect(p.locator('html')).toHaveAttribute('lang', lang);
+      const base: Frame[] = [];
+      for (const [width, height] of sizes) {
+        await p.setViewportSize({ width, height });
+        base.push(await frameOf(p));
+      }
+      const ended = async (end: 'replaced' | 'closed', action: string) => {
+        await expect(p.getByTestId('table-ended')).toHaveAttribute('data-ended', end);
+        // Locked as soon as the note says so (asked once, not waited for): the connection's close comes a moment later.
+        expect(await p.getByTestId('topup-open').isDisabled(), `${end}: locked with the note`).toBe(true);
+        for (const [i, [width, height]] of sizes.entries()) {
+          const name = `${lang}-${width}x${height}-${end}`;
+          await p.setViewportSize({ width, height });
+          expectUnmoved(await frameOf(p), base[i]!, name);
+          expect(await bannerCovers(p, 'table-ended'), name).toEqual([]);
+          await expectThumbSize(p, action, name);
+          await p.screenshot({ path: test.info().outputPath(`${name}.png`) });
+        }
+      };
+
+      const other = await ctx.newPage();
+      await other.goto(`/table/${id}`);
+      await ended('replaced', 'take-over');
+      await p.getByTestId('take-over').click();
+      await expect(p.getByTestId('sitout-toggle')).toBeEnabled();
+      expect(await page.evaluate(async (t) => (await fetch(`/api/rooms/${t}/close`, { method: 'POST' })).status, id)).toBe(200);
+      await ended('closed', 'ended-lobby');
+      await ctx.close();
+    }
+  });

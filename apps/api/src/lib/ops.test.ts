@@ -61,7 +61,7 @@ describe('api_error counter', () => {
     const res = await get('/api/auth/nickname-available?nickname=royal1', f);
     expect(res.status).toBe(500);
     await f.settle();
-    expect(log).toHaveBeenCalledWith('ops counter', 'D1_ERROR: unreachable');
+    expect(log).toHaveBeenCalledWith('ops counter', 'Error: D1_ERROR: unreachable');
     log.mockRestore();
   });
 });
