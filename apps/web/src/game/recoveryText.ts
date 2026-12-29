@@ -44,3 +44,21 @@ const enBrief: Brief = {
 };
 
 export const recoveryBrief = (locale: 'ko' | 'en') => (r: Recovery) => (locale === 'en' ? enBrief : koBrief)[r];
+
+/** A connection that ended for good with a view to keep showing. Its sentence is the line over the table's (`table.<end>`). */
+export type Ended = 'replaced' | 'closed' | 'missing';
+
+/** The same for these, with where a press leads. */
+const koEnding: Record<Ended, readonly [head: string, then: string]> = {
+  replaced: ['다른 탭 사용', '여기서 계속'],
+  closed: ['테이블 종료', '로비로 이동'],
+  missing: ['테이블 없음', '로비로 이동'],
+};
+
+const enEnding: Record<Ended, readonly [head: string, then: string]> = {
+  replaced: ['Other tab', 'Use here'],
+  closed: ['Closed', 'To the lobby'],
+  missing: ['Not found', 'To the lobby'],
+};
+
+export const endingBrief = (locale: 'ko' | 'en') => (e: Ended) => (locale === 'en' ? enEnding : koEnding)[e];

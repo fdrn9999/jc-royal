@@ -34,6 +34,7 @@ test('mobile: a big call needs a second tap, and moving the bet amount cancels a
       await barB.getByTestId('action-dock-toggle').click();
       await barB.getByRole('textbox').fill('600');
       await barB.getByTestId('action-commit').click();
+      await b.page.waitForTimeout(400); // a sooner press counts as part of the first
       await barB.getByTestId('action-commit').click();
     } else {
       await checkOrCall(a.page);
@@ -46,6 +47,7 @@ test('mobile: a big call needs a second tap, and moving the bet amount cancels a
   await callA.tap();
   await expect(callA).toHaveText(/^(한 번 더|Press again)/);
   expect(aSent.length).toBe(before);
+  await a.page.waitForTimeout(400); // a sooner tap counts as part of the first
   await callA.tap();
   await expect.poll(() => aSent.length).toBe(before + 1);
   expect(aSent.at(-1)!.type).toBe('call');
@@ -81,6 +83,7 @@ test('mobile: a big call needs a second tap, and moving the bet amount cancels a
   await commit.tap();
   await expect(commit).toHaveText(/^(한 번 더|Press again)/);
   expect(aSent.length).toBe(n);
+  await a.page.waitForTimeout(400);
   await commit.tap();
   await expect.poll(() => aSent.length).toBe(n + 1);
   expect(aSent.at(-1)!.type).toBe('allin');

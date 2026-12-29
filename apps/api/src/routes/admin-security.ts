@@ -12,7 +12,7 @@ import { Hono } from 'hono';
 import { z } from 'zod';
 import type { AppEnv } from '../env';
 import { adminMonitorRevoke } from '../lib/admin-monitor';
-import { audit, searchAudit } from '../lib/audit';
+import { audit, recorded, searchAudit } from '../lib/audit';
 import { fail, isPreview, parseBody } from '../lib/http';
 import { CAPABILITIES, FEATURES, GRANT_OF, GRANTS, ROUTE_RULES, can, capabilitiesOf, effectiveFeatures, grantsOf, parseGrants, type Grant } from '../lib/permissions';
 import { containsSql } from '../lib/search';
@@ -115,9 +115,9 @@ export const adminSecurityRoutes = new Hono<AppEnv>()
     if (!s) fail(404, 'not_found', 'session not found');
     const own = s.userId === me.id;
     if (!own && !can(me.role, 'sessions.all')) fail(403, 'forbidden', "only a super admin can end other administrators' sessions");
-    await c.env.DB.prepare(`DELETE FROM sessions WHERE id = ?1`).bind(id).run();
+    const end = c.env.DB.prepare(`DELETE FROM sessions WHERE id = ?1`).bind(id);
+    await recorded(c, end, { action: 'admin.session.end', target: { type: 'user', id: s.userId }, detail: { sessionId: id, own, current: id === c.var.session!.id } });
     adminMonitorRevoke(c, { user: s.userId, session: id });
-    await audit(c, 'admin.session.end', { type: 'user', id: s.userId }, { sessionId: id, own, current: id === c.var.session!.id });
     return c.json({ ok: true, current: id === c.var.session!.id });
   })
   /** Ends your other console sessions (this one stays). */
@@ -262,25 +262,21 @@ export const adminSecurityRoutes = new Hono<AppEnv>()
     const json = JSON.stringify(to);
     // One statement, only while the account is still a plain administrator and the version is the one the editor saw.
     const stillAdmin = `EXISTS (SELECT 1 FROM users WHERE id = ?1 AND role = 'admin' AND status != 'deleted')`;
-    const r =
+    const change =
       body.baseVersion === 0
-        ? await DB.prepare(
+        ? DB.prepare(
             `INSERT INTO admin_permissions (user_id, grants, version, updated_by, updated_at) SELECT ?1, ?2, 1, ?3, ?4 WHERE ${stillAdmin}
                ON CONFLICT(user_id) DO NOTHING`,
-          )
-            .bind(id, json, me.id, now)
-            .run()
-        : await DB.prepare(`UPDATE admin_permissions SET grants = ?2, version = version + 1, updated_by = ?3, updated_at = ?4 WHERE user_id = ?1 AND version = ?5 AND ${stillAdmin}`)
-            .bind(id, json, me.id, now, body.baseVersion)
-            .run();
-    if (!r.meta.changes) {
+          ).bind(id, json, me.id, now)
+        : DB.prepare(`UPDATE admin_permissions SET grants = ?2, version = version + 1, updated_by = ?3, updated_at = ?4 WHERE user_id = ?1 AND version = ?5 AND ${stillAdmin}`).bind(id, json, me.id, now, body.baseVersion);
+    const version = body.baseVersion + 1;
+    const r = await recorded(c, change, { action: 'admin.grants.update', target: { type: 'user', id }, detail: { before: from, after: to, gained, lost, reason: body.reason, version } });
+    if (!r.changed) {
       const again = await DB.prepare(`${STAFF} WHERE u.id = ?1`).bind(id).first<StaffRow>();
       if (!again || again.role !== 'admin' || again.status === 'deleted') fail(409, 'not_plain_admin', 'only a plain administrator has feature switches');
       conflict(staffOf(again));
     }
-    const version = body.baseVersion + 1;
     // Their open control center pages reconnect, and the handshake reads the new switches (it refuses without table duty).
     adminMonitorRevoke(c, { user: id }, { reauth: true });
-    await audit(c, 'admin.grants.update', { type: 'user', id }, { before: from, after: to, gained, lost, reason: body.reason, version });
     return c.json({ ok: true, grants: to, version });
   });

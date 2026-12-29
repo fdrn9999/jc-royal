@@ -9,6 +9,7 @@ import { Hono, type Context } from 'hono';
 import { z } from 'zod';
 import type { AppEnv } from '../env';
 import { fail, isPreview, parseBody } from '../lib/http';
+import { errorText } from '../lib/log';
 import { planPurge, runPurge, type PurgeBlocker, type PurgeKind } from '../lib/purge';
 import { clientIp } from '../lib/rate-limit';
 import { roomCall } from '../lib/room';
@@ -61,7 +62,7 @@ async function purge(c: Context<AppEnv>, kind: PurgeKind, action: string) {
   try {
     done = await runPurge(c.env.DB, read, { id: auditId, actorId: c.var.user!.id, action, targetType: kind, targetId: id, detail, ip: clientIp(c), at: Date.now() });
   } catch (e) {
-    console.error('purge failed', kind, e instanceof Error ? e.message : String(e));
+    console.error('purge failed', kind, errorText(e));
     fail(500, 'purge_failed', 'nothing was removed; try again');
   }
   // Changed or blocked between the read and the batch (another administrator, a new comment): nothing was written.

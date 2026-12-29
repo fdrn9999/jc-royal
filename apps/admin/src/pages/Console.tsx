@@ -26,7 +26,7 @@ import {
 import { ApiError, canDo, errText, hasGrant, useAdmin, useData } from '../lib';
 import { PurgeDialog } from '../purge';
 import { AdminReasonField } from '../templateFields';
-import { ChangedNotice, dayStart, Feedback, JumpNav, jumpTarget, ListState, LoadError, Modal, PageState, Pager, type Note } from '../ui';
+import { ChangedNotice, dayStart, Feedback, JumpNav, jumpTarget, ListState, LoadError, Modal, PageState, Pager, useButtonsInView, type Note } from '../ui';
 import { MemberActivityPanel, MemberHistoryPanel, MemberReportsPanel, RecentTablesPanel, type MemberReports, type RecentTable } from './Member';
 import { MemberSettingsPanel } from './MemberSettings';
 import { MemberVipPanel, vipColorLabel } from './MemberVip';
@@ -567,13 +567,22 @@ export function UserDetailPage() {
     chipForm.current?.scrollIntoView({ behavior: 'smooth', block: 'center' });
     chipForm.current?.querySelector('input')?.focus({ preventScroll: true });
   };
+  // Every request makes a new link and mails it: one at a time. The ref holds before the button is drawn disabled.
+  const issuing = useRef(false);
+  const [issuingReset, setIssuingReset] = useState(false);
   const issueReset = async () => {
+    if (issuing.current) return;
+    issuing.current = true;
+    setIssuingReset(true);
     setNote(null);
     setReset(null);
     try {
       setReset(await api<ResetLink>(`/api/admin/users/${id}/reset-link`, { body: {} }));
     } catch (e) {
       if (!(e instanceof ApiError && e.code === 'reauth_cancelled')) setNote({ ok: false, text: errText(e, t) });
+    } finally {
+      issuing.current = false;
+      setIssuingReset(false);
     }
   };
   // Suspending and ending connections reach the member's tables: confirmed first, then the result says what each table did.
@@ -751,7 +760,7 @@ export function UserDetailPage() {
             ) : u.status === 'suspended' ? (
               <Button variant="outline" onClick={() => ask({ kind: 'unsuspend' })} data-testid="unsuspend">{t('unsuspend')} ({u.suspendedReason})</Button>
             ) : null}
-            {on('resetLinks') && <Button variant="subtle" onClick={issueReset} data-testid="reset-link">{t('resetLink')}</Button>}
+            {on('resetLinks') && <Button variant="subtle" loading={issuingReset} onClick={issueReset} data-testid="reset-link">{t('resetLink')}</Button>}
             {canDo(me, 'roles.change') && me?.user.id !== u.id && (
               <div className="flex flex-wrap gap-2">
                 <span className="self-center text-sm text-ink-300">{t('setRole')}:</span>
@@ -1039,8 +1048,15 @@ export function TablesPage() {
   const [open, setOpen] = useState(false);
   const [f, setF] = useState({ name: '', maxSeats: 6, smallBlind: 5, bigBlind: 10, minBuyIn: 200, maxBuyIn: 2000, turnSeconds: 20, isPrivate: false, joinCode: '', allowSpectators: true, beginner: false, bgmId: 'black-table-rhythm', ...BOT_DEFAULTS });
   const [note, setNote] = useState<Note>(null);
+  // Every request opens a table: one at a time. The ref holds before the button is drawn disabled.
+  const sending = useRef(false);
+  const [busy, setBusy] = useState(false);
   async function create(e: FormEvent) {
     e.preventDefault();
+    if (sending.current) return;
+    sending.current = true;
+    setBusy(true);
+    setNote(null);
     try {
       await api('/api/admin/tables', { body: { ...f, joinCode: f.isPrivate ? f.joinCode : undefined } });
       setOpen(false);
@@ -1048,8 +1064,17 @@ export function TablesPage() {
       await reload();
     } catch (x) {
       setNote({ ok: false, text: errText(x, t) });
+    } finally {
+      sending.current = false;
+      setBusy(false);
     }
   }
+  const buttons = useButtonsInView(note);
+  // A refusal belongs to the try it answers: it goes with the dialog.
+  const toggle = (o: boolean) => {
+    setNote(null);
+    setOpen(o);
+  };
   const num = (k: keyof typeof f) => (e: React.ChangeEvent<HTMLInputElement>) => setF({ ...f, [k]: Number(e.target.value) || 0 });
   const shown = data?.items ?? [];
   const total = data?.total ?? 0;
@@ -1060,10 +1085,10 @@ export function TablesPage() {
         <div className="flex flex-wrap items-center gap-3">
           <Link to="/tables/time-bank" className="text-sm text-gold-300 hover:underline" data-testid="time-bank-link">{t('tbManage')} →</Link>
           <Link to="/tables/social" className="text-sm text-gold-300 hover:underline" data-testid="social-link">{t('soManage')} →</Link>
-          <Button onClick={() => setOpen(true)} data-testid="create-table">{t('createTable')}</Button>
+          <Button onClick={() => toggle(true)} data-testid="create-table">{t('createTable')}</Button>
         </div>
       </div>
-      <Feedback note={note} />
+      {!open && <Feedback note={note} />}
       <form className="flex flex-wrap gap-2" onSubmit={(e) => { e.preventDefault(); filter(setQ)(text.trim()); }}>
         <Input className="min-w-0 flex-1 basis-56" placeholder={t('tableSearch')} aria-label={t('tableSearch')} value={text} maxLength={64} onChange={(e) => setText(e.target.value)} data-testid="table-q" />
         <select aria-label={t('status')} value={status} onChange={(e) => filter(setStatus)(e.target.value)} className={selectCls} data-testid="table-status">
@@ -1122,7 +1147,7 @@ export function TablesPage() {
           />
         )}
       </Panel>
-      <Modal open={open} onClose={() => setOpen(false)} title={t('createTable')} wide>
+      <Modal open={open} onClose={() => toggle(false)} title={t('createTable')} wide>
         <form className="grid grid-cols-2 gap-3" onSubmit={create}>
           <div className="col-span-2"><Field label={t('name')}>{(id) => <Input id={id} required value={f.name} onChange={(e) => setF({ ...f, name: e.target.value })} />}</Field></div>
           <Field label={t('maxSeats')}>{(id) => (
@@ -1145,7 +1170,8 @@ export function TablesPage() {
           <label className="flex items-center gap-2 text-sm"><input type="checkbox" checked={f.isPrivate} onChange={(e) => setF({ ...f, isPrivate: e.target.checked })} /> {t('private')}</label>
           {f.isPrivate && <div className="col-span-2"><Field label={t('joinCode')}>{(id) => <Input id={id} value={f.joinCode} onChange={(e) => setF({ ...f, joinCode: e.target.value })} />}</Field></div>}
           <BotFields v={f} set={(b) => setF({ ...f, ...b })} maxSeats={f.maxSeats} />
-          <div className="col-span-2 flex justify-end gap-2"><Button type="button" variant="ghost" onClick={() => setOpen(false)}>{t('cancel')}</Button><Button type="submit">{t('save')}</Button></div>
+          {note && <div className="col-span-2"><Feedback note={note} testid="create-table-error" /></div>}
+          <div ref={buttons} className="col-span-2 flex scroll-mb-3 justify-end gap-2"><Button type="button" variant="ghost" onClick={() => toggle(false)}>{t('cancel')}</Button><Button type="submit" loading={busy}>{t('save')}</Button></div>
         </form>
       </Modal>
     </div>

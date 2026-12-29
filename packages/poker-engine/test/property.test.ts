@@ -127,7 +127,12 @@ async function playRandomHand(t: TableCase, avoidFold: boolean) {
         for (const pot of rec.pots!) {
           expect(pot.winners.reduce((a, w) => a + w.amount, 0)).toBe(pot.amount);
           for (const w of pot.winners) fromPots.set(w.seatIndex, (fromPots.get(w.seatIndex) ?? 0) + w.amount);
+          // Split once: whoever ties for it gets the same, but for one odd chip.
+          const shares = pot.winners.map((w) => w.amount);
+          expect(Math.max(...shares) - Math.min(...shares)).toBeLessThanOrEqual(1);
         }
+        const contenders = rec.pots!.filter((p) => !p.uncalled).map((p) => p.eligibleSeats.join());
+        expect(new Set(contenders).size).toBe(contenders.length);
         for (const p of rec.players) expect(fromPots.get(p.seatIndex) ?? 0).toBe(p.won);
         expect(rec.buttonSeat).toBe(t.button);
         const final = [...h.finalStacks().values()].reduce((a, b) => a + b, 0);

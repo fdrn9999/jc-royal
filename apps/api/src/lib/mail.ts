@@ -22,7 +22,13 @@ export async function sendMail(env: Env, mail: Mail, fetcher: typeof fetch = fet
     headers: { Authorization: `Bearer ${env.RESEND_API_KEY}`, 'Content-Type': 'application/json' },
     body: JSON.stringify({ from: env.MAIL_FROM, to: [mail.to], subject: mail.subject, html: mail.html, text: mail.text }),
   });
-  if (!res.ok) throw new Error(`resend ${res.status}: ${(await res.text()).slice(0, 300)}`);
+  if (!res.ok) throw new Error(`resend ${res.status} ${await refusal(res)}`);
+}
+
+/** The name Resend gives a refusal (`validation_error`). Its message may repeat the address, so it is left out. */
+async function refusal(res: Response): Promise<string> {
+  const body = (await res.json().catch(() => null)) as { name?: unknown } | null;
+  return typeof body?.name === 'string' && /^\w{1,60}$/.test(body.name) ? body.name : '(no name)';
 }
 
 const esc = (s: string) => s.replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;').replace(/"/g, '&quot;').replace(/'/g, '&#39;');

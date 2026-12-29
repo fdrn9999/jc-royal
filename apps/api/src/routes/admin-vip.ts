@@ -32,7 +32,7 @@ import { IF_CHANGED, inboxStatement, realtimeOutboxStatement } from '@jc/db';
 import { Hono, type Context } from 'hono';
 import type { AppEnv } from '../env';
 import { adminMonitorPublish } from '../lib/admin-monitor';
-import { audit } from '../lib/audit';
+import { audit, recorded } from '../lib/audit';
 import { fail, isPreview, parseBody } from '../lib/http';
 import { outboxToAll, outboxToUsers, realtimeOutboxSend } from '../lib/realtime';
 import { refreshVipEverywhere } from '../lib/room';
@@ -123,7 +123,8 @@ export const adminVipRoutes = new Hono<AppEnv>()
     const SHOWN = `SELECT CASE WHEN role = 'user' AND is_bot = 0 AND status = 'active' THEN vip_color END FROM users WHERE id = ?`;
     const seen = outboxToAll({ scope: 'service', type: 'member.vip.changed', resourceId: id, revision: vip.version + 1, payload: { vip: null } }, now);
     // Only from the version the request named, and only onto an account that may carry it (ending one always).
-    const [saved] = await db.batch([
+    const saved = await recorded<{ vip_version: number; role: string; status: string; is_bot: number }>(
+      c,
       db
         .prepare(
           `UPDATE users SET vip_color = ?2, vip_version = vip_version + 1, vip_changed_at = ?3, vip_changed_by = ?4, updated_at = ?3
@@ -131,23 +132,25 @@ export const adminVipRoutes = new Hono<AppEnv>()
             RETURNING vip_version, role, status, is_bot`,
         )
         .bind(id, to, now, c.var.user!.id, vip.version),
-      realtimeOutboxStatement(db, own, IF_CHANGED),
-      // The member's bell: the color now (null: no longer VIP), never who changed it or why. The account event above
-      // makes their pages read it.
-      inboxStatement(db, id, { kind: 'vip', key: 'vip', params: { color: to }, now }, IF_CHANGED),
-      realtimeOutboxStatement(
-        db,
-        seen,
-        { sql: `EXISTS (SELECT 1 FROM realtime_outbox WHERE id = ?) AND (${SHOWN}) IS NOT ?`, params: [own.id, id, before] },
-        { path: '$.payload.vip', sql: SHOWN, params: [id] },
-      ),
-    ]);
-    const done = saved?.results[0] as { vip_version: number; role: string; status: string; is_bot: number } | undefined;
+      { action: 'user.vip', target, detail: { from, to, reason, change: from === null ? 'assign' : to === null ? 'remove' : 'color', version: vip.version + 1 } },
+      [
+        realtimeOutboxStatement(db, own, IF_CHANGED),
+        // The member's bell: the color now (null: no longer VIP), never who changed it or why. The account event above
+        // makes their pages read it.
+        inboxStatement(db, id, { kind: 'vip', key: 'vip', params: { color: to }, now }, IF_CHANGED),
+        realtimeOutboxStatement(
+          db,
+          seen,
+          { sql: `EXISTS (SELECT 1 FROM realtime_outbox WHERE id = ?) AND (${SHOWN}) IS NOT ?`, params: [own.id, id, before] },
+          { path: '$.payload.vip', sql: SHOWN, params: [id] },
+        ),
+      ],
+    );
+    const done = saved.rows[0];
     if (!done) fail(409, 'vip_conflict', 'the VIP state changed while saving', { vip: await load(c, id) });
     // What other players see now, as the batch wrote it (the room never reads more than this).
     const shown = shownVip({ role: done.role, status: done.status, isBot: done.is_bot, vipColor: to }) ?? null;
     realtimeOutboxSend(c, shown !== before ? [own, { ...seen, event: { ...seen.event, payload: { vip: shown } } as typeof seen.event }] : [own]);
-    await audit(c, 'user.vip', target, { from, to, reason, change: from === null ? 'assign' : to === null ? 'remove' : 'color', version: done.vip_version });
     const after = await load(c, id);
     adminMonitorPublish(c, { type: 'admin.monitor.changed', kind: 'vip', resourceId: id, revision: after.version });
     const rooms = await refreshVipEverywhere(c.env, id, shown);

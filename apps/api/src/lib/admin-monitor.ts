@@ -3,6 +3,7 @@ import type { Context } from 'hono';
 import { ADMIN_MONITOR_HUB, type AdminMonitorEvent, type AdminMonitorEventInput, type MonitorTable, type MonitorTableFlag, type MonitorTotals } from '@jc/types';
 import type { AppEnv, Env } from '../env';
 import { INTERNAL_HEADER } from '../routes/tables';
+import { errorText } from './log';
 import type { SignOutScope } from './presence';
 import { SWEEP_CLOSING_AFTER_MS } from './room';
 
@@ -126,7 +127,7 @@ export async function sendToAdmins(env: Env, e: AdminMonitorEventInput): Promise
 
 /** In the background of a request, after its write: never throws, never delays the response. */
 export function adminMonitorPublish(c: Context<AppEnv>, e: AdminMonitorEventInput) {
-  c.executionCtx.waitUntil(sendToAdmins(c.env, e).catch((err) => console.warn('admin monitor publish failed', e.type, String(err))));
+  c.executionCtx.waitUntil(sendToAdmins(c.env, e).catch((err) => console.warn('admin monitor publish failed', e.type, errorText(err))));
 }
 
 /**
@@ -148,7 +149,7 @@ export function adminMonitorTableChanged(c: Context<AppEnv>, id: string) {
       if (!r) return;
       const table = monitorTable(r, Date.now(), new Set(r.stuck ? [r.id] : []));
       await sendToAdmins(env, { type: 'admin.monitor.table', resourceId: id, revision: table.updatedAt, table });
-    })().catch((err) => console.warn('admin monitor table publish failed', String(err))),
+    })().catch((err) => console.warn('admin monitor table publish failed', errorText(err))),
   );
 }
 
@@ -175,7 +176,7 @@ export function adminMonitorRevoke(c: Context<AppEnv>, scope: SignOutScope, opts
     hubPost(c.env, 'revoke', body)
       .catch(() => hubPost(c.env, 'revoke', body))
       .catch((err) => {
-        console.warn('admin monitor revoke not delivered', String(err));
+        console.warn('admin monitor revoke not delivered', errorText(err));
         return writeOps(c.env.DB, 'rt_revoke_fail');
       }),
   );

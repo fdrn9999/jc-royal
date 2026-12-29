@@ -366,6 +366,7 @@ export function TopUpModal({
   wallet,
   request,
   onCancelQueued,
+  locked = false,
   onDone,
 }: {
   open: boolean;
@@ -374,6 +375,8 @@ export function TopUpModal({
   wallet: number;
   request: TableSocketApi['request'];
   onCancelQueued: () => void;
+  /** Not in step with the room (useTableSocket's `synced`): a cancel would be lost. (A `request` says so itself.) */
+  locked?: boolean;
   /** After a request succeeded (the wallet changed or will change). */
   onDone: () => void;
 }) {
@@ -425,8 +428,9 @@ export function TopUpModal({
       onClose();
     } catch (e) {
       const code = e instanceof RequestError ? e.code : null;
-      // Only an unanswered request (connection lost) may already have been applied; anything else was refused.
-      if (code !== 'internal') pendingReq.current = null;
+      // Only an unanswered request (connection lost) may already have been applied, pressed again without a connection or
+      // not; anything else was refused.
+      if (code !== 'internal' && code !== 'not_connected') pendingReq.current = null;
       setError(err(code));
     } finally {
       setBusy(null);
@@ -470,7 +474,7 @@ export function TopUpModal({
         {state.you.topUpQueued !== null && (
           <div className="flex flex-wrap items-center justify-between gap-2 rounded-lg border border-gold-500/30 bg-gold-500/10 px-3 py-2 text-sm text-gold-300" role="status">
             <span>{t('topup.queuedNote', { amount: fmt(state.you.topUpQueued) })}</span>
-            <Button size="sm" variant="ghost" onClick={onCancelQueued} data-testid="topup-modal-cancel">
+            <Button size="sm" variant="ghost" disabled={locked} onClick={onCancelQueued} data-testid="topup-modal-cancel">
               {t('topup.cancel')}
             </Button>
           </div>
@@ -578,13 +582,17 @@ export function TopUpModal({
 export function ChatPanel({
   chat,
   onSend,
+  locked = false,
   canChat,
   myId,
   onPick,
   hidden,
 }: {
   chat: ChatMessage[];
-  onSend: (text: string) => void;
+  /** Whether the line went out: one that did not stays in the field. */
+  onSend: (text: string) => boolean;
+  /** Not in step with the room (useTableSocket's `synced`): nothing is sent, and what is typed stays. */
+  locked?: boolean;
   canChat: boolean;
   myId?: string;
   onPick?: (m: ChatMessage) => void;
@@ -593,24 +601,46 @@ export function ChatPanel({
 }) {
   const { t } = useI18n();
   const [text, setText] = useState('');
-  const end = useRef<HTMLDivElement>(null);
+  const lines = useRef<HTMLDivElement>(null);
+  // Whether new lines are followed: until the player scrolls up to read, and again once they are back at the end.
+  const follow = useRef(true);
   const field = useRef<HTMLInputElement>(null);
   const shown = hidden?.size ? chat.filter((m) => !hidden.has(m.userId)) : chat;
+  function toEnd() {
+    if (lines.current && follow.current) lines.current.scrollTop = lines.current.scrollHeight;
+  }
+  // Before the paint, so that no scroll event sees the new line with the list not yet moved. The last line counts, not
+  // only how many there are: the table keeps a hundred, and from there the number stands still.
+  useLayoutEffect(toEnd, [shown.at(-1)?.id, shown.length]);
+  // On a phone the panel is hidden until it is opened, and opens at the newest line. A list that gets shorter (the
+  // keyboard, a turned phone) stays at its end too.
   useEffect(() => {
-    // Block body on purpose: newer Chrome returns a Promise from scrollIntoView,
-    // and React would call a returned value as the effect cleanup.
-    end.current?.scrollIntoView({ block: 'end' });
-  }, [shown.length]);
+    const el = lines.current!;
+    const seen = new ResizeObserver(() => {
+      if (!el.clientHeight) follow.current = true;
+      toEnd();
+    });
+    seen.observe(el);
+    return () => seen.disconnect();
+  }, []);
   function submit(e: FormEvent) {
     e.preventDefault();
     const v = text.trim();
     if (!v) return;
-    onSend(v);
+    if (!onSend(v)) return;
+    follow.current = true;
     setText('');
   }
   return (
     <div className="flex h-full min-h-0 flex-col">
-      <div className="min-h-0 flex-1 space-y-1.5 overflow-y-auto pr-1 text-sm">
+      <div
+        ref={lines}
+        className="min-h-0 flex-1 space-y-1.5 overflow-y-auto pr-1 text-sm"
+        onScroll={(e) => {
+          const el = e.currentTarget;
+          follow.current = el.scrollHeight - el.scrollTop - el.clientHeight < 24;
+        }}
+      >
         {shown.map((m) => (
           <div key={m.id} className={cx('break-words', m.role && 'jc-role-line')} data-role={m.role} data-testid="chat-line">
             {onPick && m.userId !== myId ? (
@@ -624,7 +654,6 @@ export function ChatPanel({
             <span className="text-ink-100">{m.text}</span>
           </div>
         ))}
-        <div ref={end} />
       </div>
       {canChat && (
         <form onSubmit={submit} className="relative mt-2 flex gap-2">
@@ -639,7 +668,7 @@ export function ChatPanel({
             data-testid="chat-input"
           />
           <EmojiPicker inputRef={field} value={text} onChange={setText} maxLength={200} small />
-          <Button size="sm" type="submit" className="h-11! sm:h-9!" aria-label={t('table.send')}>
+          <Button size="sm" type="submit" disabled={locked} className="h-11! sm:h-9!" aria-label={t('table.send')}>
             <SendHorizontalIcon />
           </Button>
         </form>
