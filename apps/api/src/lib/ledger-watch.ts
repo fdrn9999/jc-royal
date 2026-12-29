@@ -19,14 +19,18 @@ import type { Observation, OpenAlert } from './ops-watch';
  * when the ledger did not move at its table from before the rooms were asked until after: a buy-in, top-up or cash-out is
  * in D1 before or after the room knows it. What is not compared is left as it was, neither well nor wrong. A difference
  * is an alert once two comparisons in a row found the same one.
+ *
+ * Each closed session is compared for its first minutes. A wrong one is kept in ledger_unlike, every one of them, and
+ * looked at until it is right. How far this got (`ledger_watch.compared_at`) moves in the transaction that stores what
+ * was found, so what closed during checks that did not run, or could not compare, is looked at by the next that can.
  */
 
 /** Ledger rows added to the totals per check at most. Nothing is compared while older ones are still to be added. */
 export const LEDGER_COUNT_MAX = 10_000;
-/** Closed sessions are looked at in every check for this long, and at least since the last check. */
+/** Closed sessions are looked at in every check for this long, and at least since they were last compared. */
 export const LEDGER_SESSIONS_MS = 10 * 60_000;
-/** Session ids an alert keeps (they are looked at until they are right, however long ago they closed). */
-const SESSIONS_KEPT = 10;
+/** Session ids an alert names, of all it counts (`n`). */
+const SESSIONS_NAMED = 10;
 
 /**
  * The ledger rows that move chips between a wallet and a table: buy_in, top_up (rebuys too), cash_out, and whatever type
@@ -98,31 +102,40 @@ export interface LedgerInput {
   open: readonly OpenAlert[];
 }
 
+/** `where`: which sessions to look at. A closed session and its cash-out row are written in one transaction. */
+const unlike = (where: string) =>
+  `SELECT s.id, s.table_id FROM table_sessions s LEFT JOIN chip_ledger l ON l.idempotency_key = 'cashout:' || s.id
+   WHERE ${where} AND s.closed_at IS NOT NULL AND COALESCE(s.cash_out, 0) <> COALESCE(l.amount, 0)`;
+const UNLIKE_KEPT = unlike(`s.id IN (SELECT session_id FROM ledger_unlike)`);
+
 /**
  * What does not agree, at most one observation a table. Adds the tables it could compare to `checked` (scopeOf), so an
  * alert ends only by a check that saw its table in order. A failure compares nothing; the check's other alerts go on.
+ * `save` belongs in the transaction that stores the observations: only then are these sessions done with.
  */
-export async function watchLedger(d1: D1Database, input: LedgerInput, checked: Set<string>): Promise<Observation[]> {
+export async function watchLedger(d1: D1Database, input: LedgerInput, checked: Set<string>): Promise<{ seen: Observation[]; save: D1PreparedStatement[] }> {
   try {
-    const { seen, looked } = await compare(d1, input);
+    const { seen, looked, wrong } = await compare(d1, input);
+    const save = [
+      ...(wrong.length ? [d1.prepare(`INSERT OR IGNORE INTO ledger_unlike (session_id) SELECT value FROM json_each(?1)`).bind(JSON.stringify(wrong))] : []),
+      d1.prepare(`DELETE FROM ledger_unlike WHERE session_id NOT IN (SELECT id FROM (${UNLIKE_KEPT}))`),
+      // Two checks may overlap: the later one stands.
+      d1.prepare(`UPDATE ledger_watch SET compared_at = MAX(COALESCE(compared_at, 0), ?1) WHERE id = 1`).bind(input.now),
+    ];
     for (const id of looked) checked.add(`ledger:${id}`);
-    return seen;
+    return { seen, save };
   } catch (e) {
     failed(e);
-    return [];
+    return { seen: [], save: [] };
   }
 }
 
-async function compare(d1: D1Database, o: LedgerInput): Promise<{ seen: Observation[]; looked: string[] }> {
+/** `wrong`: the sessions of the time looked at whose cash-out is not as in the ledger. */
+async function compare(d1: D1Database, o: LedgerInput): Promise<{ seen: Observation[]; looked: string[]; wrong: string[] }> {
   const alerts = new Map(o.open.filter((r) => r.code === 'ledger_mismatch' && r.table_id).map((r) => [r.table_id!, { detail: detailOf(r), confirmed: r.confirmed_at !== null }]));
-  const noted = [...alerts.values()].flatMap((a) => a.detail.sessions?.split(',') ?? []);
-  // A closed session and its cash-out row are written in one transaction: they are never apart for a moment.
-  const unlike = (which: string) =>
-    `SELECT s.id, s.table_id FROM table_sessions s LEFT JOIN chip_ledger l ON l.idempotency_key = 'cashout:' || s.id
-     WHERE ${which} AND COALESCE(s.cash_out, 0) <> COALESCE(l.amount, 0)`;
   const [recent, still, totals, since] = await d1.batch<Record<string, unknown>>([
-    d1.prepare(unlike(`s.closed_at > MIN(?1, COALESCE((SELECT checked_at FROM ops_watch WHERE id = 1), ?1))`)).bind(o.now - LEDGER_SESSIONS_MS),
-    d1.prepare(unlike(`s.id IN (SELECT value FROM json_each(?1)) AND s.closed_at IS NOT NULL`)).bind(JSON.stringify(noted)),
+    d1.prepare(unlike(`s.closed_at > MIN(?1, COALESCE((SELECT compared_at FROM ledger_watch WHERE id = 1), ?1))`)).bind(o.now - LEDGER_SESSIONS_MS),
+    d1.prepare(UNLIKE_KEPT),
     ...(o.counted === null
       ? []
       : [
@@ -167,9 +180,9 @@ async function compare(d1: D1Database, o: LedgerInput): Promise<{ seen: Observat
       code: 'ledger_mismatch',
       severity: 'error',
       tableId: id,
-      detail: { ...chips, ...(ids.length ? { sessions: ids.slice(0, SESSIONS_KEPT).join(','), n: ids.length } : {}) },
+      detail: { ...chips, ...(ids.length ? { sessions: ids.slice(0, SESSIONS_NAMED).join(','), n: ids.length } : {}) },
       confirm: true,
     });
   }
-  return { seen, looked };
+  return { seen, looked, wrong: recent!.results.map((r) => String(r.id)) };
 }

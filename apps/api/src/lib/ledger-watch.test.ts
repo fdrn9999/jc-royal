@@ -178,6 +178,54 @@ describe('a wrong cash-out is found', () => {
       { table: T2, open: true, detail: { ledger: 400, room: 0 } },
     ]);
   });
+
+  it('more wrong sessions than an alert names: the rest are looked at too until they are right, however long ago they closed', async () => {
+    const { db, check, found, right } = await played();
+    for (let n = 0; n < 11; n++) {
+      db.prepare(`INSERT INTO table_sessions (id, table_id, user_id, seat_index, buy_in, cash_out, status, closed_at) VALUES (?1, ?2, 'ann', 0, 100, 100, 'closed', ?3)`).run(`old-${n}`, T1, NOW);
+    }
+    const correct = (ids: string[]) => ids.forEach((id) => db.prepare(`UPDATE table_sessions SET cash_out = 0 WHERE id = ?1`).run(id));
+    for (let n = 0; n < 2; n++) await check(NOW + n * MIN, right);
+    expect(found()).toMatchObject([{ table: T1, open: true, detail: { n: 11 } }]);
+
+    // Long after they closed, the ten it names are corrected.
+    for (let n = 30; n < 32; n++) await check(NOW + n * MIN, right);
+    const named = found()[0]!.detail.sessions!.split(',');
+    expect(named).toHaveLength(10);
+    correct(named);
+    await check(NOW + 32 * MIN, right);
+    const last = Array.from({ length: 11 }, (_, n) => `old-${n}`).filter((id) => !named.includes(id));
+    expect(found()).toMatchObject([{ table: T1, open: true, detail: { sessions: last.join(), n: 1 } }]);
+    correct(last);
+    await check(NOW + 33 * MIN, right);
+    expect(found()).toEqual([]);
+  });
+
+  it('a session closed while the checks stood still is found although the first check after it could not compare', async () => {
+    const { db, d1, env, leave, check, found, right } = await played();
+    await check(NOW, right);
+    await leave('cho', T2, 1000, NOW + 5 * MIN);
+    db.prepare(`UPDATE table_sessions SET cash_out = 900 WHERE id = '${T2}-cho'`).run();
+    const after = { ...right, [T2]: holds([]) };
+
+    // Only the reading of the cash-outs fails; the rest of the check goes on.
+    let refused = 0;
+    env.DB = {
+      batch: d1.batch.bind(d1),
+      prepare: (sql: string) => {
+        if (!sql.includes(`'cashout:' ||`)) return d1.prepare(sql);
+        refused++;
+        throw new Error('D1_ERROR: internal error');
+      },
+    } as unknown as D1Database;
+    await check(NOW + 20 * MIN, after);
+    expect(refused).toBe(1);
+    expect(db.prepare(`SELECT checked_at FROM ops_watch`).all()).toEqual([{ checked_at: NOW + 20 * MIN }]);
+
+    env.DB = d1;
+    for (let n = 21; n < 23; n++) await check(NOW + n * MIN, after);
+    expect(found()).toMatchObject([{ table: T2, open: true, detail: { sessions: `${T2}-cho`, n: 1 } }]);
+  });
 });
 
 describe('no false alarm', () => {
@@ -345,7 +393,7 @@ describe('a known difference is accepted by hand (docs/CONTROL_CENTER.md)', () =
     db.prepare(`INSERT INTO table_chips (table_id, chips) VALUES (?1, ?2) ON CONFLICT (table_id) DO UPDATE SET chips = chips + excluded.chips`).run(table, by);
   /** Counts the ledger again as the document says. */
   const recount = (db: ReturnType<typeof setup>['db']) => {
-    db.exec(`DROP TABLE table_chips; DROP TABLE ledger_watch`);
+    db.exec(`DROP TABLE table_chips; DROP TABLE ledger_watch; DROP TABLE ledger_unlike`);
     applyMigration(db, '0049');
   };
 

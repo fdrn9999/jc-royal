@@ -844,12 +844,19 @@ export const opsWatch = sqliteTable('ops_watch', {
 });
 
 /**
- * How far the minute check has added the ledger into `table_chips` (one row, id 1): `seq` is the rowid of the last
- * chip_ledger row in it (apps/api/src/lib/ledger-watch.ts).
+ * How far the minute check has compared the ledger (one row, id 1; apps/api/src/lib/ledger-watch.ts): `seq` is the rowid
+ * of the last chip_ledger row added into `table_chips`, `compared_at` the last check that compared the closed sessions with
+ * their cash-outs and stored what it found (null: none yet).
  */
 export const ledgerWatch = sqliteTable('ledger_watch', {
   id: integer('id').primaryKey(),
   seq: integer('seq').notNull(),
+  comparedAt: integer('compared_at'),
+});
+
+/** Closed sessions whose cash-out is not as in the ledger: every one, looked at in each check until it is right. */
+export const ledgerUnlike = sqliteTable('ledger_unlike', {
+  sessionId: text('session_id').primaryKey(),
 });
 
 /**

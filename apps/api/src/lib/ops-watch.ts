@@ -396,10 +396,11 @@ export async function watchOps(env: Env, now = Date.now(), ask: (id: string) => 
   const checked = new Set([...full, 'metrics', ...answered.map((id) => `room:${id}`), ...input.idle.map((id) => `room:${id}`)]);
   const ledger = await watchLedger(d1, { now, counted, rooms, open }, checked);
   const tournaments = await watchTournaments(d1, now, checked);
-  const changes = reconcile(open, [...observe(input, staleSince), ...tournaments, ...ledger], checked, () => crypto.randomUUID());
+  const changes = reconcile(open, [...observe(input, staleSince), ...tournaments, ...ledger.seen], checked, () => crypto.randomUUID());
   const unanswered = [...rooms.values()].filter((r) => r === null).length;
   const stmts = [
     ...changeStatements(d1, changes, now, () => crypto.randomUUID()),
+    ...ledger.save,
     d1
       .prepare(
         `INSERT INTO ops_watch (id, checked_at, took_ms, rooms, unanswered, skipped) VALUES (1, ?1, ?2, ?3, ?4, ?5)

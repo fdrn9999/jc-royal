@@ -102,7 +102,7 @@
 | 커뮤니티·소셜 | `posts`, `post_hands`, `comments`, `messages`, `friendships`, `user_blocks`, `direct_messages`, `reports`, `report_events` |
 | 아카데미·업적·도전과제 | `academy_progress`, `academy_gto_progress`(고급 GTO 진도), `user_badges`(아카데미 배지와 `play:` 업적), `academy_stats`, `challenge_completions`(일일·주간 도전과제 완료, 회원·코드·기간마다 한 행) |
 | 알림·실시간 | `notifications`(알림함), `realtime_outbox`(놓치면 안 되는 실시간 이벤트) |
-| 운영 | `admin_audit_log`, `admin_permissions`, `admin_notes`, `service_notices`, `maintenance_windows`, `ops_metrics`, `ops_alerts`·`ops_events`·`ops_watch`(지속 운영 경고·기록·매분 점검), `table_chips`·`ledger_watch`(원장이 말하는 테이블별 칩과 어디까지 셌는지), `active_days`, `daily_stats`, `rate_limits` |
+| 운영 | `admin_audit_log`, `admin_permissions`, `admin_notes`, `service_notices`, `maintenance_windows`, `ops_metrics`, `ops_alerts`·`ops_events`·`ops_watch`(지속 운영 경고·기록·매분 점검), `table_chips`·`ledger_watch`·`ledger_unlike`(원장이 말하는 테이블별 칩, 어디까지 맞춰 봤는지, 원장과 다른 착석), `active_days`, `daily_stats`, `rate_limits` |
 
 **D1 한도**: 문장 하나에 바인드 값은 100개까지, `LIKE` 패턴은 50바이트(`%` 두 개 사이에 한글 16자)까지다. 넘으면 문장이 실패해 요청이 500으로 끝난다. 사람이 입력한 글자로 찾을 때는 `LIKE`가 아니라 `apps/api/src/lib/search.ts`의 `instr` 조건을 쓴다(`%`·`_`도 그 글자 그대로 찾는다). id 목록은 90개씩 나누거나 JSON 하나로 묶어 `json_each`로 푼다.
 

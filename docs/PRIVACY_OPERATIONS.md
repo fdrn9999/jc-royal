@@ -88,6 +88,7 @@
 | 추천 기록(`referrals`) | **기한 없음**(검토 필요) | 탈퇴해도 행은 회원 ID로 남는다(원장 행이 가리킴). 탈퇴한 가입자의 대기 보상은 지급하지 않고, 탈퇴한 추천인 쪽은 `skipped`로 닫는다. 가입 네트워크 HMAC(`ip_hash`)은 30일 뒤 매일 크론이 지운다(`same_ip` 0·1은 남음). 이메일 HMAC(`email_hash`)은 탈퇴 뒤 같은 메일함으로 다시 가입해 보상을 또 받는 것을 막으려고 남긴다. `INTERNAL_SECRET`을 바꾸면 기존 HMAC과 맞지 않아 이 재가입 확인이 처음부터 다시 시작된다 | `lib/referral.ts` `sweepReferrals`, `/me/delete` |
 | 운영 경고와 운영 기록(`ops_alerts`, `ops_events`, `ops_watch`, 개인정보 없음) | 기록 줄 90일(`OPS_LOG_RETENTION_MS`), 경고는 해소 뒤 90일, 확인되지 않은 첫 목격은 하루. 열린 경고는 해소될 때까지 | 매일 정리 크론이 지운다. 회원을 가리키는 열이 없어 탈퇴 때 지울 것이 없다. 저장하는 것은 테이블 ID, 코드, 수준, 숫자뿐인 요약, 감사 로그 행 ID, 그리고 캐시아웃이 원장과 다른 착석의 ID(`ledger_mismatch` 경고, 10개까지)다. 착석 ID로는 `table_sessions`를 거쳐야 회원을 찾을 수 있다. 회원 ID·닉네임·이메일, 관리자가 입력한 사유, 홀카드·덱은 넣지 않는다(누가 했는지는 감사 로그에 있다) | `lib/ops-watch.ts`, `lib/housekeeping.ts` |
 | 테이블별 칩 합계(`table_chips`, `ledger_watch`, 개인정보 없음) | 테이블의 칩이 0이 되면 바로 | 매분 점검이 지운다. 테이블 ID와 숫자뿐이다 | `lib/ledger-watch.ts` |
+| 캐시아웃이 원장과 다른 착석(`ledger_unlike`) | 원장과 맞으면 바로 | 매분 점검이 지운다. 착석 ID뿐이고 회원 ID는 없다(회원은 `table_sessions`에서만 찾을 수 있다) | `lib/ledger-watch.ts` |
 | 운영 통계 수치(`daily_stats`, 개인정보 없음) | **기한 없음** | 날짜·지표마다 숫자 하나라 회원별로 되돌리거나 지울 수 없다 | — |
 
 ### 정리 크론
