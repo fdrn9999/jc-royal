@@ -24,6 +24,7 @@ import {
 import { Badge, Button, cx, Empty, Field, formatChips, Input, Modal, Panel, Spinner, Tabs, TrophyIcon } from '@jc/ui';
 import { useCallback, useEffect, useRef, useState } from 'react';
 import { Link, useLocation, useNavigate, useParams } from 'react-router';
+import { Loading, LoadFailed } from '../components/Loading';
 import { MemberName } from '../components/MemberName';
 import { Avatar } from '../components/Social';
 import { api, ApiError } from '../lib/api';
@@ -408,18 +409,22 @@ function CreatePrivate({ open, onClose }: { open: boolean; onClose: () => void }
   const [bgmId, setBgmId] = useState<BgmId>(DEFAULT_BGM);
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
+  // Why the formats could not be read, and how often they were asked for again.
+  const [failed, setFailed] = useState<string | null>(null);
+  const [attempt, setAttempt] = useState(0);
   useEffect(() => {
     if (!open) return;
     setData(null);
     setError(null);
+    setFailed(null);
     setName('');
     api<PrivateTemplatesDto>('/api/tournaments/private/templates')
       .then((r) => {
         setData(r);
         setPick(r.templates[0]?.id ?? null);
       })
-      .catch((x) => setError(err(x instanceof ApiError ? x.code : null)));
-  }, [open, err]);
+      .catch((x) => setFailed(err(x instanceof ApiError ? x.code : null)));
+  }, [open, err, attempt]);
 
   async function create() {
     if (!pick) return;
@@ -456,11 +461,7 @@ function CreatePrivate({ open, onClose }: { open: boolean; onClose: () => void }
     >
       <div className="flex flex-col gap-3 text-sm" data-testid="tn-private-form">
         <p className="text-ink-300">{tr('private.createHint')}</p>
-        {!data && !error && (
-          <div className="flex justify-center py-6 text-gold-400">
-            <Spinner />
-          </div>
-        )}
+        {!data && (failed ? <LoadFailed className="py-6" text={failed} onRetry={() => setAttempt((n) => n + 1)} testId="tn-private-failed" /> : <Loading className="py-6" />)}
         {data && data.templates.length === 0 && <Empty>{tr('private.noTemplates')}</Empty>}
         {data && data.templates.length > 0 && (
           <fieldset className="flex flex-col gap-2">
@@ -603,15 +604,19 @@ function InviteFriends({ id, open, onClose }: { id: string; open: boolean; onClo
   const tr = useTn();
   const [friends, setFriends] = useState<FriendDto[] | null>(null);
   const [error, setError] = useState<string | null>(null);
+  // Why the friends could not be read, and how often they were asked for again.
+  const [failed, setFailed] = useState<string | null>(null);
+  const [attempt, setAttempt] = useState(0);
   const [done, setDone] = useState<Record<string, 'busy' | 'sent' | 'joined'>>({});
   useEffect(() => {
     if (!open) return;
     setFriends(null);
     setError(null);
+    setFailed(null);
     api<FriendsDto>('/api/friends')
       .then((r) => setFriends(r.friends))
-      .catch((x) => setError(err(x instanceof ApiError ? x.code : null)));
-  }, [open, err]);
+      .catch((x) => setFailed(err(x instanceof ApiError ? x.code : null)));
+  }, [open, err, attempt]);
 
   async function invite(f: FriendDto) {
     setDone((s) => ({ ...s, [f.id]: 'busy' }));
@@ -631,11 +636,7 @@ function InviteFriends({ id, open, onClose }: { id: string; open: boolean; onClo
     <Modal open={open} onClose={onClose} title={tr('invite.title')}>
       <div className="flex flex-col gap-3" data-testid="tn-invite-picker">
         <p className="text-sm text-ink-300">{tr('invite.hint')}</p>
-        {!friends && !error && (
-          <div className="flex justify-center py-6 text-gold-400">
-            <Spinner />
-          </div>
-        )}
+        {!friends && (failed ? <LoadFailed className="py-6" text={failed} onRetry={() => setAttempt((n) => n + 1)} testId="tn-invite-failed" /> : <Loading className="py-6" />)}
         {friends && friends.length === 0 && <Empty>{tr('invite.none')}</Empty>}
         {friends && friends.length > 0 && (
           <ul className="-mx-2 flex max-h-[50dvh] flex-col overflow-y-auto">

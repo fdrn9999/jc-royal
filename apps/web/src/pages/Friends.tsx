@@ -89,15 +89,19 @@ function InvitePicker({ friend, onClose, onSent }: { friend: FriendDto | null; o
   const { t, err } = useI18n();
   const [tables, setTables] = useState<LobbyTableDto[] | null>(null);
   const [error, setError] = useState<string | null>(null);
+  // Why the tables could not be read, and how often they were asked for again.
+  const [failed, setFailed] = useState<string | null>(null);
+  const [attempt, setAttempt] = useState(0);
   const [busy, setBusy] = useState<string | null>(null);
   useEffect(() => {
     if (!friend) return;
     setTables(null);
     setError(null);
+    setFailed(null);
     api<LobbyTableDto[]>('/api/tables')
       .then((rows) => setTables(rows.filter((tb) => tb.status === 'open' && !tb.entryBlocked)))
-      .catch((x) => setError(err(x instanceof ApiError ? x.code : null)));
-  }, [friend, err]);
+      .catch((x) => setFailed(err(x instanceof ApiError ? x.code : null)));
+  }, [friend, err, attempt]);
 
   async function pick(tb: LobbyTableDto) {
     if (!friend || busy) return;
@@ -117,7 +121,7 @@ function InvitePicker({ friend, onClose, onSent }: { friend: FriendDto | null; o
     <Modal open={!!friend} onClose={onClose} title={t('invite.pickTitle', { name: friend?.nickname ?? '' })}>
       <div className="flex flex-col gap-3" data-testid="invite-picker">
         <p className="text-sm text-ink-300">{t('invite.pickHint')}</p>
-        {!tables && !error && <div className="flex justify-center py-6 text-gold-400"><Spinner /></div>}
+        {!tables && (failed ? <LoadFailed className="py-6" text={failed} onRetry={() => setAttempt((n) => n + 1)} testId="invite-failed" /> : <Loading className="py-6" />)}
         {tables && tables.length === 0 && <Empty>{t('invite.noTables')}</Empty>}
         {tables && tables.length > 0 && (
           <ul className="-mx-2 flex max-h-[50dvh] flex-col overflow-y-auto">

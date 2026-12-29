@@ -4,6 +4,7 @@ import { useEffect, useState } from 'react';
 import { api, ApiError } from '../lib/api';
 import { useI18n, type MsgKey } from '../lib/i18n';
 import { Choice } from './Choice';
+import { LoadFailed } from './Loading';
 
 const DAY = 86_400_000;
 const POS = 'text-[#9fd8b6]';
@@ -256,12 +257,15 @@ const zone = () => -new Date().getTimezoneOffset();
 
 /**
  * The figures of a period, from the one statistics route: all of them are the ones the page already read; a shorter
- * period is read again with its days (`?days=&tz=`), by the same counting. `failed` says why it could not be read.
+ * period is read again with its days (`?days=&tz=`), by the same counting. `failed` says why it could not be read, and
+ * `retry` reads it once more.
  */
-export function usePeriodStats(all: StatsDto | null, period: StatsPeriod): { data: StatsDto | null; failed: string | null } {
+export function usePeriodStats(all: StatsDto | null, period: StatsPeriod): { data: StatsDto | null; failed: string | null; retry: () => void } {
   const { t, err } = useI18n();
   const [data, setData] = useState<StatsDto | null>(null);
   const [failed, setFailed] = useState<string | null>(null);
+  const [attempt, setAttempt] = useState(0);
+  const retry = () => setAttempt((n) => n + 1);
   const tz = zone();
   useEffect(() => {
     if (period === 'all') return;
@@ -273,9 +277,9 @@ export function usePeriodStats(all: StatsDto | null, period: StatsPeriod): { dat
     return () => {
       live = false;
     };
-  }, [period, tz]); // eslint-disable-line react-hooks/exhaustive-deps
-  if (period === 'all') return { data: all, failed: null };
-  return { data: data && data.days === period ? data : null, failed };
+  }, [period, tz, attempt]); // eslint-disable-line react-hooks/exhaustive-deps
+  if (period === 'all') return { data: all, failed: null, retry };
+  return { data: data && data.days === period ? data : null, failed, retry };
 }
 
 /** The period every figure of the statistics panel is counted over. */
@@ -367,6 +371,7 @@ export function StatsTrend({ period }: { period: StatsPeriod }) {
   const [metric, setMetric] = useState<Metric>('net');
   const [data, setData] = useState<StatsTrendDto | null>(null);
   const [failed, setFailed] = useState(false);
+  const [attempt, setAttempt] = useState(0);
   const [sel, setSel] = useState<number | null>(null);
   const tz = zone();
 
@@ -380,7 +385,7 @@ export function StatsTrend({ period }: { period: StatsPeriod }) {
     return () => {
       live = false;
     };
-  }, [days, tz]);
+  }, [days, tz, attempt]);
 
   const shown = data && data.days === days ? data : null;
   // Every day of the period, oldest first, the days without hands at zero.
@@ -452,7 +457,7 @@ export function StatsTrend({ period }: { period: StatsPeriod }) {
         </div>
       )}
       {failed ? (
-        <div className="mt-3 text-sm text-ink-400">{t('common.error')}</div>
+        <LoadFailed className="mt-3 py-6" onRetry={() => setAttempt((n) => n + 1)} testId="trend-failed" />
       ) : !shown ? (
         <div className="mt-3 h-36 animate-pulse rounded-lg bg-white/5 sm:h-40" />
       ) : hands === 0 ? (
