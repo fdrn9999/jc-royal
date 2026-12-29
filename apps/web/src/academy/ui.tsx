@@ -13,7 +13,8 @@ import { useAuth } from '../lib/auth';
 import { HAND_PAGE, useBack } from '../lib/back';
 import { useI18n, type MsgKey } from '../lib/i18n';
 import { cardName, l, useTr, type L } from './content';
-import { completeLesson, recordAnswer, startLesson, updateProgress, type LessonId } from './progress';
+import { updateProgress, type LessonId } from './progress';
+import { completeLesson, recordAnswer, startLesson } from './steps';
 import { explainCompare, judgeChoice, judgeCompare, judgePick, judgeSort, type ChoiceQuestion, type CompareQuestion, type CompareResult, type PickQuestion, type Question, type SortQuestion } from './quiz';
 import { track } from './sync';
 

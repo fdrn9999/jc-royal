@@ -13,14 +13,15 @@ import {
 import type { Env } from '../env';
 import { sendToAdmins } from './admin-monitor';
 import { roomCallEnv, SWEEP_CLOSING_AFTER_MS } from './room';
+import { watchTournaments } from './tournament-ops';
 
 /**
  * The control center's persistent alerts (docs/CONTROL_CENTER.md '지속 경고와 운영 기록'): every minute the api's cron
- * looks at what D1 says (seats on closed tables, closes overdue, the operations counters, the realtime outbox) and asks
- * the rooms of the tables in play for their own diagnosis, the same `monitor` read the console makes (read only: it
- * deals, seats or times out nothing). What it finds is kept in ops_alerts, one row per problem, and every change of it
- * in ops_events, so an administrator sees it after closing the console, and what was never looked at is not shown as
- * well: the check's own last run is in ops_watch.
+ * looks at what D1 says (seats on closed tables, closes overdue, the operations counters, the realtime outbox, the
+ * tournaments that need an operator) and asks the rooms of the tables in play for their own diagnosis, the same
+ * `monitor` read the console makes (read only: it deals, seats or times out nothing). What it finds is kept in
+ * ops_alerts, one row per problem, and every change of it in ops_events, so an administrator sees it after closing the
+ * console, and what was never looked at is not shown as well: the check's own last run is in ops_watch.
  *
  * - A problem is open from its first sighting, or from its second in a row for a state that is usually gone within a
  *   minute (a seat being bought into, a cash-out being paid, a room that did not answer once).
@@ -63,15 +64,19 @@ export interface Observation {
   confirm?: boolean;
 }
 
-/** One problem, wherever it was seen: its code, the room's issue for a room alert, and its table. */
-export const dedupeKeyOf = (o: Pick<Observation, 'code' | 'tableId' | 'detail'>) => `${o.code}${o.detail.issue ? `:${o.detail.issue}` : ''}:${o.tableId ?? '-'}`;
+/** One problem, wherever it was seen: its code, the room's or the tournament's issue, and its table or tournament. */
+export const dedupeKeyOf = (o: Pick<Observation, 'code' | 'tableId' | 'detail'>) =>
+  `${o.code}${o.detail.issue ? `:${o.detail.issue}` : ''}:${o.tableId ?? o.detail.tournament ?? '-'}`;
 
 /**
  * What has to have been looked at this check for an open alert of this kind to be resolved by not being seen. The two
- * table scans are scopes of their own: one cut at its limit leaves the other's alerts to it.
+ * table scans and the read of the tournaments are scopes of their own: one cut at its limit leaves the others' alerts
+ * to them.
  */
-export const scopeOf = (code: OpsAlertCode, tableId: string | null) =>
-  code === 'room_issue' || code === 'table_stale' ? `room:${tableId}` : code === 'seated_on_closed' ? 'tables:seated' : code === 'close_overdue' ? 'tables:closing' : 'metrics';
+export const scopeOf = (code: OpsAlertCode, tableId: string | null) => {
+  if (code === 'tournament_issue') return 'tournaments';
+  return code === 'room_issue' || code === 'table_stale' ? `room:${tableId}` : code === 'seated_on_closed' ? 'tables:seated' : code === 'close_overdue' ? 'tables:closing' : 'metrics';
+};
 
 /** A short English line for the log (the console words it from the code and the detail). Numbers and codes only. */
 export function summaryOf(o: Pick<Observation, 'code' | 'detail'>): string {
@@ -87,6 +92,8 @@ export function summaryOf(o: Pick<Observation, 'code' | 'detail'>): string {
       return 'closed table still has seated rows';
     case 'close_overdue':
       return `close unfinished for ${Math.round((d.sinceMs ?? 0) / 60_000)} min`;
+    case 'tournament_issue':
+      return `tournament ${d.tournament} needs recovery: ${d.issue}`;
     case 'outbox_backlog':
       return `${d.n} realtime events pending over ${Math.round(OUTBOX_BACKLOG_MS / 60_000)} min`;
     default:
@@ -212,8 +219,10 @@ export function changeStatements(d1: D1Database, changes: readonly Change[], now
   for (const c of changes) {
     const o = c.obs;
     const sev = o ? (c.row && OPS_SEVERITY_RANK[c.row.severity] > OPS_SEVERITY_RANK[o.severity] ? c.row.severity : o.severity) : c.row!.severity;
-    // An ended alert has no observation: a room's issue is the middle of its key (room_issue:<issue>:<table>).
-    const ended = c.row && c.row.code === 'room_issue' ? { issue: c.row.dedupe_key.split(':')[1] } : {};
+    // An ended alert has no observation: a room's issue is the middle of its key (room_issue:<issue>:<table>), and a
+    // tournament's key holds both its code and its id (tournament_issue:<code>:<tournament>).
+    const [, issue, place] = c.row?.dedupe_key.split(':') ?? [];
+    const ended = c.row?.code === 'room_issue' ? { issue } : c.row?.code === 'tournament_issue' ? { issue, tournament: place } : {};
     const summary = o ? summaryOf(o) : `${summaryOf({ code: c.row!.code, detail: ended })}: no longer seen`;
     const kind = EVENT_OF[c.kind];
     const tableId = o ? o.tableId : c.row!.table_id;
@@ -367,7 +376,8 @@ export async function watchOps(env: Env, now = Date.now(), ask: (id: string) => 
   const scans = [['tables:seated', stuck], ['tables:closing', closing]] as const;
   const full = scans.filter(([, r]) => (r?.results.length ?? 0) < OPS_TABLE_SCAN_MAX).map(([scope]) => scope);
   const checked = new Set([...full, 'metrics', ...answered.map((id) => `room:${id}`), ...input.idle.map((id) => `room:${id}`)]);
-  const changes = reconcile(open, observe(input, staleSince), checked, () => crypto.randomUUID());
+  const tournaments = await watchTournaments(d1, now, checked);
+  const changes = reconcile(open, [...observe(input, staleSince), ...tournaments], checked, () => crypto.randomUUID());
   const unanswered = [...rooms.values()].filter((r) => r === null).length;
   const stmts = [
     ...changeStatements(d1, changes, now, () => crypto.randomUUID()),

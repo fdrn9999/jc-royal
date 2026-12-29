@@ -23,7 +23,7 @@ async function run(cron: string, db: SqliteDb, env: Partial<Record<keyof Env, un
   const log = [vi.spyOn(console, 'error'), vi.spyOn(console, 'log'), vi.spyOn(console, 'warn')].map((s) => s.mockImplementation(() => undefined));
   let failed: unknown = null;
   try {
-    await worker.scheduled({ cron, scheduledTime: Date.now(), noRetry: () => undefined } as unknown as ScheduledController, { DB: d1Of(db), TABLES, ENVIRONMENT: 'test', INTERNAL_SECRET: 'test-secret', ...env } as unknown as Env);
+    await worker.scheduled({ cron, scheduledTime: Date.now(), noRetry: () => undefined } as unknown as ScheduledController, { DB: d1Of(db), TABLES, ENVIRONMENT: 'test', INTERNAL_SECRET: 'test-secret', ...env } as unknown as Env, { waitUntil: () => undefined } as unknown as ExecutionContext);
   } catch (e) {
     failed = e;
   }

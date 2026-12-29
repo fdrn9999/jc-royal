@@ -1,8 +1,9 @@
 // Starting a tournament (tournament.ts startTournament) while a player stops qualifying: the start reads who qualifies,
 // then writes in one batch. A suspension, or a seat taken in another tournament, between the two changes neither the
 // tournament's version nor its roster, so the batch itself has to find the player still qualifying. A D1 stand-in on
-// SQLite with the real migrations makes the change land exactly between the read and the batch.
-import { beforeAll, describe, expect, it } from 'vitest';
+// SQLite with the real migrations makes the change land exactly between the read and the batch. And two starts at once
+// (the last registration's, the minute cron's, an operator's): one of them happens.
+import { afterEach, beforeAll, describe, expect, it, vi } from 'vitest';
 import type { Env } from '../env';
 import { startTournament } from './tournament';
 
@@ -57,7 +58,7 @@ function database(capacity = 6): SqliteDb {
  * D1 as startTournament uses it (each call answers after a turn of the event loop, a batch runs in one transaction),
  * running `between` once, right after the start has read who qualifies.
  */
-function env(db: SqliteDb, between: string | null): Env {
+function env(db: SqliteDb, between: string | (() => Promise<unknown>) | null): Env {
   let pending = between;
   const turn = () => new Promise((r) => setTimeout(r, 0));
   const exec = (sql: string, params: unknown[]) =>
@@ -74,8 +75,10 @@ function env(db: SqliteDb, between: string | null): Env {
       await turn();
       const out = exec(this.sql, this.params);
       if (pending && /FROM tournament_entries e JOIN users u/.test(this.sql)) {
-        db.exec(pending);
+        const run = pending;
         pending = null;
+        if (typeof run === 'string') db.exec(run);
+        else await run();
       }
       return out;
     }
@@ -142,6 +145,15 @@ describe('starting a tournament while a player stops qualifying', () => {
     expect(started(db)).toEqual([]);
   });
 
+  it('an automatic start leaves a tournament to the operator who closed its registration meanwhile', async () => {
+    const db = database(4);
+    const r = await startTournament(env(db, `UPDATE tournaments SET status = 'closed', version = version + 1 WHERE id = '${TN}'`), TN, { actorId: null, auto: true });
+    expect(r).toMatchObject({ started: false, reason: 'state' });
+    expect(Object.values(entries(db))).toEqual(['registered', 'registered', 'registered', 'registered']);
+    // Who starts it by hand.
+    expect(await startTournament(env(db, null), TN, { actorId: 'admin', auto: false })).toMatchObject({ started: true, players: 4 });
+  });
+
   it('starts everyone at once when nothing changes', async () => {
     const db = database();
     const r = await startTournament(env(db, null), TN, { actorId: 'admin', auto: false });
@@ -174,4 +186,60 @@ describe('starting a tournament while a player stops qualifying', () => {
     }
     // 24 databases with every migration (about 0.1 s each here).
   }, 20_000);
+});
+
+describe('starts of one full tournament at the same time', () => {
+  afterEach(() => vi.useRealTimers());
+
+  const auto = { actorId: null, auto: true };
+  const operator = { actorId: 'admin', auto: false };
+  /** How a start ended: `started`, why an automatic one did not happen, or the refusal an operator gets. */
+  const start = (e: Env, opts: { actorId: string | null; auto: boolean }) =>
+    startTournament(e, TN, opts).then(
+      (r) => (r.started ? 'started' : r.reason),
+      (err: { status?: number; code?: string }) => `${err.status} ${err.code}`,
+    );
+  /** One table, one step of the version, everybody seated once with the starting stack, and told once. */
+  const startedOnce = (db: SqliteDb) => {
+    expect(db.prepare(`SELECT status, version, players_left AS left, table_id AS tableId FROM tournaments WHERE id = ?1`).all(TN)).toEqual([
+      { status: 'running', version: 2, left: 4, tableId: `sng-${TN}` },
+    ]);
+    expect(db.prepare(`SELECT id FROM tables`).all()).toEqual([{ id: `sng-${TN}` }]);
+    const seats = db.prepare(`SELECT status, seat_index AS seat, stack FROM tournament_entries WHERE tournament_id = ?1`).all(TN);
+    expect(seats.map((s) => [s.status, s.stack])).toEqual(PLAYERS.map(() => ['playing', 1500]));
+    expect(new Set(seats.map((s) => s.seat)).size).toBe(4);
+    expect(started(db)).toEqual(PLAYERS);
+  };
+
+  it.each([
+    ['the last registration, overtaken by the minute cron', auto, auto, 'state'],
+    ['the minute cron, overtaken by an operator', auto, operator, 'state'],
+    ['an operator, overtaken by the minute cron', operator, auto, '409 tournament_started'],
+  ])('%s between its read and its write, starts nothing', async (_, late, first, refused) => {
+    const db = database(4);
+    let other: unknown;
+    const own = await start(
+      env(db, async () => {
+        other = await start(env(db, null), first);
+        startedOnce(db);
+      }),
+      late,
+    );
+    expect([other, own]).toEqual(['started', refused]);
+    startedOnce(db);
+  });
+
+  // In the same millisecond too, which the start's own rows are told apart by (tournaments.started_at).
+  it.each([
+    ['at their own time', false],
+    ['in the same millisecond', true],
+  ])('side by side, %s, one starts and the others say why not', async (_, frozen) => {
+    if (frozen) vi.useFakeTimers({ toFake: ['Date'], now: Date.parse('2026-11-02T03:00:00Z') });
+    const db = database(4);
+    const all = [auto, auto, operator, auto, operator];
+    const ends = await Promise.all(all.map((opts) => start(env(db, null), opts)));
+    expect(ends.filter((e) => e === 'started')).toHaveLength(1);
+    for (const [i, end] of ends.entries()) expect(['started', all[i] === auto ? 'state' : '409 tournament_started']).toContain(end);
+    startedOnce(db);
+  });
 });

@@ -29,7 +29,7 @@ import { updateProgress, useProgress } from '../academy/progress';
 import { ActionBar, usePhone } from '../game/ActionBar';
 import { seatPolicy } from '../game/autoBuy';
 import { JoinCodeModal } from '../components/JoinCode';
-import { LinkShare } from '../components/Share';
+import { LinkShare } from '../components/LinkShare';
 import { ANY, parseQuick, QuickMissNote, useQuickPlay } from '../components/QuickPlay';
 import { HostRoomModal } from '../components/Rooms';
 import type { ReportSubject } from '../components/Social';

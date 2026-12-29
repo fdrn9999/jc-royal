@@ -1254,7 +1254,10 @@ export const tournaments = sqliteTable(
     level: integer('level').notNull().default(0),
     levelEndsAt: integer('level_ends_at'),
     levelLeftMs: integer('level_left_ms'),
-    /** An admin asked for a pause from the next hand (and when that request last changed); `paused_at`: the clock stopped. */
+    /**
+     * An admin asked for a pause from the next hand (and when that request last changed; NULL once the room has read a
+     * resume); `paused_at`: the clock stopped.
+     */
     pauseRequested: integer('pause_requested', { mode: 'boolean' }).notNull().default(false),
     pauseChangedAt: integer('pause_changed_at'),
     pausedAt: integer('paused_at'),
