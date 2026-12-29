@@ -115,11 +115,13 @@ export const meRoutes = new Hono<AppEnv>()
    * blind columns from the game worker's detail-stats.ts; rows not filled yet are left out of the figures that
    * need them, so nothing is estimated. Cash hands only (`tournament_id IS NULL`): a recorded tournament hand is played
    * with tournament chips, which are no part of a member's chips won or lost (its figures: the HUD's tournament scope).
+   * Rate limited, since it reads every hand of the period, and for the pots the hand's other players too.
    */
   .get('/stats', async (c) => {
     const uid = c.var.user!.id;
     // The last 7, 30 or 90 days (the trend's days), or every hand without `days`.
     const { days, from } = statsPeriod((k) => c.req.query(k), true);
+    await rateLimit(c, `stats:${uid}`, 60, 60_000);
     const [aggR, potR, bestR, posR] = await c.env.DB.batch([
       c.env.DB.prepare(
         `SELECT COUNT(*) AS played,
@@ -133,18 +135,17 @@ export const meRoutes = new Hono<AppEnv>()
          FROM hand_players WHERE user_id = ?1 AND ended_at >= ?2 AND tournament_id IS NULL`,
       ).bind(uid, from),
       // Chips a player put in are won - net (payouts include uncalled chips handed back). The contested pot is all chips
-      // put in minus the part of the largest contribution nobody matched; only hands the user put chips into count.
+      // put in minus the part of the largest contribution nobody matched: what everyone but the largest put in, and as
+      // much again as the most of those. Only hands the user put chips into count. MATERIALIZED: without it SQLite works
+      // out each hand's pot twice, for the largest and for the average.
       c.env.DB.prepare(
-        `WITH c AS (
-           SELECT hp.hand_id, hp.user_id, hp.won - hp.net AS put,
-                  ROW_NUMBER() OVER (PARTITION BY hp.hand_id ORDER BY hp.won - hp.net DESC) AS rk
-           FROM hand_players hp WHERE hp.hand_id IN (SELECT hand_id FROM hand_players WHERE user_id = ?1 AND ended_at >= ?2 AND tournament_id IS NULL)
-         ), pots AS (
-           SELECT SUM(put) - MAX(CASE WHEN rk = 1 THEN put ELSE 0 END) + MAX(CASE WHEN rk = 2 THEN put ELSE 0 END) AS pot,
-                  MAX(CASE WHEN user_id = ?1 THEN put ELSE 0 END) AS myPut
-           FROM c GROUP BY hand_id
+        `WITH pots AS MATERIALIZED (
+           SELECT COALESCE((SELECT SUM(put) + MAX(put) FROM (
+                    SELECT o.won - o.net AS put FROM hand_players o WHERE o.hand_id = me.hand_id ORDER BY put DESC LIMIT -1 OFFSET 1
+                  )), 0) AS pot
+           FROM hand_players me WHERE me.user_id = ?1 AND me.ended_at >= ?2 AND me.tournament_id IS NULL AND me.won > me.net
          )
-         SELECT COALESCE(MAX(pot), 0) AS largest, AVG(pot) AS avg FROM pots WHERE myPut > 0`,
+         SELECT COALESCE(MAX(pot), 0) AS largest, AVG(pot) AS avg FROM pots`,
       ).bind(uid, from),
       c.env.DB.prepare(
         `SELECT rank_class AS rankClass, rank_value AS rankValue, best_five AS bestFive FROM hand_players
