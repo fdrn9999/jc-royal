@@ -102,6 +102,13 @@ test('my statistics: VPIP, PFR, showdowns, positions and the daily trend from a 
   await period.getByTestId('stats-days-all').click();
   await expect(btn.getByTestId('stats')).toHaveAttribute('data-days', 'all');
   await expect(btn.getByTestId('stats-vpip')).toContainText('1 / 1 핸드');
+  // A period refused for too many requests says so; the figures already read stay a tap away.
+  await btn.route('**/api/me/stats?days=30&*', (r) => r.fulfill({ status: 429, headers: { 'retry-after': '30' }, json: { error: { code: 'rate_limited', message: 'too many requests' } } }));
+  await period.getByTestId('stats-days-30').click();
+  await expect(btn.getByText('요청이 너무 많습니다. 잠시 후 다시 시도해 주세요.')).toBeVisible();
+  await btn.screenshot({ path: 'test-results/me-stats-limited-desktop.png' });
+  await period.getByTestId('stats-days-all').click();
+  await expect(btn.getByTestId('stats-vpip')).toContainText('1 / 1 핸드');
 
   // The spectator watched the whole hand: nothing counted, dashes instead of 0%.
   await watcher.page.goto('/me?tab=history');
