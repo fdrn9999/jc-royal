@@ -50,6 +50,13 @@ const UPSERT = `ON CONFLICT (user_id, key) DO UPDATE SET
 const values = (r: InboxRow) => [r.kind, r.key, r.actorId ?? null, r.ref ?? null, r.params ? JSON.stringify(r.params) : null, r.now, expiry(r)] as const;
 
 /**
+ * An item's facts as they are written: one that names a room (`ref`) takes the name from the room itself, as the one the
+ * caller read may have been taken away since (a withdrawal, apps/api lib/withdrawal.ts).
+ */
+const PARAMS = `COALESCE((SELECT json_set(?5, CASE ?1 WHEN 'invite' THEN '$.table' ELSE '$.name' END, t.name)
+                         FROM tables t WHERE t.id = ?4 AND ?1 IN ('invite', 'friend_table')), ?5)`;
+
+/**
  * One member's item, for the batch of the change it reports; `guard`: written only when it holds (IF_CHANGED: the
  * statement right before it changed a row). `meta.changes` is 1 when it was written.
  */
@@ -57,7 +64,7 @@ export function inboxStatement(d1: D1Database, userId: string, row: InboxRow, gu
   return d1
     .prepare(
       `INSERT INTO notifications (id, user_id, kind, key, actor_id, ref, params, count, created_at, updated_at, read_at, expires_at)
-       SELECT lower(hex(randomblob(16))), ?8, ?1, ?2, ?3, ?4, ?5, 1, ?6, ?6, NULL, ?7 WHERE (${guard?.sql ?? '1'})
+       SELECT lower(hex(randomblob(16))), ?8, ?1, ?2, ?3, ?4, ${PARAMS}, 1, ?6, ?6, NULL, ?7 WHERE (${guard?.sql ?? '1'})
        ${UPSERT}`,
     )
     .bind(...values(row), userId, ...(guard?.params ?? []));
@@ -71,7 +78,7 @@ export function inboxForMembers(d1: D1Database, row: InboxRow, members: OutboxGu
   return d1
     .prepare(
       `INSERT INTO notifications (id, user_id, kind, key, actor_id, ref, params, count, created_at, updated_at, read_at, expires_at)
-       SELECT lower(hex(randomblob(16))), m.user_id, ?1, ?2, ?3, ?4, ?5, 1, ?6, ?6, NULL, ?7 FROM (${members.sql}) m WHERE m.user_id IS NOT NULL
+       SELECT lower(hex(randomblob(16))), m.user_id, ?1, ?2, ?3, ?4, ${PARAMS}, 1, ?6, ?6, NULL, ?7 FROM (${members.sql}) m WHERE m.user_id IS NOT NULL
        ${UPSERT}`,
     )
     .bind(...values(row), ...(members.params ?? []));

@@ -21,6 +21,7 @@ import {
 import { and, eq, gt, inArray, isNull, lt, ne, or, sql, type SQL } from 'drizzle-orm';
 import { Hono, type Context } from 'hono';
 import type { AppEnv, AuthUser, Env } from '../env';
+import { adminMonitorTableChanged } from '../lib/admin-monitor';
 import { requireUser } from '../lib/auth';
 import { sendMessages } from '../lib/community';
 import { dummyHash, hashPassword, randomToken, sha256, verifyPassword } from '../lib/crypto';
@@ -36,6 +37,9 @@ import { checkReferralCode, findReferrer, recordReferral, settleReferral } from 
 import { refuseSignInInMaintenance } from '../lib/service';
 import { createSession, destroySession, renewUserCookie } from '../lib/session';
 import { signedOut } from '../lib/signout';
+import { reloadRoom } from '../lib/tournament';
+import { takeNickname } from '../lib/withdrawal';
+import { lobbyTableChanged } from './tables';
 
 /** `u`: the signed-in member, or their row read from D1 (which carries the stored VIP color instead). */
 export function toMe(u: AuthUser & { vipColor?: string | null; isBot?: boolean }): MeDto {
@@ -343,8 +347,9 @@ export const authRoutes = new Hono<AppEnv>()
       });
       if (taken) fail(409, 'nickname_taken', 'nickname already in use');
     }
+    let saved: D1Result;
     try {
-      await db
+      saved = await db
         .update(schema.users)
         .set({
           ...(body.nickname !== undefined ? { nickname: body.nickname } : {}),
@@ -352,11 +357,13 @@ export const authRoutes = new Hono<AppEnv>()
           ...(body.locale !== undefined ? { locale: body.locale } : {}),
           updatedAt: Date.now(),
         })
-        .where(eq(schema.users.id, me.id));
+        // (An account withdrawn since the request was let in stays as the withdrawal left it.)
+        .where(and(eq(schema.users.id, me.id), eq(schema.users.status, 'active')));
     } catch (e) {
       if (isUniqueViolation(e, 'nickname')) fail(409, 'nickname_taken', 'nickname already in use');
       throw e;
     }
+    if (!saved.meta.changes) fail(401, 'unauthorized', 'login required');
     // The member's other pages and devices read the account again (the header's nickname and avatar, the language).
     realtimeToUsers(c, [me.id], { scope: 'user', type: 'account.changed' });
     return c.json(await loadMe(c, me.id));
@@ -411,12 +418,7 @@ export const authRoutes = new Hono<AppEnv>()
     // The account goes only while the password it was asked with still counts: a reset or a change meanwhile keeps it, and
     // everything the statements after the first would take.
     const ifGone = (where: SQL | undefined) => and(where, sql`EXISTS (SELECT 1 FROM users WHERE id = ${me.id} AND status = 'deleted')`);
-    const [gone] = await db.batch([
-      db
-        .update(schema.users)
-        // A VIP name color goes too (the audit log keeps who gave it).
-        .set({ status: 'deleted', email: `${tomb}@deleted.invalid`, nickname: tomb.slice(0, 24), avatarUrl: null, passwordHash: 'disabled', birthDate: null, lastLoginAt: null, lastOnlineAt: null, vipColor: null, updatedAt: Date.now() })
-        .where(and(eq(schema.users.id, me.id), eq(schema.users.passwordHash, u.passwordHash))),
+    const rest = [
       db.delete(schema.sessions).where(ifGone(eq(schema.sessions.userId, me.id))),
       // Friends, pending requests and blocks (made by or against the account) go with it.
       db.delete(schema.friendships).where(ifGone(or(eq(schema.friendships.userA, me.id), eq(schema.friendships.userB, me.id)))),
@@ -464,9 +466,40 @@ export const authRoutes = new Hono<AppEnv>()
         .set({ referrerStatus: 'skipped', failureCode: 'referrer_deleted', updatedAt: Date.now() })
         .where(ifGone(and(eq(schema.referrals.referrerId, me.id), eq(schema.referrals.referrerStatus, 'pending'), inArray(schema.referrals.status, ['pending', 'review'])))),
       // Kept, under the pseudonymous id only: chip ledger, hands and seats (integrity), posts and comments (shown as
-      // a withdrawn member), and reports. See docs/PRIVACY_OPERATIONS.md.
-    ]);
-    if (!gone.meta.changes) fail(400, 'invalid_credentials', 'password is incorrect');
+      // a withdrawn member), and reports. A report's evidence and the audit log also keep names as they were on record.
+      // See docs/PRIVACY_OPERATIONS.md.
+    ] as const;
+    // What the member named is read first. If another device changed that, or the nickname, before the account went,
+    // nothing went: it is read again.
+    const withdraw = async () => {
+      for (let attempt = 1, now = u; ; attempt++) {
+        const nickname = await takeNickname(db, now, ifGone);
+        const [gone, renamed] = await db.batch([
+          db
+            .update(schema.users)
+            // A VIP name color goes too (the audit log keeps who gave it).
+            .set({ status: 'deleted', email: `${tomb}@deleted.invalid`, nickname: tomb.slice(0, 24), avatarUrl: null, passwordHash: 'disabled', birthDate: null, lastLoginAt: null, lastOnlineAt: null, vipColor: null, updatedAt: Date.now() })
+            .where(and(eq(schema.users.id, me.id), eq(schema.users.passwordHash, u.passwordHash), nickname.asRead)),
+          nickname.rooms,
+          ...rest,
+          ...nickname.copies,
+        ]);
+        if (gone.meta.changes) return renamed;
+        const again = await db.query.users.findFirst({ where: eq(schema.users.id, me.id) });
+        if (again?.passwordHash !== u.passwordHash) fail(400, 'invalid_credentials', 'password is incorrect');
+        if (attempt === 3) fail(409, 'account_conflict', 'the account or its rooms changed meanwhile');
+        now = again;
+      }
+    };
+    const renamed = await withdraw();
+    // Whoever sits in one of the rooms, or sees it in a list, reads the new name now; a room that does not answer has it
+    // from its next reload.
+    for (const t of renamed) {
+      if (t.status === 'closed') continue;
+      c.executionCtx.waitUntil(reloadRoom(c.env, t.id));
+      lobbyTableChanged(c, t.id);
+      adminMonitorTableChanged(c, t.id);
+    }
     await destroySession(c, 'user');
     signedOut(c, { user: me.id });
     return c.json({ ok: true });

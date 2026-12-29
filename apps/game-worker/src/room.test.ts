@@ -645,6 +645,37 @@ describe('a connection let in by an api that does not name its sign-in (one a de
   });
 });
 
+describe("a private tournament's table", () => {
+  // Its host withdrew: the api took their nickname out of the names in D1 (lib/withdrawal.ts there).
+  it.each(['told to read D1 again', 'woken without having been told'])('shows what the tournament is called now, %s', async (how) => {
+    const players = [h.member('a'), h.member('b')];
+    const rules = 'capacity, min_players, start_stack, levels, level_ms, turn_seconds, tb_enabled, tb_initial_ms, tb_max_ms, tb_unit_ms, tb_refill_hands, tb_refill_ms, min_hands, require_verified, auto_start';
+    h.db.exec(`UPDATE tables SET room_type = 'tournament', name = 'a''s cup' WHERE id = 't-1';
+      INSERT INTO tournaments (id, name, host_id, table_id, template_id, is_private, status, ${rules})
+        SELECT 'tn-1', 'a''s cup', 'a', 't-1', id, 1, 'running', ${rules} FROM tournament_templates WHERE id = 'sng-6-default';
+      INSERT INTO tournament_entries (tournament_id, user_id, status, seat_index, stack, registered_at) VALUES ('tn-1', 'a', 'playing', 0, 1500, 1), ('tn-1', 'b', 'playing', 1, 1500, 1)`);
+    const called = () => players.map((p) => [p.state.table.name, p.state.tournament?.name]);
+    await h.internal('reload');
+    expect(called()).toEqual([["a's cup", "a's cup"], ["a's cup", "a's cup"]]);
+
+    h.db.exec(`UPDATE tables SET name = 'cup'; UPDATE tournaments SET name = 'cup'`);
+    if (how.startsWith('told')) await h.internal('reload');
+    else await h.wake().then(() => h.alarm());
+    expect(called()).toEqual([['cup', 'cup'], ['cup', 'cup']]);
+  });
+});
+
+describe('a friend who sits down', () => {
+  it('is at the table as it is called now, whatever the room still calls it', async () => {
+    const a = h.member('a');
+    h.member('b');
+    h.db.exec(`INSERT INTO friendships (user_a, user_b, requester_id, status) VALUES ('a', 'b', 'a', 'accepted'); UPDATE tables SET name = 'renamed'`);
+    expect(await a.send({ t: 'sit', seatIndex: 0, buyIn: 500, reqId: 'sit-request-a' })).toMatchObject({ t: 'ack' });
+    await flush();
+    expect(h.db.prepare('SELECT user_id AS u, params FROM notifications').all()).toEqual([{ u: 'b', params: '{"name":"renamed"}' }]);
+  });
+});
+
 describe("a multi-table tournament's table woken by its coordinator", () => {
   it('asks again by itself when the coordinator did not answer, also after the room was evicted', async () => {
     const state = h.storage.map.get('room') as Record<string, unknown>;
