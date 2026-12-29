@@ -27,7 +27,7 @@
 | GET | `/nickname-available?nickname=` | `{available}` |
 | POST | `/me/password` | `{currentPassword,newPassword}`(가입과 같은 비밀번호 규칙) → 다른 기기 세션과 남은 재설정 링크 폐기. 확인한 비밀번호가 그 사이 바뀌었으면 400 `invalid_credentials` |
 | GET | `/me/sessions` · DELETE `/me/sessions/:id` | 로그인 세션 목록과 폐기 |
-| POST | `/me/delete` | `{password}` → 탈퇴(착석 중이면 409 `seated`). 계정 정보 비식별화, 세션·친구·차단·1:1 메시지(양쪽)·쪽지·아카데미 진도·재설정 링크·활동한 날 기록·추천 코드·핸드 노트·계정 설정 삭제. 원장·핸드·게시글·신고는 회원 ID로 남는다(`docs/PRIVACY_OPERATIONS.md` 3절) |
+| POST | `/me/delete` | `{password}` → 탈퇴(착석 중이면 409 `seated`). 처리하는 사이에 이 회원의 방·비공개 대회 이름이나 닉네임이 바뀌면 다시 읽어 처리하고, 세 번 모두 바뀌면 409 `account_conflict`(아무것도 바뀌지 않음). 계정 정보 비식별화, 회원이 만든 방·비공개 대회의 이름과 다른 회원이 받은 초대·쪽지에 적힌 닉네임 바꿈, 세션·친구·차단·1:1 메시지(양쪽)·쪽지·아카데미 진도·재설정 링크·활동한 날 기록·추천 코드·핸드 노트·계정 설정 삭제. 원장·핸드·게시글·신고는 회원 ID로 남는다(`docs/PRIVACY_OPERATIONS.md` 3절) |
 | POST | `/password-reset/request` | `{email}` → 항상 200(IP당 5회, 이메일당 3회/시간 초과 시 429). 메일 설정 시 재설정 메일 발송. 개발 환경에서만 `devToken` 반환 |
 | POST | `/password-reset/confirm` | `{token,newPassword}`(가입과 같은 비밀번호 규칙) → 1회용. 모든 세션과 남은 재설정 링크 폐기. 링크가 그 사이 쓰이거나 끝났으면 400 `invalid_token`. 로그인은 확인한 비밀번호가 그대로일 때만 세션을 만든다 |
 
