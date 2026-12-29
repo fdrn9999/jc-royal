@@ -10,7 +10,8 @@
 import type { AcademyEvent, AcademyProgressDto, BadgeDto } from '@jc/types';
 import { useSyncExternalStore } from 'react';
 import { api } from '../lib/api';
-import { CURRENT_VERSION, getProgress, merge, migrate, onProgressChange, replaceProgress, sameProgress, type Progress } from './progress';
+import { CURRENT_VERSION, getProgress, migrate, onProgressChange, replaceProgress, type Progress } from './progress';
+import { merge, sameProgress } from './steps';
 
 let badges: BadgeDto[] = [];
 const badgeListeners = new Set<() => void>();

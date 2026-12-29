@@ -9,6 +9,7 @@ import { actingOrder, BOARD_PLAYS, positionNames, WALKTHROUGH } from '../src/aca
 import { buildScenarios } from '../src/academy/practice/scenarios';
 import { HERO_ID, PracticeSession } from '../src/academy/practice/runner';
 import * as P from '../src/academy/progress';
+import * as Steps from '../src/academy/steps';
 import { judgeChoice, judgeCompare, judgePick, judgeSort, type PickQuestion, type SortQuestion } from '../src/academy/quiz';
 
 const c = (s: string) => s.split(' ') as Card[];
@@ -140,7 +141,7 @@ describe('progress store', () => {
   };
   it('saves per account and never mixes accounts', () => {
     const kv = memKV();
-    P.save(kv, 'u1', P.completeLesson(P.startLesson(P.emptyProgress(), 'cards', 3, 10), 'cards', 20));
+    P.save(kv, 'u1', Steps.completeLesson(Steps.startLesson(P.emptyProgress(), 'cards', 3, 10), 'cards', 20));
     expect(P.isDone(P.load(kv, 'u1'), 'cards')).toBe(true);
     expect(P.isDone(P.load(kv, 'u2'), 'cards')).toBe(false);
     expect([...kv.m.keys()]).toEqual(['jc.academy:u1']);
@@ -156,17 +157,17 @@ describe('progress store', () => {
     expect(m.practice).toEqual({ A: 7 });
   });
   it('tracks resume point, answers, scenarios and completion; restart resets', () => {
-    let p = P.startLesson(P.emptyProgress(), 'hands', 2, 100);
-    expect(P.nextLesson(p)).toBe('hands');
-    p = P.recordAnswer(P.recordAnswer(p, true), false);
+    let p = Steps.startLesson(P.emptyProgress(), 'hands', 2, 100);
+    expect(Steps.nextLesson(p)).toBe('hands');
+    p = Steps.recordAnswer(Steps.recordAnswer(p, true), false);
     expect(p.quiz).toEqual({ correct: 1, wrong: 1 });
-    for (const id of P.LESSON_IDS.filter((x) => x !== 'practice')) p = P.completeLesson(p, id, 200);
+    for (const id of P.LESSON_IDS.filter((x) => x !== 'practice')) p = Steps.completeLesson(p, id, 200);
     expect(P.tutorialComplete(p)).toBe(false);
-    for (const s of P.SCENARIO_IDS) p = P.completeScenario(p, s, 300);
+    for (const s of P.SCENARIO_IDS) p = Steps.completeScenario(p, s, 300);
     expect(P.isDone(p, 'practice')).toBe(true);
     expect(P.tutorialComplete(p)).toBe(true);
-    expect(P.percent(p)).toBe(100);
-    expect(P.nextLesson(p)).toBeNull();
+    expect(Steps.percent(p)).toBe(100);
+    expect(Steps.nextLesson(p)).toBeNull();
     // A restart keeps nothing but the onboarding flag.
     expect({ ...P.emptyProgress(), onboarded: p.onboarded }).toEqual({ ...P.emptyProgress(), onboarded: true });
   });

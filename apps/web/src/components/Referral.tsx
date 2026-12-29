@@ -11,7 +11,7 @@ import { api } from '../lib/api';
 import { useAuth } from '../lib/auth';
 import { useI18n } from '../lib/i18n';
 import { copyText } from '../lib/share';
-import { LinkShare } from './Share';
+import { LinkShare } from './LinkShare';
 
 const ko = {
   title: '친구 추천',

@@ -11,6 +11,7 @@ import { countOps } from './lib/ops';
 import { sweepReferrals } from './lib/referral';
 import { sweepRooms } from './lib/room';
 import { rollup } from './lib/stats';
+import { retryStarts } from './lib/tournament-ops';
 import { HttpError, csrfGuard, securityHeaders } from './lib/http';
 import { academyRoutes } from './routes/academy';
 import { adminRoutes } from './routes/admin';
@@ -132,10 +133,11 @@ export default {
    * close stalled, and settles referrals waiting for a payout (lib/referral.ts). Awaited, so a failure shows as a failed
    * run; one step's failure does not stop the others. The minute trigger sends again the realtime outbox's events no hub
    * took yet (lib/realtime.ts), one call a hub, then the push outbox (lib/notify.ts), which without the push keys returns
-   * before touching D1, then checks the service for the control center's persistent alerts (lib/ops-watch.ts), last so a
-   * slow room never holds up a delivery; of these a failed push run shows as a failed run.
+   * before touching D1, then checks the service for the control center's persistent alerts (lib/ops-watch.ts), and makes
+   * the automatic tournament starts that did not happen (lib/tournament-ops.ts), these two last so a slow room never
+   * holds up a delivery; of these a failed push run shows as a failed run.
    */
-  async scheduled(event, env) {
+  async scheduled(event, env, ctx) {
     let failed: unknown = null;
     if (event.cron === PUSH_CRON) {
       try {
@@ -156,6 +158,12 @@ export default {
         if (ops.changes) console.log('ops watch', JSON.stringify(ops));
       } catch (e) {
         console.error('ops watch failed', e instanceof Error ? e.message : String(e));
+      }
+      try {
+        const started = await retryStarts(env, ctx);
+        if (started.length) console.log('tournaments started', JSON.stringify(started));
+      } catch (e) {
+        console.error('tournament start retry failed', e instanceof Error ? e.message : String(e));
       }
     } else {
       const step = async (name: string, run: () => Promise<unknown>) => {
