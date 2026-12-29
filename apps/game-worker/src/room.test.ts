@@ -295,6 +295,56 @@ describe('a wallet movement whose answer was lost', () => {
   });
 });
 
+describe('open seats while one is held for the head of the waitlist', () => {
+  let left: Player[];
+  /** A full table of six with `waiting` in line; then as many players leave as `open` says. */
+  const freed = async (waiting: string[], open: number) => {
+    const players = [];
+    for (let i = 0; i < 6; i++) players.push(await h.seat(`p${i}`, i));
+    const line = [];
+    for (const id of waiting) {
+      line.push(h.member(id));
+      expect(await line.at(-1)!.send({ t: 'waitlist', join: true, reqId: `waitlist-${id}` })).toMatchObject({ t: 'ack' });
+    }
+    left = players.slice(0, open);
+    for (const [i, p] of left.entries()) expect(await p.send({ t: 'leave', reqId: `leave-request-${i}` })).toMatchObject({ t: 'ack' });
+    return line;
+  };
+  const sit = (p: Player, seatIndex: number) => p.send({ t: 'sit', seatIndex, buyIn: 500, reqId: `sit-request-${p.state.you.userId}-${seatIndex}` });
+  const check = (userId: string) => (h.room as unknown as { seatCheck(id: string): unknown }).seatCheck(userId);
+  /** The seat the control room marks as held. */
+  const heldSeat = () => (h.room as unknown as { room: { reservation: { seatIndex: number } | null } }).room.reservation?.seatIndex;
+
+  it('are for anyone once there are more than members waiting; the last one stays the head\'s', async () => {
+    const [w] = await freed(['w'], 2);
+    expect(w!.state.reservation).toMatchObject({ nickname: 'w' });
+    const [n, m] = [h.member('n'), h.member('m')];
+    for (const p of [n, m]) await p.send({ t: 'sync' });
+    expect(n.state.you.canSit).toBe(true);
+    expect(check('n')).toMatchObject({ ok: true });
+    // Even the very seat the hold was made for: the head may take any open one, and the hold moves to one that is left.
+    expect(heldSeat()).toBe(1);
+    expect(await sit(n, 1)).toMatchObject({ t: 'ack' });
+    expect(heldSeat()).toBe(0);
+    expect(m.state.you.canSit).toBe(false);
+    expect(check('m')).toEqual({ ok: false, code: 'seat_taken' });
+    expect(await sit(m, 0)).toMatchObject({ t: 'error', code: 'seat_taken' });
+    expect(w!.state).toMatchObject({ reservation: { nickname: 'w' }, waitlist: ['w'], you: { canSit: true } });
+    expect(await sit(w!, 0)).toMatchObject({ t: 'ack' });
+    expect(w!.state).toMatchObject({ reservation: null, waitlist: [] });
+  });
+
+  it('are for the next in line too, as far as they go', async () => {
+    const [w, x, y] = await freed(['w', 'x', 'y'], 2);
+    expect(w!.state.reservation).toMatchObject({ nickname: 'w' });
+    expect([w!, x!, y!].map((p) => p.state.you.canSit)).toEqual([true, true, false]);
+    expect(await sit(y!, 1)).toMatchObject({ t: 'error', code: 'seat_taken' });
+    expect(await sit(x!, 1)).toMatchObject({ t: 'ack' });
+    expect(w!.state).toMatchObject({ reservation: { nickname: 'w' }, waitlist: ['w', 'y'], you: { canSit: true } });
+    expect(y!.state.you.canSit).toBe(false);
+  });
+});
+
 describe('a room woken in the middle of a hand', () => {
   const down = () => {
     h.d1Gate = Promise.reject(new Error('D1 down'));

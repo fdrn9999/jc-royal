@@ -64,6 +64,15 @@ export function openSeats(room: RoomState, h: HandEngine | null): number {
   return room.seats.filter((s, i) => !s && !handHolds(h, i)).length;
 }
 
+/**
+ * Whether an open seat is left for `userId` once every member waiting before them has one. A seat held for the head of
+ * the waitlist is among those, whichever it is: the head may take any open seat.
+ */
+export function openSeatFor(room: RoomState, h: HandEngine | null, userId: string): boolean {
+  const place = room.waitlist.findIndex((w) => w.userId === userId);
+  return openSeats(room, h) > (place < 0 ? room.waitlist.length : place);
+}
+
 /** The seat of `userId` when a table bot holds it. */
 export function botSeat(room: RoomState, userId: string): SeatState | null {
   const i = seatIndexOf(room, userId);
