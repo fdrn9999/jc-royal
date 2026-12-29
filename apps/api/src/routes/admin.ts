@@ -792,17 +792,19 @@ const admin = new Hono<AppEnv>()
     if (preview) {
       return c.json({ preview: true, member: { nickname: target.nickname, role: target.role }, from: target.status, to: target.status === 'suspended' ? 'active' : target.status, suspendedReason: target.suspendedReason });
     }
-    const lifted = await c.var.db
+    const lift = c.var.db
       .update(schema.users)
       .set({ status: 'active', suspendedReason: null, updatedAt: Date.now() })
-      .where(and(eq(schema.users.id, id), eq(schema.users.status, 'suspended')))
-      .returning({ id: schema.users.id });
-    if (lifted[0]) {
+      .where(and(eq(schema.users.id, id), eq(schema.users.status, 'suspended')));
+    // The suspension's own reason is cleared from the account, so the record keeps it next to the reason for lifting it.
+    const record = { action: 'user.unsuspend', target: { type: 'user', id }, detail: { reason: body.reason, from: target.status, to: 'active', suspendedReason: target.suspendedReason } };
+    if ((await recorded(c, lift, record)).changed) {
       const { event } = await sendMessages(c.env.DB, { userIds: [id], category: 'sanction', ...notices(target.locale).unsuspended(), senderId: c.var.user!.id });
       if (event) realtimeOutboxSend(c, [event]);
+    } else {
+      // Nothing to lift: that it was asked is recorded all the same.
+      await audit(c, record.action, record.target, { ...record.detail, to: target.status });
     }
-    // The suspension's own reason is cleared from the account, so the record keeps it next to the reason for lifting it.
-    await audit(c, 'user.unsuspend', { type: 'user', id }, { reason: body.reason, from: target.status, to: lifted[0] ? 'active' : target.status, suspendedReason: target.suspendedReason });
     return c.json({ ok: true });
   })
   /** Super admins (the rule). `preview`: the change, the console sessions it ends and the abilities gained or lost. */

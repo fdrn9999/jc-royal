@@ -41,9 +41,9 @@ function meetingD1(inner: D1Database): D1Database {
 // eslint-disable-next-line @typescript-eslint/no-explicit-any
 type Json = any;
 
-async function send(method: string, path: string, body?: unknown, as = 'root'): Promise<{ status: number; json: Json }> {
+async function send(method: string, path: string, body?: unknown, as = 'root', env: Partial<Env> = {}): Promise<{ status: number; json: Json }> {
   const hub = { idFromName: (name: string) => name, get: () => ({ fetch: async () => Response.json({ ok: true }) }) };
-  const bindings = { DB: meetingD1(d1Of(db)), TABLES: hub, PRESENCE: hub, REALTIME: hub, ADMIN_MONITOR: hub, ENVIRONMENT: 'test', ALLOWED_ORIGINS: ORIGIN, ADMIN_ORIGIN: ORIGIN, PBKDF2_ITERATIONS: '1000', INTERNAL_SECRET: 'test-secret' };
+  const bindings = { DB: meetingD1(d1Of(db)), TABLES: hub, PRESENCE: hub, REALTIME: hub, ADMIN_MONITOR: hub, ENVIRONMENT: 'test', ALLOWED_ORIGINS: ORIGIN, ADMIN_ORIGIN: ORIGIN, PBKDF2_ITERATIONS: '1000', INTERNAL_SECRET: 'test-secret', ...env };
   const ctx = { waitUntil: (p: Promise<unknown>) => void later.push(p), passThroughOnException: () => undefined, props: {} };
   const r = await worker.fetch(
     new Request(`${ORIGIN}/api/admin${path}`, {
@@ -82,6 +82,7 @@ function stored(): Record<string, unknown[]> {
   return Object.fromEntries(tables.map(({ name }) => [name, db.prepare(`SELECT * FROM "${name}"`).all()]));
 }
 
+const NO_RECORD = `CREATE TRIGGER no_record BEFORE INSERT ON admin_audit_log WHEN NEW.outcome = 'ok' BEGIN SELECT RAISE(ABORT, 'no record'); END`;
 const REASON = 'as agreed by the team';
 const STRUCTURE = {
   name: 'Evening SNG',
@@ -140,6 +141,15 @@ const CASES: Case[] = [
   },
   { action: 'user.suspend', method: 'POST', path: '/users/ann/suspend', body: { reason: REASON }, target: ann, detail: (a) => ({ reason: REASON, from: 'active', to: 'suspended', previousReason: null, kick: a.kick }) },
   { action: 'user.role', method: 'POST', path: '/users/ann/role', body: { role: 'admin', reason: REASON }, target: ann, detail: () => ({ from: 'user', to: 'admin', reason: REASON }) },
+  {
+    action: 'user.unsuspend',
+    method: 'POST',
+    path: '/users/ann/unsuspend',
+    body: { reason: REASON },
+    seed: () => run(`UPDATE users SET status = 'suspended', suspended_reason = 'spam' WHERE id = 'ann'`),
+    target: ann,
+    detail: () => ({ reason: REASON, from: 'suspended', to: 'active', suspendedReason: 'spam' }),
+  },
   { action: 'user.reset_link', method: 'POST', path: '/users/ann/reset-link', target: ann, detail: () => ({ mailed: false }) },
   {
     action: 'user.vip',
@@ -201,6 +211,15 @@ const CASES: Case[] = [
     },
     target: () => ['comment', 'c1'],
     detail: () => ({ status: 'hidden' }),
+  },
+  {
+    action: 'report.note',
+    method: 'POST',
+    path: '/reports/rep1/notes',
+    body: { body: 'watch this one' },
+    seed: () => run(`INSERT INTO reports (id, reporter_id, target_type, target_id, target_user_id, reason) VALUES ('rep1', 'plain', 'player', 'ann', 'ann', 'text')`),
+    target: () => ['report', 'rep1'],
+    detail: (a) => ({ eventId: a.id, length: 14 }),
   },
   { action: 'service.notice.update', method: 'PATCH', path: '/service/notices/s1', body: { titleKo: '새 공지' }, seed: seedNotice, target: notice, detail: () => ({ before: { titleKo: '공지', startsAt: NOW - 1000, endsAt: null, kind: 'general' }, after: { titleKo: '새 공지', startsAt: NOW - 1000, endsAt: null, kind: 'general' } }) },
   { action: 'service.notice.end', method: 'POST', path: '/service/notices/s1/end', seed: seedNotice, target: notice, detail: () => null },
@@ -284,7 +303,7 @@ describe("an administrator's change", () => {
   it.each(CASES)('$action is not made when it cannot be recorded', async ({ action, method, path, body, seed }) => {
     vi.spyOn(console, 'error').mockImplementation(() => undefined);
     seed?.();
-    run(`CREATE TRIGGER no_record BEFORE INSERT ON admin_audit_log WHEN NEW.outcome = 'ok' BEGIN SELECT RAISE(ABORT, 'no record'); END`);
+    run(NO_RECORD);
     const before = stored();
     expect((await send(method, path, body)).status).toBe(500);
     expect(stored()).toEqual(before);
@@ -357,6 +376,26 @@ describe('two super admins acting on each other at the same moment', () => {
     run(`INSERT INTO admin_permissions (user_id, grants) VALUES ('plain', '["sanctions"]')`);
     const r = await send('POST', '/users/root/suspend', { reason: REASON }, 'plain');
     expect([r.status, r.json.error.code]).toEqual([403, 'forbidden']);
+  });
+});
+
+describe('the first super admin', () => {
+  const TOKEN = 'a-token-of-this-test-only';
+  const bootstrap = () => send('POST', '/auth/bootstrap', { token: TOKEN, email: 'ann@test.dev' }, 'nobody', { ADMIN_BOOTSTRAP_TOKEN: TOKEN });
+  const role = () => (db.prepare(`SELECT role FROM users WHERE id = 'ann'`).all() as { role: string }[])[0]?.role;
+  beforeEach(() => run(`UPDATE users SET role = 'user'`));
+
+  it('is on record once', async () => {
+    expect((await bootstrap()).status).toBe(200);
+    expect(role()).toBe('super_admin');
+    expect(records('ok')).toEqual([{ by: 'ann', action: 'admin.bootstrap', target: ann(), detail: null, ip: IP }]);
+  });
+
+  it('is not made when it cannot be recorded', async () => {
+    vi.spyOn(console, 'error').mockImplementation(() => undefined);
+    run(NO_RECORD);
+    expect((await bootstrap()).status).toBe(500);
+    expect(role()).toBe('user');
   });
 });
 
