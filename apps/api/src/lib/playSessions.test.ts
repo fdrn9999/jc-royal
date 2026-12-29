@@ -89,6 +89,14 @@ describe('the list of sessions', () => {
     expect(sessions[0]).toMatchObject({ hands: 3, counted: 2, bbWon: 1.5, minBigBlind: 100, maxBigBlind: 400 });
   });
 
+  it('gives as many as asked for, so that a list read further down comes back whole', async () => {
+    for (let i = 0; i < 6; i++) sit(`s${i}`, { from: T0 + i * MIN, to: T0 + i * MIN + 1000 });
+    const five = await listPlaySessions(d1, 'me', { limit: 5 });
+    expect(five.sessions.map((s) => s.id)).toEqual(['s5', 's4', 's3', 's2', 's1']);
+    expect(five.more).toBe(true);
+    expect(await listPlaySessions(d1, 'me', { limit: 5, before: 's1' })).toMatchObject({ sessions: [{ id: 's0' }], more: false });
+  });
+
   it('pages by the last id shown, and not by another member’s', async () => {
     const n = PLAY_SESSIONS_PAGE + 3;
     for (let i = 0; i < n; i++) sit(`s${i}`, { from: T0 + i * 10 * MIN, to: T0 + (i * 10 + 5) * MIN });

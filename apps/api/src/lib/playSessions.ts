@@ -41,16 +41,17 @@ function sessionOf({ played, ...s }: SessionRow): PlaySessionDto {
 }
 
 /** The member's stays at cash tables, newest first; `before` is the last one of the page before. */
-export async function listPlaySessions(db: D1Database, userId: string, q: { before?: string }): Promise<PlaySessionListDto> {
+export async function listPlaySessions(db: D1Database, userId: string, q: { before?: string; limit?: number }): Promise<PlaySessionListDto> {
+  const n = q.limit ?? PLAY_SESSIONS_PAGE;
   // tsess_user_idx keeps a member's rows in rowid order, the order they sat down in.
   const page = db
     .prepare(
       `${SESSION_SQL} WHERE s.user_id = ?1 ${q.before === undefined ? '' : 'AND s.rowid < (SELECT rowid FROM table_sessions WHERE id = ?2 AND user_id = ?1)'}
-       ORDER BY s.rowid DESC LIMIT ${PLAY_SESSIONS_PAGE + 1}`,
+       ORDER BY s.rowid DESC LIMIT ?3`,
     )
-    .bind(userId, ...(q.before === undefined ? [] : [q.before]));
+    .bind(userId, q.before ?? null, n + 1);
   const rows = (await page.all<SessionRow>()).results;
-  return { sessions: rows.slice(0, PLAY_SESSIONS_PAGE).map(sessionOf), more: rows.length > PLAY_SESSIONS_PAGE };
+  return { sessions: rows.slice(0, n).map(sessionOf), more: rows.length > n };
 }
 
 /** One stay with its statistics, curve and largest hands; null when the member has no such stay. */

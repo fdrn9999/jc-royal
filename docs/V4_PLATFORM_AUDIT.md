@@ -66,7 +66,7 @@ main에도 같은 사실을 단언하는 시험이 이미 있었다(`tests/integ
 | 대회 핸드 기록·통계 | Partially Implemented → 이 Phase에서 기본 꺼짐으로 구현 | 2절 |
 | 핸드 히스토리·리플레이·메모·태그 | Fully Implemented | 내보내기는 Missing |
 | HUD(막대 포함), 래빗헌팅 | Fully Implemented | PR #58, #59. 손대지 않는다 |
-| 내 통계·포지션별 | Fully Implemented | 세션 리포트, 헤즈업/멀티웨이 분리는 Missing |
+| 내 통계·포지션별, 세션 리포트 | Fully Implemented | 세션 리포트는 `/me/sessions`(`docs/STATUS.md` 78). 헤즈업/멀티웨이 분리는 Missing |
 | 플레이어 메모 | Missing | |
 | 포커 랩(학습) | Partially Implemented | 솔버 연결 자리만 있다: `apps/web/src/game/strategy.ts` `SOLVER_PROVIDERS = []` [확인]. 핸드 트레이너 Missing |
 | 봇 AI | Fully Implemented | 자기 홀카드와 공개 정보만 쓴다 [보고]. 약점: 멀티웨이 스퀴즈 셔브, 턴 배럴 방어 [보고]. 시뮬 하네스는 CI에 없다 |

@@ -6,10 +6,10 @@ import { useI18n, type MsgKey } from '../lib/i18n';
 import { Choice } from './Choice';
 
 const DAY = 86_400_000;
-const POS = 'text-[#9fd8b6]';
-const NEG = 'text-[#f0a0a2]';
+export const POS = 'text-[#9fd8b6]';
+export const NEG = 'text-[#f0a0a2]';
 
-function signed(n: number) {
+export function signed(n: number) {
   return `${n > 0 ? '+' : ''}${formatChips(n)}`;
 }
 
@@ -23,7 +23,7 @@ export const SMALL_BB100 = 1000;
 /** The position's code as shown: the early seats are named after their first, UTG. */
 export const posCode = (p: string) => (p === 'EP' ? 'UTG' : p);
 
-function signedBb(n: number) {
+export function signedBb(n: number) {
   return `${n > 0 ? '+' : ''}${n.toFixed(2)}`;
 }
 
@@ -190,7 +190,7 @@ const en: Record<keyof typeof ko, string> = {
   'chart.vpip': 'VPIP and PFR running from the period’s first day as lines, VPIP {a} · PFR {b} on the last day',
   'chart.showdown': 'Went to showdown and won at showdown running from the period’s first day as lines, {a} · {b} on the last day',
 };
-const more = createTranslator({ ko, en });
+export const more = createTranslator({ ko, en });
 
 /** Aggression factor to one decimal, or a dash without a call to divide by. */
 export function aggressionFactor(a: StatsDto['aggression']) {

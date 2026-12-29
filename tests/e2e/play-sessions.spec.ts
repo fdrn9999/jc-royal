@@ -1,0 +1,89 @@
+import { expect } from '@playwright/test';
+import { idOf } from './hand-review-seed';
+import { playOneHand, signUp, sitWith, test } from './helpers';
+import { LONG_HANDS, seedSessions, SHORT_SESSIONS, signed } from './play-sessions-seed';
+
+test('a hand played → My Page → my sessions → the report → the hand → back; nobody else can open it', async ({ browser }) => {
+  const a = await signUp(browser);
+  const b = await signUp(browser);
+  await sitWith(a.page, 'e2e-sess', 500);
+  await sitWith(b.page, 'e2e-sess', 500);
+  await playOneHand(a.page, b.page);
+
+  const page = a.page;
+  await page.goto('/me?tab=history');
+  await page.getByTestId('me-play-sessions').click();
+  await expect(page).toHaveURL('/me/sessions');
+  const row = page.getByTestId('session-row');
+  await expect(row).toHaveCount(1);
+  await expect(row).toContainText('E2E Sessions');
+  await expect(row).toContainText('1핸드');
+  await expect(row).toContainText('빅블라인드 10');
+  await row.getByRole('link').click();
+  await expect(page).toHaveURL(/\/me\/sessions\/[^/]+$/);
+
+  // The money of the seat and the recorded hand say the same.
+  const net = (await page.getByTestId('session-net').textContent())!;
+  await expect(page.getByTestId('session-report')).toContainText('500');
+  await expect(page.getByTestId('session-unrecorded')).toHaveCount(0);
+  await expect(page.getByTestId('session-wtsd')).toContainText('100%');
+  await expect(page.getByTestId('session-curve-at')).toContainText(net);
+  const swing = page.getByTestId('session-swings').getByRole('link');
+  await expect(swing).toHaveCount(net === '0' ? 0 : 1);
+
+  const report = page.url();
+  if (net !== '0') {
+    await expect(swing).toContainText(net);
+    await swing.click();
+    await expect(page).toHaveURL(/\/me\/hands\//);
+    await page.getByRole('link', { name: '← 세션 리포트' }).click();
+    await expect(page).toHaveURL(report);
+    await expect(page.getByTestId('session-net')).toHaveText(net);
+  }
+
+  await b.page.goto(report);
+  await expect(b.page.getByText('이 세션을 찾을 수 없습니다', { exact: false })).toBeVisible();
+  await expect(b.page.getByTestId('session-report')).toHaveCount(0);
+});
+
+test('the running result is read with the mouse and the keyboard; the list comes back as long as it was, at its place', async ({ browser }) => {
+  const a = await signUp(browser);
+  const b = await signUp(browser);
+  const { id, running, net } = seedSessions(await idOf(a.page), await idOf(b.page));
+  const page = a.page;
+  await page.goto(`/me/sessions/${id}`);
+  await expect(page.getByTestId('session-net')).toHaveText(signed(net));
+  const at = page.getByTestId('session-curve-at');
+  const pick = page.getByTestId('session-curve-pick');
+  await expect(at).toContainText(signed(net));
+
+  // The hand under the pointer: the fraction of the width is the fraction of the hands.
+  const chart = (await page.getByTestId('session-curve-chart').boundingBox())!;
+  await page.mouse.move(chart.x + (18 / LONG_HANDS) * chart.width, chart.y + 20);
+  await expect(at).toContainText(signed(running[17]!));
+  await expect(at).toContainText(signed(-310));
+  await expect(pick).toHaveValue('18');
+  await pick.focus();
+  await page.keyboard.press('ArrowRight');
+  await expect(at).toContainText(signed(running[18]!));
+  await page.keyboard.press('Home');
+  await expect(pick).toHaveValue('0');
+  await page.keyboard.press('End');
+  await expect(at).toContainText(signed(net));
+  await page.screenshot({ path: 'test-results/play-session.png', fullPage: true, animations: 'disabled' });
+
+  await page.goto('/me/sessions');
+  const rows = page.getByTestId('session-row');
+  await expect(rows).toHaveCount(20);
+  await page.getByTestId('sessions-more').click();
+  await expect(rows).toHaveCount(SHORT_SESSIONS + 1);
+  await expect(page.getByTestId('sessions-more')).toHaveCount(0);
+  await rows.last().scrollIntoViewIfNeeded();
+  const y = await page.evaluate(() => Math.round(window.scrollY));
+  expect(y).toBeGreaterThan(0);
+  await rows.last().getByRole('link').click();
+  await expect(page.getByTestId('session-report')).toContainText('기록된 핸드가 없습니다');
+  await page.goBack();
+  await expect(rows).toHaveCount(SHORT_SESSIONS + 1);
+  await expect.poll(() => page.evaluate(() => Math.round(window.scrollY))).toBe(y);
+});

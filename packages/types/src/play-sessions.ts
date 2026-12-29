@@ -1,8 +1,11 @@
 import type { Position, PositionStatsDto, StatRatio } from './api';
 import type { HudStatsDto } from './players';
 
-/** Sessions a page of GET /api/me/play-sessions holds, and points at most in a session's curve. */
+/** Sessions a page of GET /api/me/play-sessions holds. */
 export const PLAY_SESSIONS_PAGE = 20;
+/** The most its `?limit=` gives at once. */
+export const PLAY_SESSIONS_MAX = 100;
+/** Points at most in a session's curve. */
 export const PLAY_SESSION_CURVE_MAX = 200;
 
 /**
