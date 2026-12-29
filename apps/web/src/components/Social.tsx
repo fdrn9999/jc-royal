@@ -1,6 +1,6 @@
 import { BOT_STYLE_TRAITS, BOT_TRAITS, REPORT_REASONS, type BotStyle, type BotTraitTier, type FriendRequestResultDto, type HudScope, type PublicUserDto, type RelationDto, type RelationKind, type ReportReason, type ReportTarget, type SeatView } from '@jc/types';
 import { Button, cx, Modal, Spinner } from '@jc/ui';
-import { Suspense, useEffect, useState, type FormEvent } from 'react';
+import { Suspense, useEffect, useRef, useState, type FormEvent } from 'react';
 import { Link } from 'react-router';
 import { api, ApiError } from '../lib/api';
 import { useAuth } from '../lib/auth';
@@ -219,6 +219,9 @@ export function PlayerCard({ user, onClose, onReport, newTab, chatMute, hud }: {
   const [busy, setBusy] = useState(false);
   const [confirmBlock, setConfirmBlock] = useState(false);
   const muted = useMuted(me?.id);
+  // The player whose card is open: a late answer to something done on another one's card says nothing here.
+  const shown = useRef<string>(undefined);
+  shown.current = user?.id;
   useEffect(() => {
     setRel(null);
     setFailed(false);
@@ -243,7 +246,7 @@ export function PlayerCard({ user, onClose, onReport, newTab, chatMute, hud }: {
       await fn();
       void refreshUnread();
     } catch (x) {
-      setNote(err(x instanceof ApiError ? x.code : null));
+      if (shown.current === user?.id) setNote(err(x instanceof ApiError ? x.code : null));
     } finally {
       setBusy(false);
     }
@@ -253,10 +256,12 @@ export function PlayerCard({ user, onClose, onReport, newTab, chatMute, hud }: {
       if (!user) return;
       if (rel === 'incoming') {
         await api(`/api/friends/${user.id}/accept`, { body: {} });
+        if (shown.current !== user.id) return;
         setRel('friend');
         setNote(t('friends.nowFriends', { name: user.nickname }));
       } else {
         const r = await api<FriendRequestResultDto>('/api/friends/requests', { body: { userId: user.id } });
+        if (shown.current !== user.id) return;
         setRel(r.status === 'accepted' ? 'friend' : 'outgoing');
         setNote(t(r.status === 'accepted' ? 'friends.nowFriends' : 'friends.sent', { name: user.nickname }));
       }
@@ -265,6 +270,7 @@ export function PlayerCard({ user, onClose, onReport, newTab, chatMute, hud }: {
     run(async () => {
       if (!user) return;
       await blockUser(user.id);
+      if (shown.current !== user.id) return;
       setRel('blocked');
       setConfirmBlock(false);
       setNote(t('block.done', { name: user.nickname }));
@@ -273,6 +279,7 @@ export function PlayerCard({ user, onClose, onReport, newTab, chatMute, hud }: {
     run(async () => {
       if (!user) return;
       await unblockUser(user.id);
+      if (shown.current !== user.id) return;
       setRel('none');
       setNote(t('block.undone', { name: user.nickname }));
     });

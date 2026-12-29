@@ -1,5 +1,6 @@
-import { expect, type Page, type Route } from '@playwright/test';
+import { expect, type Browser, type Page, type Route } from '@playwright/test';
 import { signUp, standUp, test } from './helpers';
+import { hold, settle } from './stale-helpers';
 
 /** Same-origin JSON call with the page's session. */
 async function call<T>(page: Page, path: string, body?: unknown): Promise<T> {
@@ -201,6 +202,87 @@ test('player card: a friend or a blocked player is never offered as a stranger w
   await page.unroute(relation, down);
   await card.getByTestId('relation-failed-retry').click();
   await expect(card.getByTestId('player-unblock')).toBeVisible();
+});
+
+/** A post by one member with a comment by another, open for a third: two names whose cards open one after the other. */
+async function twoNames(browser: Browser) {
+  const [a, b, c] = [await signUp(browser), await signUp(browser), await signUp(browser)];
+  const page = a.page;
+  const [bId, cId] = [(await call<{ id: string }>(b.page, '/api/auth/me')).id, (await call<{ id: string }>(c.page, '/api/auth/me')).id];
+  const { id: postId } = await call<{ id: string }>(b.page, '/api/board/posts', { title: 'E2E 두 사람의 글', body: '본문입니다.' });
+  await call(c.page, `/api/board/posts/${postId}/comments`, { body: 'E2E 댓글' });
+  const open = (nickname: string) => page.getByTestId('author-name').filter({ hasText: nickname }).click();
+  return { page, card: page.getByTestId('player-card'), open, b: { ...b, id: bId }, c: { ...c, id: cId }, url: `/board/${postId}` };
+}
+
+test('player card: a block answered after its card was closed says nothing on the next player’s card', async ({ browser }) => {
+  const { page, card, open, b, c, url } = await twoNames(browser);
+  const blocks = await hold(page, (r) => r.method() === 'PUT' && r.url().endsWith(`/api/blocks/${b.id}`));
+  const relation = await hold(page, (r) => r.url().endsWith(`/api/friends/${c.id}/relation`));
+  await page.goto(url);
+  await open(b.nickname);
+  await card.getByTestId('player-block').click();
+  await card.getByTestId('block-confirm-yes').click();
+  await expect.poll(() => blocks.asked.length).toBe(1);
+  await page.keyboard.press('Escape');
+  await expect(card).toHaveCount(0);
+  await open(c.nickname);
+  await expect.poll(() => relation.asked.length).toBe(1);
+  blocks.release();
+  await settle(page);
+  relation.release();
+  await expect(card.getByTestId('player-befriend')).toBeVisible();
+  await expect(card.getByTestId('player-blocked')).toHaveCount(0);
+  await expect(card).not.toContainText(b.nickname);
+  await page.keyboard.press('Escape');
+  // The block itself stands.
+  await open(b.nickname);
+  await expect(card.getByTestId('player-blocked')).toBeVisible();
+});
+
+test('player card: a friend request that fails after its card was closed says nothing on the next player’s card', async ({ browser }) => {
+  const { page, card, open, b, c, url } = await twoNames(browser);
+  const requests = await hold(page, (r) => r.method() === 'POST' && r.url().endsWith('/api/friends/requests'));
+  await page.goto(url);
+  await open(b.nickname);
+  await card.getByTestId('player-befriend').click();
+  await expect.poll(() => requests.asked.length).toBe(1);
+  await page.keyboard.press('Escape');
+  await open(c.nickname);
+  await expect(card.getByTestId('player-befriend')).toBeVisible();
+  requests.release(503);
+  await expect(card.getByTestId('player-befriend')).toBeEnabled();
+  await expect(card.getByRole('status')).toHaveCount(0);
+});
+
+test('player card: read again while a block is on its way, what was read before the block does not take its place', async ({ browser }) => {
+  const { page, card, open, b, url } = await twoNames(browser);
+  const blocks = await hold(page, (r) => r.method() === 'PUT' && r.url().endsWith(`/api/blocks/${b.id}`));
+  const relation = `**/api/friends/${b.id}/relation`;
+  await page.route(relation, (r) => r.fulfill({ status: 503, contentType: 'application/json', body: '{"error":{"code":"internal","message":"down"}}' }));
+  await page.goto(url);
+  await open(b.nickname);
+  await expect(card.getByTestId('relation-failed')).toBeVisible();
+  await page.unroute(relation);
+  let reading = false;
+  let answer!: () => void;
+  const answered = new Promise<void>((resolve) => (answer = resolve));
+  await page.route(relation, async (r) => {
+    reading = true;
+    await answered;
+    await r.fulfill({ json: { relation: 'none' } });
+  });
+  await card.getByTestId('player-block').click();
+  await card.getByTestId('block-confirm-yes').click();
+  await expect.poll(() => blocks.asked.length).toBe(1);
+  await card.getByTestId('relation-failed-retry').click();
+  await expect.poll(() => reading).toBe(true);
+  blocks.release();
+  await expect(card.getByTestId('player-blocked')).toBeVisible();
+  answer();
+  await settle(page);
+  await expect(card.getByTestId('player-blocked')).toBeVisible();
+  await expect(card.getByTestId('player-befriend')).toHaveCount(0);
 });
 
 test('1:1 chat sync with the realtime socket down: no polling while the tab is hidden; coming back or reconnecting catches up at once', async ({ browser }) => {
