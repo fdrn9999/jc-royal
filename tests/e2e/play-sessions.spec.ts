@@ -99,6 +99,44 @@ test('the running result is read with the mouse and the keyboard; the list comes
   await expect.poll(() => page.evaluate(() => Math.round(window.scrollY))).toBe(y);
 });
 
+test('a report asked for again does not appear at another session the member went to meanwhile', async ({ browser }) => {
+  const a = await signUp(browser);
+  const b = await signUp(browser);
+  const { id, net } = seedSessions(await idOf(a.page), await idOf(b.page));
+  const page = a.page;
+  const shown = page.getByTestId('session-net');
+  let asked = 0;
+  let answer!: () => void;
+  const held = new Promise<void>((r) => (answer = r));
+  await page.route(`**/api/me/play-sessions/${id}`, async (route) => {
+    if (++asked === 1) return route.fulfill({ status: 503, json: { error: { code: 'internal', message: 'e2e' } } });
+    await held;
+    // Given up by the page meanwhile: nobody to answer.
+    await route.continue().catch(() => {});
+  });
+
+  // A session without a hand, the list, and the long session: its report fails, and is asked for again.
+  await page.goto(`/me/sessions/${id.replace(/long$/, 's0')}`);
+  await expect(shown).toHaveText('0');
+  await page.getByRole('link', { name: /^← / }).click();
+  await page.getByTestId('session-row').first().click();
+  await page.getByRole('button', { name: '다시 시도' }).click();
+  await expect.poll(() => asked).toBe(2);
+  const over = new Promise<void>((r) => {
+    for (const e of ['requestfinished', 'requestfailed'] as const) page.on(e as 'requestfinished', (q) => void (q.url().endsWith(id) && r()));
+  });
+
+  // The browser's list of visited pages leads from one session straight to the other.
+  await page.evaluate(() => window.history.go(-2));
+  await expect(shown).toHaveText('0');
+  answer();
+  await over;
+  await page.waitForTimeout(500);
+  await expect(page).toHaveURL(/-s0$/);
+  await expect(shown).toHaveText('0');
+  expect(signed(net)).not.toBe('0');
+});
+
 test('nothing of a member stays on the page once another one is signed in in this browser', async ({ browser }) => {
   const a = await signUp(browser);
   const b = await signUp(browser);

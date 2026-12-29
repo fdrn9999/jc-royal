@@ -148,6 +148,39 @@ describe('the report of a session', () => {
     expect(await playSessionReport(d1, 'me', 's1')).toMatchObject({ endedAt: null, net: null, hands: 0, handsNet: 0, bb100: null, won: { n: 0, of: 0 }, curve: [], swings: [] });
   });
 
+  it('is read at one moment: a member who leaves and sits down again meanwhile has no hand of the next stay in it', async () => {
+    sit('s1', { from: T0 });
+    hand('h1', { at: T0 + MIN, net: 300 });
+    let left = false;
+    // Right after the first answer of the database, whichever it is.
+    const meanwhile = async <T>(answer: Promise<T>) => {
+      const read = await answer;
+      if (!left) {
+        left = true;
+        db.prepare(`UPDATE table_sessions SET status = 'closed', cash_out = 10300, closed_at = ?1 WHERE id = 's1'`).run(T0 + 2 * MIN);
+        sit('s2', { from: T0 + 3 * MIN });
+        hand('h2', { at: T0 + 4 * MIN, net: -700 });
+      }
+      return read;
+    };
+    const racing = {
+      prepare: (sql: string) => {
+        const bind = (...args: unknown[]) => {
+          const stmt = d1.prepare(sql).bind(...args);
+          const first = stmt.first.bind(stmt) as () => Promise<unknown>;
+          return Object.assign(stmt, { first: () => meanwhile(first()) });
+        };
+        return { bind };
+      },
+      batch: (stmts: D1PreparedStatement[]) => meanwhile(d1.batch(stmts)),
+    } as unknown as D1Database;
+    const r = (await playSessionReport(racing, 'me', 's1'))!;
+    expect(left).toBe(true);
+    expect(r.swings.map((h) => h.id)).toEqual(['h1']);
+    expect(r).toMatchObject({ endedAt: null, net: null, hands: 1, handsNet: 300 });
+    expect(await playSessionReport(d1, 'me', 's1')).toMatchObject({ endedAt: T0 + 2 * MIN, net: 300, hands: 1, handsNet: 300 });
+  });
+
   it('keeps a long session’s curve short, with its last hand', async () => {
     const n = PLAY_SESSION_CURVE_MAX * 2 + 7;
     sit('s1', { from: T0, to: T0 + (n + 1) * MIN });

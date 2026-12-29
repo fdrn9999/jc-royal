@@ -1,7 +1,7 @@
 // My stays at the cash tables: the list (/me/sessions) and one stay's report (/me/sessions/:id).
 import { PLAY_SESSIONS_MAX, PLAY_SESSIONS_PAGE, type PlaySessionDto, type PlaySessionListDto, type PlaySessionReportDto } from '@jc/types';
 import { Button, Empty } from '@jc/ui';
-import { useCallback, useEffect, useState, type MouseEvent, type ReactNode } from 'react';
+import { useEffect, useState, type MouseEvent, type ReactNode } from 'react';
 import { Link, useLocation, useNavigationType, useParams } from 'react-router';
 import { SessionReport, SessionRow } from '../components/PlaySession';
 import { api, ApiError } from '../lib/api';
@@ -136,34 +136,32 @@ function SessionList() {
   );
 }
 
+/** Another member, or another session (the browser's list of visited pages leads straight there): a page of its own. */
 export function PlaySessionPage() {
-  return <OneSession key={useAuth().me?.id} />;
+  const { id = '' } = useParams();
+  return <OneSession key={`${useAuth().me?.id} ${id}`} id={id} />;
 }
 
-function OneSession() {
+function OneSession({ id }: { id: string }) {
   const { t, locale } = useI18n();
   const m = sessionText(locale);
   const failText = useFailText();
-  const { id = '' } = useParams();
   const toList = useBack(/^\/me\/sessions$/, '/me/sessions');
   const [report, setReport] = useState<PlaySessionReportDto | null>(null);
   const [error, setError] = useState<unknown>(null);
 
-  const load = useCallback(
-    (signal?: AbortSignal) => {
-      setReport(null);
-      setError(null);
-      api<PlaySessionReportDto>(`/api/me/play-sessions/${encodeURIComponent(id)}`, { signal }).then(setReport, (x: unknown) => {
-        if (!signal?.aborted) setError(x);
-      });
-    },
-    [id],
-  );
+  const [tries, setTries] = useState(0);
   useEffect(() => {
     const ac = new AbortController();
-    load(ac.signal);
+    api<PlaySessionReportDto>(`/api/me/play-sessions/${encodeURIComponent(id)}`, { signal: ac.signal }).then(setReport, (x: unknown) => {
+      if (!ac.signal.aborted) setError(x);
+    });
     return () => ac.abort();
-  }, [load]);
+  }, [id, tries]);
+  const again = () => {
+    setError(null);
+    setTries((n) => n + 1);
+  };
   useKeptScroll(report !== null);
 
   return (
@@ -176,7 +174,7 @@ function OneSession() {
       ) : error instanceof ApiError && error.status === 404 ? (
         <Empty>{m('notFound')}</Empty>
       ) : (
-        <Failed onRetry={() => load()}>{failText(error)}</Failed>
+        <Failed onRetry={again}>{failText(error)}</Failed>
       )}
     </div>
   );
