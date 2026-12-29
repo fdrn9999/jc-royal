@@ -1,6 +1,6 @@
 import { execFileSync } from 'node:child_process';
 import { resolve } from 'node:path';
-import { expect, type Browser } from '@playwright/test';
+import { expect, type Browser, type Page } from '@playwright/test';
 import { PASSWORD } from './helpers';
 
 export const ADMIN = 'http://localhost:5174';
@@ -53,4 +53,14 @@ export async function adminLogin(browser: Browser, email: string, opts: { mobile
   await page.getByRole('button', { name: /로그인|Log in/ }).click();
   await expect(page.getByTestId('dashboard')).toBeVisible();
   return page;
+}
+
+/**
+ * On the console's member list: searches for a member and opens their page. The link is taken from the member's own row:
+ * until the search answers, the first row is whoever signed up last, which may be the operator.
+ */
+export async function openMember(page: Page, nickname: string) {
+  await page.getByPlaceholder(/검색|Search/).fill(nickname);
+  await page.getByPlaceholder(/검색|Search/).press('Enter');
+  await page.getByRole('row').filter({ hasText: nickname }).getByRole('link', { name: /상세|Details/ }).click();
 }
