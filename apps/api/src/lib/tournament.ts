@@ -224,7 +224,8 @@ export function tournamentNoticeTold(db: D1Database, tournamentId: string, kind:
 /**
  * Cancels a tournament before its start (an operator, or a private tournament's host as `hostId`): no result, its join
  * code gone, the registered members told by a system message and a push. One conditional statement (from `baseVersion`
- * when given): null when it changed nothing (already started or cancelled, another version, not the host's).
+ * when given): null when it changed nothing (already started or cancelled, another version, not the host's, or the host
+ * withdrew meanwhile: the name in `t` may have been theirs).
  */
 export async function cancelTournament(
   env: Env,
@@ -241,7 +242,8 @@ export async function cancelTournament(
       .prepare(
         `UPDATE tournaments SET status = 'cancelled', cancelled_at = ?2, end_reason = 'cancelled', end_note = ?3, ended_by = ?4, join_code_hash = NULL,
                 version = version + 1, updated_at = ?2
-          WHERE id = ?1 AND status IN ('registering', 'closed') AND (?5 IS NULL OR version = ?5) AND (?6 IS NULL OR (is_private = 1 AND host_id = ?6))`,
+          WHERE id = ?1 AND status IN ('registering', 'closed') AND (?5 IS NULL OR version = ?5) AND (?6 IS NULL OR (is_private = 1 AND host_id = ?6
+                AND EXISTS (SELECT 1 FROM users u WHERE u.id = ?6 AND u.status = 'active')))`,
       )
       .bind(t.id, now, opts.reason, opts.actorId, opts.baseVersion ?? null, opts.hostId ?? null),
     changed.statement,

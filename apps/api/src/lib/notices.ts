@@ -82,6 +82,8 @@ const NOTICES = {
       title: '토너먼트 운영 중단 안내',
       body: `참가하신 '${name}' 토너먼트가 진행 중에 운영팀에 의해 중단되었습니다. 이미 정해진 탈락 순위만 기록되며 우승자는 없습니다. 지갑 칩은 바뀌지 않습니다.`,
     }),
+    /** What a room or private tournament named after a member is called once they withdrew (lib/withdrawal.ts). */
+    withdrawnRoom: '탈퇴한 회원의 방',
   },
   en: {
     welcome: (grant: number): Notice => ({
@@ -140,6 +142,7 @@ const NOTICES = {
       title: 'Tournament stopped',
       body: `The '${name}' tournament you played in was stopped by our team while it was running. Only the places already decided are kept, and there is no winner. Your wallet chips are unchanged.`,
     }),
+    withdrawnRoom: "Withdrawn member's room",
   },
 } as const;
 
