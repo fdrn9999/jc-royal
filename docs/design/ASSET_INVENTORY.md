@@ -32,11 +32,11 @@ Follow-up, outside this change: record the source and licence of `sfx/table/*.mp
 `THIRD_PARTY_NOTICES.md`, as `CONTRIBUTING.md` requires. 2.0 did not touch these files and does not guess their
 provenance.
 
-## Fonts (unchanged)
+## Fonts
 
-- Pretendard (UI) and Cinzel (wordmark, card ranks), both SIL OFL 1.1.
-- JetBrains Mono (amounts) is named first in `--font-mono` but is not shipped. Where it is not installed, the system
-  monospace is used.
+- Pretendard (UI), Cinzel (wordmark, card ranks) and JetBrains Mono (amounts), all SIL OFL 1.1. None is in the
+  repository: the pages load Pretendard from jsDelivr, the other two from Google Fonts.
+- JetBrains Mono has no Hangul; `--font-mono` names Pretendard for Korean words among the figures.
 
 See `THIRD_PARTY_NOTICES.md`.
 
