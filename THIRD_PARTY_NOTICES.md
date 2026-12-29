@@ -155,4 +155,5 @@ SOFTWARE.
 ## Fonts
 
 - Cinzel — SIL Open Font License 1.1 (Google Fonts)
+- JetBrains Mono — SIL Open Font License 1.1 (Google Fonts)
 - Pretendard — SIL Open Font License 1.1 (https://github.com/orioncactus/pretendard)

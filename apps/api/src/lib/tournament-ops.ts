@@ -1,5 +1,6 @@
 import { tournamentRecovery, type OpsSeverity, type TournamentRecoveryCode, type TournamentStatus } from '@jc/types';
 import type { Env } from '../env';
+import { errorText } from './log';
 import type { Observation } from './ops-watch';
 import { startTournament } from './tournament';
 
@@ -150,7 +151,7 @@ export async function retryStarts(env: Env, ctx: Pick<ExecutionContext, 'waitUnt
     try {
       if ((await startTournament(env, id, { actorId: null, auto: true, ctx })).started) started.push(id);
     } catch (err) {
-      console.error('automatic tournament start failed', id, err);
+      console.error('automatic tournament start failed', id, errorText(err));
     }
   }
   return started;

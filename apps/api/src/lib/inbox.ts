@@ -11,6 +11,7 @@ import {
 } from '@jc/types';
 import type { Context } from 'hono';
 import type { AppEnv } from '../env';
+import { errorText } from './log';
 import { realtimeToUsers } from './realtime';
 import { visibleSql } from './tournament';
 
@@ -291,6 +292,6 @@ export async function inboxSignIn(c: Context<AppEnv>, userId: string, sessionId:
       .run();
     if (r.meta.changes && !known) realtimeToUsers(c, [userId], { scope: 'user', type: 'notification.changed' });
   } catch (e) {
-    console.warn('inbox sign-in not saved', e instanceof Error ? e.message : String(e));
+    console.warn('inbox sign-in not saved', errorText(e));
   }
 }
