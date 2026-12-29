@@ -602,6 +602,51 @@ export const HandListQuerySchema = z.object({
 });
 export type HandListQuery = z.infer<typeof HandListQuerySchema>;
 
+/** Files of the member's own hands (GET /api/me/hands/export), and the most hands one file holds. */
+export const HAND_EXPORT_FORMATS = ['csv', 'json'] as const;
+export type HandExportFormat = (typeof HAND_EXPORT_FORMATS)[number];
+export const HandExportQuerySchema = HandListQuerySchema.extend({ format: z.enum(HAND_EXPORT_FORMATS), before: epochMs.optional() });
+export const HAND_EXPORT_MAX = 2000;
+
+/** One hand of an exported file: the member's own cards, result and notes, and nothing of the other players. */
+export interface ExportedHand {
+  handId: string;
+  /** ISO 8601, UTC. */
+  endedAt: string;
+  table: string;
+  handNumber: number;
+  /** The chips of a `sng` or `mtt` hand are that tournament's, not the member's own. */
+  game: 'cash' | 'sng' | 'mtt';
+  tournamentId: string | null;
+  /** The tournament's blind level, from 1; null for a cash hand. */
+  level: number | null;
+  /** The big blind the hand was played at; null where the hand has no record of it, and then `netBb` is null as well. */
+  bigBlind: number | null;
+  position: Position | null;
+  holeCards: string[];
+  board: string[];
+  pot: number;
+  won: number;
+  net: number;
+  /** `net` in big blinds, to two decimals. */
+  netBb: number | null;
+  bestHand: string | null;
+  bookmarked: boolean;
+  tags: HandTag[];
+  memo: string | null;
+}
+
+/**
+ * GET /api/me/hands/export?format=csv|json, with the filters of the hand list: the newest matching hands as one file.
+ * `next` is the `before` and `beforeId` that ask for the hands after this file's last one; null when it holds them all.
+ */
+export interface HandExportDto {
+  filename: string;
+  count: number;
+  text: string;
+  next: { before: number; beforeId: string } | null;
+}
+
 export interface HandNoteDto {
   bookmarked: boolean;
   tags: HandTag[];

@@ -64,7 +64,7 @@ main에도 같은 사실을 단언하는 시험이 이미 있었다(`tests/integ
 | SNG, 비공개 대회 | Fully Implemented | |
 | MTT | Implemented but Disabled | `MTT_ENABLED` 뒤. 60명 상한, 휴식·핸드 포 핸드·예약 시작 없음 [보고] |
 | 대회 핸드 기록·통계 | Partially Implemented → 이 Phase에서 기본 꺼짐으로 구현 | 2절 |
-| 핸드 히스토리·리플레이·메모·태그 | Fully Implemented | 내보내기는 Missing |
+| 핸드 히스토리·리플레이·메모·태그·내보내기 | Fully Implemented | 내보내기(CSV·JSON)는 `/me/hands`의 "내보내기" |
 | HUD(막대 포함), 래빗헌팅 | Fully Implemented | PR #58, #59. 손대지 않는다 |
 | 내 통계·포지션별·게임 종류별·블라인드별 | Fully Implemented | 종류와 블라인드는 `/me`의 플레이 기록에서 고른다. 세션 리포트, 헤즈업/멀티웨이 분리는 Missing |
 | 플레이어 메모 | Missing | |
