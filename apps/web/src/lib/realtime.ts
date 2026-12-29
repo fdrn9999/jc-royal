@@ -1,5 +1,6 @@
 import { useEffect, useRef, useSyncExternalStore } from 'react';
-import { REALTIME_CLOSE, RealtimeEventSchema, type RealtimeEventOf, type RealtimeEventType, type RealtimeTopic } from '@jc/types';
+import { REALTIME_CLOSE, type RealtimeEventOf, type RealtimeEventType, type RealtimeTopic } from '@jc/types';
+import { reportWebError } from './webErrors';
 
 /**
  * The page's one realtime socket (GET /ws/realtime, docs/REALTIME.md), shared by every screen of this tab and opened for
@@ -17,6 +18,7 @@ const BACKOFF_MS = [1_000, 2_000, 5_000, 10_000, 20_000, 30_000];
 /** A socket refused before it opened has the account read at most this often. */
 const SIGN_IN_CHECK_MS = 60_000;
 
+type Frame = { t?: string; e?: unknown };
 type Handler = (e: never) => void;
 const handlers = new Map<RealtimeEventType, Set<Handler>>();
 const resyncs = new Set<() => void>();
@@ -42,6 +44,18 @@ let parked = false;
 let onSignedOut: (() => void) | null = null;
 let checkedAt = 0;
 
+/** The check of events. It loads beside the first socket; one that did not load is asked for again with the next. */
+let check: typeof import('./realtimeCheck').RealtimeEventSchema | undefined;
+let loading: Promise<void> | undefined;
+const loadCheck = () =>
+  (loading ??= import('./realtimeCheck').then(
+    (m) => void (check = m.RealtimeEventSchema),
+    (e: unknown) => {
+      loading = undefined;
+      throw e;
+    },
+  ));
+
 const setStatus = (s: RealtimeStatus) => {
   if (status === s) return;
   status = s;
@@ -63,17 +77,26 @@ function connect(g: number) {
   }
   ws = s;
   let opened = false;
+  const checkThere = loadCheck();
   s.onmessage = (ev) => {
     if (g !== gen) return;
     clearTimeout(pongWait);
-    let frame: { t?: string; e?: unknown };
+    let frame: Frame;
     try {
-      frame = JSON.parse(String(ev.data)) as typeof frame;
+      frame = JSON.parse(String(ev.data)) as Frame;
     } catch {
       return;
     }
+    if (frame.t === 'hello') opened = true;
+    // Until the check is there, what arrives waits for it in order, `hello` too: the screens go on as without a socket.
+    if (check) take(frame, check);
+    else void checkThere.then(() => take(frame, check!), () => undefined);
+  };
+  const take = (frame: Frame, schema: NonNullable<typeof check>) => {
+    if (g !== gen) return;
     if (frame.t === 'hello') {
-      opened = true;
+      // Closed again while this waited.
+      if (ws !== s) return;
       attempt = 0;
       setStatus('open');
       sendTopics();
@@ -83,7 +106,7 @@ function connect(g: number) {
       return;
     }
     if (frame.t !== 'event') return;
-    const parsed = RealtimeEventSchema.safeParse(frame.e);
+    const parsed = schema.safeParse(frame.e);
     // An event this page does not know (a newer server) is left alone.
     if (!parsed.success) return;
     const e = parsed.data;
@@ -122,18 +145,30 @@ function connect(g: number) {
     }
   };
   s.onclose = (ev) => closed(ev.code);
+  /** Lets this socket go at once, without waiting for a closing handshake it may never finish; a new one opens later. */
+  const letGo = () => {
+    s.onclose = null;
+    s.onmessage = null;
+    s.close();
+    closed(1006);
+  };
+  checkThere.catch((e: unknown) => {
+    if (ws !== s) return;
+    // Offline, or after a deploy the files a page opened before it named are gone. A socket whose events cannot be checked
+    // is as good as none: the screens poll as without one, and the next socket asks for the check again.
+    console.error('[realtime] the check of events did not load', e);
+    reportWebError();
+    opened = true; // Not a refused sign-in.
+    letGo();
+  });
   probe = () => {
     if (g !== gen || s.readyState !== WebSocket.OPEN) return;
     s.send('{"t":"ping"}');
     clearTimeout(pongWait);
     pongWait = setTimeout(() => {
       if (g !== gen) return;
-      // No answer: the connection is gone (a sleep often ends one without a close). It is let go at once, without
-      // waiting for a closing handshake it may never finish, and a new one opens.
-      s.onclose = null;
-      s.onmessage = null;
-      s.close();
-      closed(1006);
+      // No answer: the connection is gone (a sleep often ends one without a close).
+      letGo();
     }, PONG_WAIT_MS);
   };
   stopTimers();
