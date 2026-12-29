@@ -188,6 +188,8 @@ export interface SeatProps {
   onShow?: (card: 0 | 1) => void;
   /** Those buttons lie on the cards' lower half, clear of the plate, instead of above them (no room kept there). */
   showOver?: boolean;
+  /** They cannot be sent now (TableScene's `showLocked`). */
+  showLocked?: boolean;
   /**
    * Where a winner's cards shown after the hand rest by the board (reveal.ts): shown in front of us they slide there,
    * turning face up on the way; shown before this page saw the hand (a reload), they are just there. Without one (no
@@ -381,7 +383,7 @@ function SeatPlace(p: SeatProps) {
                       key={i}
                       type="button"
                       onClick={() => show(i === 0 ? 0 : 1)}
-                      disabled={showing.includes(i)}
+                      disabled={p.showLocked || showing.includes(i)}
                       aria-busy={showing.includes(i) || undefined}
                       className={SHOW_BTN}
                       style={{ width: cardSize }}
@@ -397,7 +399,7 @@ function SeatPlace(p: SeatProps) {
                   <button
                     type="button"
                     onClick={() => show('both')}
-                    disabled={showing.length === 2}
+                    disabled={p.showLocked || showing.length === 2}
                     aria-busy={showing.length === 2 || undefined}
                     className={cx(SHOW_BTN, 'px-2')}
                     aria-label={t('table.showBothAria')}

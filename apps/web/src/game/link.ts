@@ -17,6 +17,27 @@ export const DEADLINE_MS = 20_000;
 export const QUIET_MS = 25_000;
 /** A connection that answers nothing for this long after a ping is dead. */
 export const PONG_WAIT_MS = 10_000;
+/** An attempt to connect has this long before "Reconnect now", or the network's return, replaces it. */
+export const CONNECT_PATIENCE_MS = 3_000;
+
+/** What is left of that time for the attempt that began at `since`. */
+export const patienceLeft = (since: number, now: number) => Math.max(0, since + CONNECT_PATIENCE_MS - now);
+
+/** How a table's connection ends for good, beside what the room says itself: `missing`, there is no such table. */
+export type Ending = 'closed' | 'missing' | 'unauthorized';
+
+/**
+ * A browser does not learn why a handshake was refused, so the table is asked (`GET /api/tables/:id`: the answer's
+ * status, and the table if it holds one). Null: nothing says it is over, the server is busy, down or out of reach, and
+ * connecting is tried again.
+ */
+export function endingOf(status: number, table: { over?: boolean } | null): Ending | null {
+  if (status === 401) return 'unauthorized';
+  if (status === 404) return 'missing';
+  // Not `status`, which reads `closed` while the last hand is still played (its room lets its players back in until it
+  // is over), nor the counts, which can come late.
+  return table?.over ? 'closed' : null;
+}
 
 export interface Outgoing<M, H> {
   id: string;
@@ -123,6 +144,14 @@ export class Heartbeat {
     if (this.askedAt !== null) return false;
     this.askedAt = now;
     return true;
+  }
+
+  /**
+   * Check now that the network is back, with the whole wait for the answer: what was asked while it was gone could not
+   * be answered, and says nothing about the connection. The caller sends something answerable.
+   */
+  recheck(now: number) {
+    this.askedAt = now;
   }
 
   /** `ping`: send one. `dead`: nothing came back in time; replace the connection. */

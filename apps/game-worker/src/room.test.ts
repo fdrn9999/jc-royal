@@ -2,6 +2,7 @@ import { afterEach, beforeAll, beforeEach, describe, expect, it, vi } from 'vite
 import { randomToken, sha256 } from '../../api/src/lib/crypto';
 import { loadSqlite } from '../../api/src/lib/test-sqlite';
 import { challengeWindows } from '@jc/db';
+import { HandEngine } from '@jc/poker-engine';
 import { mttAnswer, mttCall, mttClock, mttSeed, mttStale, type MttCall, type MttState } from './mtt';
 import { flush, roomClock, RoomHarness, type Player } from './room-harness';
 import { toTournamentRow, tournamentJson } from './tournament';
@@ -299,6 +300,56 @@ describe('a wallet movement whose answer was lost', () => {
   });
 });
 
+describe('open seats while one is held for the head of the waitlist', () => {
+  let left: Player[];
+  /** A full table of six with `waiting` in line; then as many players leave as `open` says. */
+  const freed = async (waiting: string[], open: number) => {
+    const players = [];
+    for (let i = 0; i < 6; i++) players.push(await h.seat(`p${i}`, i));
+    const line = [];
+    for (const id of waiting) {
+      line.push(h.member(id));
+      expect(await line.at(-1)!.send({ t: 'waitlist', join: true, reqId: `waitlist-${id}` })).toMatchObject({ t: 'ack' });
+    }
+    left = players.slice(0, open);
+    for (const [i, p] of left.entries()) expect(await p.send({ t: 'leave', reqId: `leave-request-${i}` })).toMatchObject({ t: 'ack' });
+    return line;
+  };
+  const sit = (p: Player, seatIndex: number) => p.send({ t: 'sit', seatIndex, buyIn: 500, reqId: `sit-request-${p.state.you.userId}-${seatIndex}` });
+  const check = (userId: string) => (h.room as unknown as { seatCheck(id: string): unknown }).seatCheck(userId);
+  /** The seat the control room marks as held. */
+  const heldSeat = () => (h.room as unknown as { room: { reservation: { seatIndex: number } | null } }).room.reservation?.seatIndex;
+
+  it('are for anyone once there are more than members waiting; the last one stays the head\'s', async () => {
+    const [w] = await freed(['w'], 2);
+    expect(w!.state.reservation).toMatchObject({ nickname: 'w' });
+    const [n, m] = [h.member('n'), h.member('m')];
+    for (const p of [n, m]) await p.send({ t: 'sync' });
+    expect(n.state.you.canSit).toBe(true);
+    expect(check('n')).toMatchObject({ ok: true });
+    // Even the very seat the hold was made for: the head may take any open one, and the hold moves to one that is left.
+    expect(heldSeat()).toBe(1);
+    expect(await sit(n, 1)).toMatchObject({ t: 'ack' });
+    expect(heldSeat()).toBe(0);
+    expect(m.state.you.canSit).toBe(false);
+    expect(check('m')).toEqual({ ok: false, code: 'seat_taken' });
+    expect(await sit(m, 0)).toMatchObject({ t: 'error', code: 'seat_taken' });
+    expect(w!.state).toMatchObject({ reservation: { nickname: 'w' }, waitlist: ['w'], you: { canSit: true } });
+    expect(await sit(w!, 0)).toMatchObject({ t: 'ack' });
+    expect(w!.state).toMatchObject({ reservation: null, waitlist: [] });
+  });
+
+  it('are for the next in line too, as far as they go', async () => {
+    const [w, x, y] = await freed(['w', 'x', 'y'], 2);
+    expect(w!.state.reservation).toMatchObject({ nickname: 'w' });
+    expect([w!, x!, y!].map((p) => p.state.you.canSit)).toEqual([true, true, false]);
+    expect(await sit(y!, 1)).toMatchObject({ t: 'error', code: 'seat_taken' });
+    expect(await sit(x!, 1)).toMatchObject({ t: 'ack' });
+    expect(w!.state).toMatchObject({ reservation: { nickname: 'w' }, waitlist: ['w', 'y'], you: { canSit: true } });
+    expect(y!.state.you.canSit).toBe(false);
+  });
+});
+
 describe('a room woken in the middle of a hand', () => {
   const down = () => {
     h.d1Gate = Promise.reject(new Error('D1 down'));
@@ -358,6 +409,63 @@ describe('a room woken in the middle of a hand', () => {
     expect(await actor(a, b).act('check')).toMatchObject({ t: 'ack' });
     expect(a.state.paused).toBe(true);
     expect(a.state.hand!.stage).toBe('flop');
+  });
+});
+
+describe('a hand whose chips do not add up after a move', () => {
+  const stored = () => (h.storage.map.get('hand') as { session: { events: unknown[] } }).session.events.length;
+  const chips = () => (h.storage.map.get('room') as { seats: ({ stack: number } | null)[] }).seats.reduce((n, s) => n + (s?.stack ?? 0), 0);
+  const issue = () => h.db.prepare('SELECT last_issue AS s FROM tables').all()[0]!.s;
+  const wrong = () => vi.spyOn(HandEngine.prototype, 'totalChips').mockReturnValue(1_100);
+
+  it('refuses the move and keeps the turn; the same move sent again counts, for everyone', async () => {
+    const [a, b] = [await h.seat('a', 0), await h.seat('b', 1)];
+    await h.alarm();
+    const me = actor(a, b);
+    const count = wrong();
+    expect(await me.act('call')).toMatchObject({ t: 'error', code: 'internal' });
+    expect(issue()).toContain('command failed: chip conservation violated');
+    count.mockRestore();
+    // Saved meanwhile by somebody else's command: without the move.
+    const other = me === a ? b : a;
+    await other.send({ t: 'sitOut', reqId: 'sit-out-other' });
+    expect([stored(), actor(a, b)]).toEqual([0, me]);
+
+    expect(await me.act('call')).toMatchObject({ t: 'ack' });
+    expect([stored(), actor(a, b)]).toEqual([1, other]);
+    expect(await other.act('check')).toMatchObject({ t: 'ack' });
+    expect(other.state.hand!.stage).toBe('flop');
+  });
+
+  it('is tried again by the alarm until it adds up, and pays out what was bet', async () => {
+    const [a, b] = [await h.seat('a', 0), await h.seat('b', 1)];
+    await h.alarm();
+    const me = actor(a, b);
+    const count = wrong();
+    for (let i = 0; i < 3; i++) {
+      await h.alarm();
+      expect([actor(a, b), stored(), h.storage.alarm! - Date.now()]).toEqual([me, 0, 15_000]);
+    }
+    expect(issue()).toContain('alarm failed; will retry: chip conservation violated');
+    count.mockRestore();
+    await h.alarm();
+    expect(actor(a, b)).not.toBe(me);
+    for (let i = 0; i < 20 && a.state.hand?.stage !== 'settled'; i++) await h.alarm();
+    expect([a.state.hand!.stage, chips()]).toEqual(['settled', 1_000]);
+  });
+
+  it('a run-out that failed goes on by itself too, and folds nobody', async () => {
+    const [a, b] = [await h.seat('a', 0), await h.seat('b', 1)];
+    // The big blind can post only 3: nobody has anything to decide.
+    (h.room as unknown as { room: { seats: { stack: number }[] } }).room.seats[1]!.stack = 3;
+    const count = wrong();
+    await h.alarm();
+    expect(issue()).toContain('chip conservation violated');
+    count.mockRestore();
+    for (let i = 0; i < 3 && a.state.hand?.stage !== 'settled'; i++) await h.alarm();
+    expect(b.state.hand?.stage).toBe('settled');
+    expect(b.state.seats.map((s) => s.state)).not.toContain('folded');
+    expect(chips()).toBe(503);
   });
 });
 

@@ -97,6 +97,7 @@ import {
   muckOf,
   mustRefuse,
   nextBankRules,
+  openSeatFor,
   openSeats,
   OVERDUE_MS,
   revealedSeats,
@@ -1133,13 +1134,9 @@ export class TableRoom extends DurableObject<Env> {
     if (this.room.seats[seatIndex] || handHolds(this.hand, seatIndex)) throw new CommandError('seat_taken', 'seat taken');
   }
 
-  /** A held reservation or a waitlist that covers every open seat keeps others out. */
+  /** Members waiting before `userId` who cover every open seat keep them out. */
   private assertNoWaitlistPriority(userId: string) {
-    const res = this.room.reservation;
-    if (res && res.until > Date.now() && res.userId !== userId) throw new CommandError('seat_taken', 'a seat is reserved for the waitlist');
-    if (!res && this.room.waitlist.length > 0 && this.room.waitlist[0]!.userId !== userId && openSeats(this.room, this.hand) <= this.room.waitlist.length) {
-      throw new CommandError('seat_taken', 'waitlist has priority');
-    }
+    if (!openSeatFor(this.room, this.hand, userId)) throw new CommandError('seat_taken', 'waitlist has priority');
   }
 
   /**
@@ -1214,6 +1211,9 @@ export class TableRoom extends DurableObject<Env> {
     const guard = signInGuard(a.sessionId);
     // Reserve the seat durably before touching the wallet (crash safety).
     this.room.seats[seatIndex] = seat;
+    // Taken by someone else (`openSeatFor`): the hold is for one of the seats left.
+    const held = this.room.reservation;
+    if (held?.seatIndex === seatIndex && held.userId !== a.userId) held.seatIndex = this.room.seats.findIndex((s, i) => !s && !handHolds(this.hand, i));
     await this.save();
     // If this throws, the outcome is unknown: the seat stays pending and the retry alarm asks the ledger
     // (recoverPendingSeats).

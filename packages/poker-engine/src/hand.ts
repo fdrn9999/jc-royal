@@ -237,7 +237,7 @@ export class HandEngine {
   private constructor(
     private manager: SessionManager,
     private meta: Omit<PersistedHand, 'session' | 'v'>,
-    private readonly clock: { now: number },
+    private clock: { now: number },
   ) {}
 
   // ---------------------------------------------------------------- lifecycle
@@ -447,10 +447,18 @@ export class HandEngine {
     return Math.max(0, ...this.currentRoundContributions().values());
   }
 
+  /**
+   * What the engine offers the player to act, without the raises nobody can answer: once every opponent still in the
+   * hand is all in, more than the call would only come straight back. (All in for the call or less stays.)
+   */
   private engineOptions(playerId: string): PlayerOption[] {
     const d = selectDecisionContext(this.manager.session);
     if (d.actor !== playerId) return [];
-    return d.availableActions.filter((o) => !o.disabled);
+    const options = d.availableActions.filter((o) => !o.disabled);
+    const folded = this.foldedSet();
+    if (this.meta.seats.some((p) => p.playerId !== playerId && !folded.has(p.playerId) && this.stackOf(p.playerId) > 0)) return options;
+    const toMatch = this.betToMatch();
+    return options.filter((o) => o.type !== 'bet' && o.type !== 'raise' && (o.type !== 'all-in' || o.amount <= toMatch));
   }
 
   /** Legal options for a player, normalised so bet/raise/all-in amounts are street totals. */
@@ -581,9 +589,10 @@ export class HandEngine {
     return cues;
   }
 
-  /** Turn timer expiry: check when free, otherwise fold. */
+  /** Turn timer expiry: check when free, otherwise fold. A stalled turn has no decision to miss: the hand runs on, nobody folds. */
   async timeout(playerId: string, now: number): Promise<ActResult> {
     if (this.actorId() !== playerId) return { ok: false, code: 'not_your_turn', reason: 'not the current actor' };
+    if (this.isStalled()) return { ok: true, cues: await this.resolveStall(now) };
     const canCheck = this.engineOptions(playerId).some((o) => o.type === 'check');
     return this.submit(playerId, { type: 'timeout', fallback: canCheck ? 'check' : 'fold' }, `timeout-${this.version}`, now);
   }
@@ -596,6 +605,7 @@ export class HandEngine {
 
   private async submit(playerId: string, requested: PlayerAction, intentId: string, now: number): Promise<ActResult> {
     const before = this.snapshot;
+    const { metrics } = this.manager.session;
     const startChips = this.startingChips();
     this.clock.now = now;
     const intent: TurnIntent = { id: intentId, actor: playerId, requested, issuedAt: now, origin: requested.type === 'timeout' ? 'automation' : 'ui', expectedSnapshotVersion: before.index };
@@ -603,17 +613,22 @@ export class HandEngine {
     if (result.validation.kind !== 'accepted') {
       return { ok: false, code: 'illegal_action', reason: result.validation.reason };
     }
+    const total = this.totalChips();
+    if (total !== startChips) {
+      // The engine is property-tested for conservation; if this ever fires the
+      // hand must not be settled into wallets: it goes back to where it was
+      // before this event, so nobody plays on (or saves) the wrong chips.
+      const held = this.persist();
+      const back = HandEngine.restore({ ...held, session: { ...held.session, events: held.session.events.slice(0, -1), metrics } }, now);
+      this.manager = back.manager;
+      this.clock = back.clock;
+      throw new Error(`chip conservation violated in ${this.meta.handId}: ${total} != ${startChips}`);
+    }
     this.meta.appliedIntents.push(intentId);
     if (this.meta.appliedIntents.length > 500) this.meta.appliedIntents.splice(0, this.meta.appliedIntents.length - 500);
     this.meta.turnStartedAt = now;
     // Time-bank time belongs to the turn it was added to.
     delete this.meta.turnExtraMs;
-    const total = this.totalChips();
-    if (total !== startChips) {
-      // The engine is property-tested for conservation; if this ever fires the
-      // hand must not be settled into wallets.
-      throw new Error(`chip conservation violated in ${this.meta.handId}: ${total} != ${startChips}`);
-    }
     return { ok: true, cues: this.cuesBetween(before, result.validation.event) };
   }
 
