@@ -8,12 +8,12 @@ const answer = (page: Page, kind: string, percent: number) => question(page, kin
 test('my own hand, decided again: only what was visible then, sums marked, the choice never marked; a wrong answer waits in the list until it is right', async ({ browser }) => {
   const a = await signUp(browser);
   const b = await signUp(browser);
-  const hands = seedHands(await idOf(a.page), await idOf(b.page));
+  const hands = seedHands(await idOf(a.page), await idOf(b.page), true);
   const page = a.page;
 
   await page.goto(`/me/hands/${hands.A}`);
   await page.getByTestId('hand-practise').click();
-  await expect(page).toHaveURL(`/academy/gto/mine/${hands.A}`);
+  await expect(page).toHaveURL(`/academy/gto/mine/${encodeURIComponent(hands.A)}`);
 
   // Pre-flop: 15 in the pot, 5 to call. No board yet, and nothing about how the hand went on.
   const spot = page.getByTestId('gto-mine-spot');
@@ -57,7 +57,7 @@ test('my own hand, decided again: only what was visible then, sums marked, the c
   // Every step so far replaced the address, so one step back is the hand it was opened from.
   await expect(page.getByRole('link', { name: '← 핸드로 돌아가기' })).toBeVisible();
   await page.getByRole('link', { name: '← 핸드로 돌아가기' }).click();
-  await expect(page).toHaveURL(`/me/hands/${hands.A}`);
+  await expect(page).toHaveURL(`/me/hands/${encodeURIComponent(hands.A)}`);
 
   // From the hand's practice to the list: the way back is no longer the hand.
   await page.getByTestId('hand-practise').click();
@@ -98,7 +98,7 @@ test('own hands: nobody else can open one, and without hands the page says how t
   const a = await signUp(browser);
   const b = await signUp(browser);
   const c = await signUp(browser);
-  const hands = seedHands(await idOf(a.page), await idOf(b.page));
+  const hands = seedHands(await idOf(a.page), await idOf(b.page), true);
   await c.page.goto(`/academy/gto/mine/${hands.A}`);
   await expect(c.page.getByTestId('gto-mine-gone')).toBeVisible();
   await c.page.goto('/academy/gto/mine');
@@ -109,7 +109,7 @@ test('nothing of a member stays on these pages once another one is signed in in 
   const a = await signUp(browser);
   const b = await signUp(browser);
   const c = await signUp(browser);
-  const hands = seedHands(await idOf(a.page), await idOf(b.page));
+  const hands = seedHands(await idOf(a.page), await idOf(b.page), true);
   const page = a.page;
   const cookies = { a: await page.context().cookies(), c: await c.page.context().cookies() };
   // As another tab would sign in: this one hears of it when it is looked at again. The answer to a look of the member

@@ -64,7 +64,8 @@ const ITEM_ID = /^[a-z0-9-]{1,32}$/;
 const MAX_ITEMS = 200;
 /** Questions on own hands kept: the whole record has to fit what the server takes (32,000 characters). */
 export const OWN_MAX = 120;
-const OWN_ID = /^([A-Za-z0-9-]{1,40}):(\d{1,3}):(price|size|open)$/;
+/** The hand's id is `<table id>:<hand number>:<random>` (the game worker's room.ts), so it has colons of its own. */
+const OWN_ID = /^([A-Za-z0-9:_-]{1,80}):(\d{1,3}):(price|size|open)$/;
 
 /** `UPGRADES[n]` turns a version-n payload into n+1 (none yet). Old saves are upgraded in order, never thrown away. */
 const UPGRADES: Record<number, (r: Record<string, unknown>) => Record<string, unknown>> = {};
@@ -95,13 +96,17 @@ function ownAnswers(raw: unknown): Record<string, OwnAnswer> {
   return keepOwn(out);
 }
 
-/** At most OWN_MAX of them: the oldest answered right go first, then the oldest wrong ones. */
+/**
+ * At most OWN_MAX of them, the ones answered last. Only by time, not the right ones first: a device that dropped a
+ * corrected answer would get the old wrong one back from another device, which knows nothing of the correction. The
+ * newest OWN_MAX of two copies are the same whichever way and however often they are merged.
+ */
 function keepOwn(own: Record<string, OwnAnswer>): Record<string, OwnAnswer> {
   const all = Object.entries(own);
   if (all.length <= OWN_MAX) return own;
   const out = new Set(
     [...all]
-      .sort(([a, x], [b, y]) => Number(y.last) - Number(x.last) || x.at - y.at || (a < b ? -1 : 1))
+      .sort(([a, x], [b, y]) => x.at - y.at || (a < b ? -1 : 1))
       .slice(0, all.length - OWN_MAX)
       .map(([id]) => id),
   );

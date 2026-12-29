@@ -17,7 +17,10 @@ import { buildReplay, type ReplayInput } from '../src/game/replay';
 import { decisionsOf, type Decision } from '../src/game/strategy';
 
 const a = (seatIndex: number, stage: string, type: string, amount = 0) => ({ seatIndex, stage, type, amount });
-const ID = '0b6f2f0e-5b0c-4a43-9a6e-1c2d3e4f5a6b';
+/** As the game worker names a hand (room.ts): its table, its number there and eight random characters. */
+const ID = 'official-6-50:42:1c2d3e4f';
+/** The longest a table's id gets: a table of a multi-table tournament. */
+const LONG_ID = 'mtt-0b6f2f0e-5b0c-4a43-9a6e-1c2d3e4f5a6b-12:123456:1c2d3e4f';
 
 /** Six-handed at 50/100, 100 big blinds deep: seat 0 (UTG, AKs) opens to 300, the button calls; check and call 325 into 750 on the flop, check and fold to 1,050 into 1,400 on the turn. */
 const HAND: ReplayInput = {
@@ -159,6 +162,13 @@ describe('the record of answers on own hands', () => {
     expect(Object.keys(migrateGto(bad).own)).toEqual([key]);
   });
 
+  it('names the hand and the decision of a wrong answer, whatever kind of table the hand was played at', () => {
+    for (const hand of [ID, LONG_ID, '0b6f2f0e-5b0c-4a43-9a6e-1c2d3e4f5a6b:7:0a1b2c3d']) {
+      const p = migrateGto(JSON.parse(JSON.stringify(answerOwn(emptyGtoProgress(), ownKey(hand, 10, 'price'), spot, false, 1_000))));
+      expect(ownSummary(p).wrong).toMatchObject([{ handId: hand, action: 10, kind: 'price' }]);
+    }
+  });
+
   it('reads a copy from before it existed', () => {
     const { own: _own, ...old } = answerQuiz(emptyGtoProgress(), 'f1', true, 5);
     expect(migrateGto(old).own).toEqual({});
@@ -180,25 +190,39 @@ describe('the record of answers on own hands', () => {
     expect(Object.keys(mergeGto(x, reset).own)).toEqual([ownKey(ID, 13, 'size')]);
   });
 
-  it('keeps to its size: the oldest right answers go first, then the oldest wrong ones', () => {
+  it('keeps to its size: the questions answered longest ago go first, right or wrong', () => {
     let p = emptyGtoProgress();
-    p = answerOwn(p, ownKey(ID, 0, 'price'), spot, false, 1);
-    for (let i = 1; i <= OWN_MAX; i++) p = answerOwn(p, ownKey(ID, i, 'price'), spot, true, 1 + i);
-    expect(Object.keys(p.own)).toHaveLength(OWN_MAX);
-    expect(p.own[ownKey(ID, 0, 'price')]).toBeDefined();
-    expect(p.own[ownKey(ID, 1, 'price')]).toBeUndefined();
-    for (let i = 0; i <= OWN_MAX; i++) p = answerOwn(p, ownKey(ID, 200 + i, 'size'), spot, false, 1_000 + i);
+    for (let i = 0; i <= OWN_MAX; i++) p = answerOwn(p, ownKey(ID, i, 'price'), spot, i % 2 === 1, 1 + i);
     expect(Object.keys(p.own)).toHaveLength(OWN_MAX);
     expect(p.own[ownKey(ID, 0, 'price')]).toBeUndefined();
-    expect(p.own[ownKey(ID, 200, 'size')]).toBeUndefined();
-    expect(p.own[ownKey(ID, 200 + OWN_MAX, 'size')]).toBeDefined();
+    expect(p.own[ownKey(ID, 1, 'price')]).toBeDefined();
+    p = answerOwn(p, ownKey(ID, 1, 'price'), spot, true, 1_000); // answered again: now the newest
+    p = answerOwn(p, ownKey(ID, 200, 'size'), spot, false, 1_001);
+    expect(p.own[ownKey(ID, 1, 'price')]).toBeDefined();
+    expect(p.own[ownKey(ID, 2, 'price')]).toBeUndefined();
+  });
+
+  it('never brings a corrected answer back as a wrong one from a device that still has the old copy', () => {
+    let old = emptyGtoProgress();
+    for (let i = 0; i < OWN_MAX; i++) old = answerOwn(old, ownKey(ID, i, 'price'), spot, false, 1 + i);
+    old = { ...old, updatedAt: OWN_MAX };
+    // The other device corrects one of them and goes on, once by a single question and once until the corrected one is too old to keep.
+    for (const more of [1, OWN_MAX]) {
+      let p = answerOwn(old, ownKey(ID, 5, 'price'), spot, true, 1_000);
+      for (let i = 0; i < more; i++) p = answerOwn(p, ownKey(ID, 200 + i, 'size'), spot, false, 1_001 + i);
+      p = { ...p, updatedAt: 2_000 };
+      for (const merged of [mergeGto(p, old), mergeGto(old, p)]) {
+        expect(ownSummary(merged).wrong.map((w) => w.id)).not.toContain(ownKey(ID, 5, 'price'));
+        expect(merged.own).toEqual(p.own);
+      }
+    }
   });
 
   it('fits what the server takes, with the whole course answered beside it', () => {
     let p = emptyGtoProgress();
     const answered = { correct: 99, wrong: 99, last: false, at: 1_800_000_000_000 };
     p = { ...p, quiz: Object.fromEntries(QUIZZES.map((q) => [q.id, answered])), hands: Object.fromEntries(HANDS.map((h) => [h.id, answered])) };
-    for (let i = 0; i < OWN_MAX; i++) p.own[ownKey(ID, 100 + i, 'price')] = { ...answered, hand: 9_999_999, stage: 'preflop' };
+    for (let i = 0; i < OWN_MAX; i++) p.own[ownKey(LONG_ID, 100 + i, 'price')] = { ...answered, hand: 9_999_999, stage: 'preflop' };
     expect(JSON.stringify(p).length).toBeLessThan(30_000);
   });
 });
