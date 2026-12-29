@@ -1,6 +1,7 @@
 import { beforeAll, describe, expect, it } from 'vitest';
-import { BASE, Client, newUser, PASSWORD, sharedAdmin } from '../support/client';
-import { d1 } from '../support/d1';
+import { BASE, Client, newUser, PASSWORD, sharedAdmin, uniq } from '../support/client';
+import { columnsWith, d1 } from '../support/d1';
+import { isMyTurn, TableSocket } from '../support/ws';
 
 let admin: Client;
 
@@ -17,6 +18,34 @@ async function befriend(a: User, b: User) {
   expect((await a.client.post('/api/friends/requests', { userId: b.me.id })).status).toBe(201);
   expect((await b.client.post(`/api/friends/${a.me.id}/accept`)).status).toBe(200);
 }
+
+async function until<T>(read: () => Promise<T>, ok: (v: T) => boolean, label: string, ms = 20_000): Promise<T> {
+  for (const end = Date.now() + ms; ; await new Promise((r) => setTimeout(r, 250))) {
+    const v = await read();
+    if (ok(v)) return v;
+    if (Date.now() > end) throw new Error(`timeout waiting for ${label}; last: ${JSON.stringify(v).slice(0, 400)}`);
+  }
+}
+
+/** Pays referral rewards at sign-up while `run` runs (the latest policy is in force), then puts back the terms there were. */
+async function withReferralRewards(run: () => Promise<void>) {
+  const terms = 'enabled, paused, referrer_amount, invitee_amount, daily_cap, total_cap, min_hands, burst_limit';
+  const add = (from: string) =>
+    d1(`INSERT INTO referral_policies (version, ${terms}, change) SELECT (SELECT MAX(version) + 1 FROM referral_policies), t.*, 'policy' FROM (${from}) t`);
+  const { version } = await counts('SELECT MAX(version) AS version FROM referral_policies');
+  await add('SELECT 1, 0, 1000, 700, 20, 100, 0, 1000');
+  try {
+    await run();
+  } finally {
+    await add(`SELECT ${terms} FROM referral_policies WHERE version = ${version}`);
+  }
+}
+
+const runDailyCleanUp = async () => {
+  // Local wrangler dev runs cron handlers only on request; this is the primary (API) worker's scheduled handler.
+  const res = await fetch(`${BASE()}/cdn-cgi/local/scheduled?cron=${encodeURIComponent('30 18 * * *')}`);
+  expect(res.status, await res.text()).toBe(200);
+};
 
 describe('account deletion', () => {
   it('deletes 1:1 messages both ways, inbox, Academy records, hand notes and reset links; keeps ledger and reports', async () => {
@@ -89,6 +118,97 @@ describe('account deletion', () => {
     expect(listed.author).toEqual(withdrawn);
     expect(JSON.stringify(after)).not.toContain('deleted-');
   });
+
+  // The search goes through every column of every table, so a place added later is covered too: one that is to keep the
+  // nickname or the address has to be named here, with its reason.
+  it('leaves the nickname and the address in no column, but for the records named here', () =>
+    withReferralRewards(async () => {
+      const sockets: TableSocket[] = [];
+      try {
+        // Referral notices both ways: the member signed up with a friend's code, somebody else with theirs.
+        const code = async (u: User) => (await u.client.get('/api/me/referral')).body.code as string;
+        const friend = await newUser();
+        const former = uniq('was').slice(0, 16);
+        const leaver = await newUser(former, { referralCode: await code(friend), locale: 'ko' });
+        const guest = await newUser(undefined, { referralCode: await code(leaver), locale: 'en' });
+        const notice = async (u: User, title: string) => {
+          const inbox = (await u.client.get('/api/messages')).body as { title: string; body: string }[];
+          return inbox.find((m) => m.title === title)?.body.split('\n')[0];
+        };
+        expect(await until(() => notice(friend, '추천 보상 지급 안내'), Boolean, 'the referrer told')).toContain(former);
+        expect(await until(() => notice(guest, 'Referral reward paid'), Boolean, 'the new member told')).toContain(former);
+        await befriend(guest, friend);
+        await befriend(leaver, friend);
+
+        const open = async (name: string) => {
+          const r = await leaver.client.post('/api/rooms', { name, maxSeats: 2, bigBlind: 10, minBuyIn: 100, maxBuyIn: 1000 });
+          expect(r.status, JSON.stringify(r.body)).toBe(201);
+          return r.body.id as string;
+        };
+        const sit = async (u: User, tableId: string, seatIndex: number) => {
+          const ws = await TableSocket.open(u.client, tableId);
+          sockets.push(ws);
+          expect(await ws.request({ t: 'sit', seatIndex, buyIn: 300 })).toMatchObject({ t: 'ack' });
+          return ws;
+        };
+        // A hand in the room under the name the site proposes, which the guest's friend is told of; a report from it.
+        const played = await open(`${former}님의 방`);
+        const host = await sit(leaver, played, 0);
+        const other = await sit(guest, played, 1);
+        const { hand } = await host.waitState((s) => !!s.hand && s.hand.stage !== 'settled' && s.hand.actorSeat !== null, 15_000, 'hand dealt');
+        expect((await guest.client.post('/api/reports', { targetType: 'player', targetId: leaver.me.id, tableId: played, reason: 'abuse' })).status).toBe(201);
+        expect((await leaver.client.post(`/api/rooms/${played}/close`, {})).status).toBe(200);
+        await other.waitState((s) => s.hand?.id === hand!.id);
+        await (isMyTurn(host.state!) ? host : other).act('fold');
+        await until(
+          () => counts(`SELECT (SELECT COUNT(*) FROM tables WHERE id = '${played}' AND status = 'closed') AS closed, (SELECT COUNT(*) FROM hands WHERE table_id = '${played}') AS hands`),
+          (n) => n.closed === 1 && n.hands === 1,
+          'the hand recorded and the room closed',
+        );
+
+        // From here on under another nickname: a private tournament, joined by one and offered to another before it was
+        // called off, and a room where the guest still sits.
+        const current = uniq('now_').slice(0, 16);
+        expect((await leaver.client.patch('/api/auth/me', { nickname: current })).status).toBe(200);
+        const cup = await leaver.client.post('/api/tournaments/private', { templateId: 'sng-6-default', name: `${current}배` });
+        expect(cup.status, JSON.stringify(cup.body)).toBe(201);
+        expect((await guest.client.post('/api/tournaments/join', { code: cup.body.code })).status).toBe(200);
+        expect((await leaver.client.post(`/api/tournaments/${cup.body.id}/invite`, { userId: friend.me.id })).status).toBe(201);
+        expect((await leaver.client.post(`/api/tournaments/${cup.body.id}/cancel`)).status).toBe(200);
+        const kept = await open(`놀러와 ${current}!`);
+        const seated = await sit(guest, kept, 0);
+        expect((await guest.client.post(`/api/friends/${friend.me.id}/invite`, { tableId: kept })).status).toBe(201);
+        // An operator looked them up by both.
+        for (const q of [current, leaver.email]) expect((await admin.get(`/api/admin/users?q=${encodeURIComponent(q)}`)).body).toHaveLength(1);
+
+        const words = [former, current, leaver.email.split('@')[0]!];
+        // The search sees them where they are, and reads inside the packed log of a hand.
+        expect(columnsWith(words)).toEqual(
+          expect.arrayContaining(['users.nickname', 'users.email', 'tables.name', 'tournaments.name', 'messages.body', 'direct_messages.body', 'notifications.params', 'reports.context', 'admin_audit_log.detail', 'rate_limits.key']),
+        );
+        expect(columnsWith(['initialSnapshot'])).toEqual(['hands.event_log']);
+
+        expect((await leaver.client.post('/api/auth/me/delete', { password: PASSWORD })).status).toBe(200);
+
+        expect(columnsWith(words)).toEqual([
+          'admin_audit_log.detail', // who looked at whom: what an operator searched for
+          'rate_limits.key', // requests counted per address, until the daily clean-up
+          'reports.context', // the evidence as it was when the member was reported: the table's name
+        ]);
+        // What the others see instead, the open room at once.
+        await seated.waitState((s) => s.table.name === '탈퇴한 회원의 방', 10_000, 'the room renamed');
+        expect(await notice(friend, '추천 보상 지급 안내')).toBe('회원님의 추천 코드로 새 회원이 가입해 추천 보상을 받았습니다.');
+        expect(await notice(guest, 'Referral reward paid')).toBe('You signed up with a referral code, so you received a referral reward.');
+        expect(await seated.request({ t: 'leave' })).toMatchObject({ t: 'ack' });
+
+        // A day later the counted requests are gone too.
+        await d1(`UPDATE rate_limits SET window_start = window_start - 172800000 WHERE key LIKE '%:${leaver.email}'`);
+        await runDailyCleanUp();
+        expect(columnsWith(words)).toEqual(['admin_audit_log.detail', 'reports.context']);
+      } finally {
+        for (const s of sockets) s.close();
+      }
+    }));
 });
 
 describe('operator access is recorded', () => {
@@ -139,9 +259,7 @@ describe('daily clean-up (cron)', () => {
         .sort();
     expect(await left()).toHaveLength(8);
 
-    // Local wrangler dev runs cron handlers only on request; this is the primary (API) worker's scheduled handler.
-    const res = await fetch(`${BASE()}/cdn-cgi/local/scheduled?cron=${encodeURIComponent('30 18 * * *')}`);
-    expect(res.status, await res.text()).toBe(200);
+    await runDailyCleanUp();
 
     expect(await left()).toEqual([`hk-new-${id}@test.dev`, `hk-new:${id}`, `hk-r-new-${id}`, `hk-s-recent-${id}`].sort());
     // The member's own live session is untouched.

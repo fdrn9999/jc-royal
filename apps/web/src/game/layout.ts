@@ -168,7 +168,7 @@ export interface TablePlan {
   rooms: Rect[];
   /** The pot, the board and the status line under them. */
   block: Rect;
-  /** The centre of the pot row, where chips fly to and from. */
+  /** The pot's centre, where chips fly to and from: its row's middle, or beside it where nothing fits (planTable). */
   pot: Point;
   felt: Rect;
   /** The sizes it was laid out by: DIMS at its density, times the text size where it was drawn larger (scalePlan). */
@@ -271,6 +271,8 @@ interface Placed {
   rects: Box[];
   anchors: Point[];
   block: Box;
+  /** How far off the block's middle the pot is (planTable, where nothing fits). */
+  aside?: number;
 }
 
 /** Seats around an ellipse inside the box, the board between the seats above and below it. */
@@ -483,7 +485,7 @@ const BOARD = 4;
 function held(q: Placed, s: Parts, mode: Bets) {
   const { blk } = s;
   const k = q.block;
-  const bx = (k.l + k.r) / 2;
+  const bx = (k.l + k.r) / 2 + (q.aside ?? 0);
   const top = k.t + blk.potRowH + 8;
   const under = top + 1.4 * s.way.card + 2 * s.d.boardPad;
   const cards: Box[] = mode === 'kept' ? [] : [{ ...k, t: top, b: Math.min(k.b, under) }];
@@ -647,9 +649,9 @@ function ways(n: number, densities: readonly Density[]): Way[] {
  * The way laid out in a w×h box, or null when `quick` and something overlaps (or, `strict`, a bet lies nearer another
  * seat). `crowded` keeps the masks whose seats overlap at this size, whatever the bets: a later try skips them.
  */
-function build(w: number, h: number, p: PlanInput, s: Parts, mask: number, quick: boolean, mode: Bets, crowded?: Set<number>): TablePlan | null {
+function build(w: number, h: number, p: PlanInput, s: Parts, mask: number, quick: boolean, mode: Bets, crowded?: Set<number>, aside = 0): TablePlan | null {
   if (quick && crowded?.has(mask)) return null;
-  const at = place(w, h, p, s, mask);
+  const at: Placed = { ...place(w, h, p, s, mask), aside };
   const seatsAt = seatCost(w, h, at);
   if (quick && seatsAt > 0) {
     crowded?.add(mask);
@@ -704,7 +706,7 @@ function build(w: number, h: number, p: PlanInput, s: Parts, mask: number, quick
     folds: mode === 'kept' ? bets : foldBets(w, h, p, q, s, bets),
     rooms: q.rects.map((r) => ({ x: r.l, y: r.t, w: r.r - r.l, h: r.b - r.t })),
     block: { x: q.block.l, y: q.block.t, w: q.block.r - q.block.l, h: q.block.b - q.block.t },
-    pot: { x: cx, y: q.block.t + s.blk.potRowH / 2 },
+    pot: { x: cx + aside, y: q.block.t + s.blk.potRowH / 2 },
     felt: { x: cx - fa, y: cy - fb, w: 2 * fa, h: 2 * fb },
     dims: s.d,
     overlap: seats + cost,
@@ -770,9 +772,18 @@ export function planTable(w: number, h: number, p: PlanInput, densities: readonl
   // one by another seat more than that (where no spot is free, it may lie on its own seat, or not draw clear of a
   // neighbour's, but not over the cards or across the table).
   let best: TablePlan | null = null;
+  let way = all[0]!;
   for (const s of all) {
     const t = build(w, h, p, s, 0, false, 'strict')!;
-    if (!best || t.overlap < best.overlap) best = t;
+    if (!best || t.overlap < best.overlap) [best, way] = [t, s];
+  }
+  // And that way with the pot off the middle, over the board's room, where it leaves the bets in its row more of theirs
+  // (CI: six seats on a 320×568 phone, the bet of the seat over the pot lay on the end of the pot's label).
+  for (let x = 4; x <= (way.blk.w - way.blk.potW) / 2; x += 4) {
+    for (const aside of [-x, x]) {
+      const t = build(w, h, p, way, 0, false, 'strict', undefined, aside)!;
+      if (t.overlap < best!.overlap) best = t;
+    }
   }
   return best!;
 }

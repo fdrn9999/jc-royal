@@ -196,6 +196,7 @@ export const en: Dict = {
   'err.bad_join_code': 'That join code is not right.',
   'err.join_code_required': 'A join code is required.',
   'err.seated': 'Leave all tables before deleting your account.',
+  'err.account_conflict': 'Your rooms or account changed meanwhile. Please try again.',
   'err.invalid_code': "The code doesn't match.",
   'err.code_expired': 'The code has expired. Please request a new one.',
   'err.too_many_attempts': 'Too many wrong codes. Please request a new one.',
