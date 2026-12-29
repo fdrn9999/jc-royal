@@ -75,6 +75,16 @@ describe('the action bar', () => {
     expect(narrow).not.toMatch(/[\s"]px-1[\s"]/);
   });
 
+  // On Linux Chrome rounds a web font's letters to whole pixels (6.6px to 7), so a line set to fill the button would wrap.
+  // The browser sets a button's own text back to `auto`, so the button takes it from the box around it.
+  it('the lines sized to the button have their letters as wide as they are counted', () => {
+    for (const column of [false, true]) {
+      const html = markup(column);
+      expect(html).toMatch(/<div class="@container [^"]*\[text-rendering:geometricPrecision\][^"]*"><button[^>]*data-testid="action-commit"/);
+      expect(/<button[^>]*data-testid="action-commit"[^>]*>/.exec(html)?.[0]).toContain(' [text-rendering:inherit]');
+    }
+  });
+
   it('a deep stack’s amount keeps the 9px face at least, the button free to grow rather than cut it', () => {
     expect(lineFace('(400,000,000)', 11)).toBe('max(9px, min(11px, 12.31cqi))');
     expect(wrapPoints('(400,000,000)')).toEqual(['(400,', '000,', '000)']);
@@ -124,6 +134,14 @@ describe('the action bar', () => {
       expect(foot).not.toMatch(/whitespace-nowrap|overflow-hidden/);
       // One line of it and the gap under it (14px + 2px) kept clear at the button's foot before it is measured.
       expect(/<button[^>]*data-testid="action-commit"[^>]*>/.exec(html)?.[0]).toMatch(/[\s"]pb-4[\s"]/);
+    }
+  });
+
+  it('where only a call or a fold is left (every opponent all in), shows those two and no sizing', () => {
+    for (const column of [false, true]) {
+      const html = markup(column, [{ type: 'fold' }, { type: 'call', amount: 5_000 }]);
+      const buttons = [...html.matchAll(/<button[^>]*>([\s\S]*?)<\/button>/g)].map((m) => m[1]!.replace(/<[^>]+>/g, '').trim());
+      expect(buttons).toEqual([expect.stringMatching(/^폴드/), expect.stringMatching(/^콜.*5,000/)]);
     }
   });
 

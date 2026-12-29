@@ -25,6 +25,7 @@ import {
   TOURNAMENT_RECOVERY_MS,
   TOURNAMENT_STATUSES,
   type AdminTournamentRow,
+  type MonitorRoom,
   type TournamentStatus,
   type TournamentStructure,
   type TournamentTemplateDto,
@@ -33,9 +34,11 @@ import { outboxForEntries } from '@jc/db';
 import { Hono, type Context } from 'hono';
 import { z } from 'zod';
 import type { AppEnv } from '../env';
-import { audit, searchAudit } from '../lib/audit';
+import { audit, recorded, searchAudit } from '../lib/audit';
 import { fail, isPreview, parseBody } from '../lib/http';
+import { errorText } from '../lib/log';
 import { queuePush } from '../lib/notify';
+import { probe } from '../lib/ops-watch';
 import { pick } from '../lib/pick';
 import { roomCall } from '../lib/room';
 import { containsSql } from '../lib/search';
@@ -57,6 +60,7 @@ import {
   tournamentNotice,
   tournamentNoticeTold,
 } from '../lib/tournament';
+import { TABLE_IDLE_SQL, TABLE_STATUS_SQL } from '../lib/tournament-ops';
 
 const ReasonSchema = z.string().trim().min(2).max(200);
 const BaseVersion = z.number().int().min(1);
@@ -83,27 +87,41 @@ function tournamentId(c: Context<AppEnv>): string {
 const ROW_COLUMNS = `tn.id, tn.name, tn.status, tn.template_id AS templateId, tn.capacity, tn.min_players AS minPlayers, tn.start_stack AS startStack,
   tn.auto_start AS autoStart, tn.levels, tn.level, tn.level_ends_at AS levelEndsAt, tn.level_left_ms AS levelLeftMs, tn.pause_requested AS pauseRequested,
   tn.pause_changed_at AS pauseChangedAt, tn.paused_at AS pausedAt, tn.players_left AS playersLeft, tn.hands, tn.room_seen_at AS roomSeenAt,
-  tn.table_id AS tableId, tt.status AS tableStatus, tn.created_at AS createdAt, tn.started_at AS startedAt,
+  tn.table_id AS tableId, ${TABLE_STATUS_SQL} AS tableStatus, tn.created_at AS createdAt, tn.started_at AS startedAt,
   COALESCE(tn.finished_at, tn.aborted_at, tn.cancelled_at) AS endedAt, tn.end_reason AS endReason, w.nickname AS winner, tn.version, tn.roster,
   tn.updated_at AS updatedAt, tn.format, tn.table_seats AS tableSeats, tn.tables_left AS tablesLeft, tn.is_private AS isPrivate, ph.nickname AS privateHost,
+  tn.turn_seconds AS turnSeconds, ${TABLE_IDLE_SQL} AS idleSince,
   (SELECT COUNT(*) FROM tournament_entries e WHERE e.tournament_id = tn.id AND e.status NOT IN ('unregistered', 'dropped')) AS registered`;
 const ROW_FROM = `tournaments tn LEFT JOIN users w ON w.id = tn.winner_id LEFT JOIN tables tt ON tt.id = tn.table_id LEFT JOIN users ph ON ph.id = tn.host_id`;
 
-/** The SQL form of tournamentRecovery (packages/types), for the "needs recovery" filter: 8 bound times, see recoveryBinds. */
+/** The SQL form of tournamentRecovery (packages/types), for the "needs recovery" filter: 9 bound times, see recoveryBinds. */
 const RECOVERY_SQL = `(
   (tn.status = 'running' AND tn.pause_requested = 0
     AND ((tn.room_seen_at IS NULL AND tn.started_at < ?) OR (tn.room_seen_at IS NOT NULL AND tn.paused_at IS NULL AND tn.room_seen_at < ?)))
   OR (tn.status = 'running' AND tn.pause_requested = 1 AND tn.pause_changed_at < ? AND tn.paused_at IS NULL)
   OR (tn.status = 'running' AND tn.pause_requested = 0 AND tn.pause_changed_at < ? AND tn.paused_at <= tn.pause_changed_at)
   OR (tn.status = 'running' AND tn.pause_requested = 0 AND tn.room_seen_at IS NOT NULL AND tn.paused_at < ?)
-  OR (tn.status IN ('finished', 'aborted') AND tn.created_at > ? AND COALESCE(tn.finished_at, tn.aborted_at) < ? AND tt.status IS NOT NULL AND tt.status != 'closed')
+  OR (tn.status IN ('finished', 'aborted') AND tn.created_at > ? AND COALESCE(tn.finished_at, tn.aborted_at) < ? AND ${TABLE_STATUS_SQL} != 'closed')
   OR (tn.status = 'registering' AND tn.auto_start = 1 AND tn.updated_at < ?
     AND (SELECT COUNT(*) FROM tournament_entries e WHERE e.tournament_id = tn.id AND e.status = 'registered') >= tn.capacity)
+  OR (tn.status = 'running' AND tn.format = 'mtt' AND tn.pause_requested = 0 AND tn.paused_at IS NULL
+    AND ${TABLE_IDLE_SQL} < ? - MAX(${TOURNAMENT_RECOVERY_MS.tableStuck}, tn.table_seats * 4 * tn.turn_seconds * 1000))
 )`;
 const recoveryBinds = (now: number) => {
   const R = TOURNAMENT_RECOVERY_MS;
-  return [now - R.firstWrite, now - R.silent, now - R.pauseStuck, now - R.resumeStuck, now - R.stalled, now - TABLE_OPEN_SCAN_MS, now - R.tableOpen, now - R.startStuck];
+  return [now - R.firstWrite, now - R.silent, now - R.pauseStuck, now - R.resumeStuck, now - R.stalled, now - TABLE_OPEN_SCAN_MS, now - R.tableOpen, now - R.startStuck, now];
 };
+
+/** A tournament table's room in the lines the detail page shows of it (`null`: it did not answer). No card. */
+const tableNow = (r: MonitorRoom | null) => ({
+  answered: !!r,
+  handInProgress: r ? r.status === 'playing' : null,
+  handNumber: r?.handNumber ?? null,
+  connections: r?.connections ?? null,
+  seated: r ? r.seats.filter((s) => s.userId).length : null,
+  away: r ? r.seats.filter((s) => s.sitOutSince !== null).length : null,
+  issues: r?.issues ?? [],
+});
 
 const num = (v: unknown) => (v === null || v === undefined ? null : Number(v));
 
@@ -158,6 +176,7 @@ function rowOf(r: Record<string, unknown>, now: number): AdminTournamentRow {
       registered: row.registered,
       capacity: row.capacity,
       updatedAt: Number(r.updatedAt),
+      ...(row.mtt ? { mtt: { idleSince: num(r.idleSince), tableSeats: row.mtt.tableSeats, turnSeconds: Number(r.turnSeconds) } } : {}),
     },
     now,
   );
@@ -344,7 +363,8 @@ export const adminTournamentRoutes = new Hono<AppEnv>()
     const id = newTournamentId();
     const now = Date.now();
     const changed = tournamentTold(db, id, now);
-    const [r] = await db.batch([
+    const r = await recorded(
+      c,
       db
         .prepare(
           `INSERT INTO tournaments (id, template_id, name, status, capacity, min_players, start_stack, levels, level_ms, turn_seconds,
@@ -358,29 +378,30 @@ export const adminTournamentRoutes = new Hono<AppEnv>()
               AND (SELECT COUNT(*) FROM tournaments WHERE status IN ('registering', 'closed') AND is_private = 0) < ?7`,
         )
         .bind(id, name, c.var.user!.id, now, tpl.id, tpl.version, TOURNAMENT_OPEN_MAX, body.bgmId ?? DEFAULT_BGM),
-      changed.statement,
-    ]);
-    if (!r?.meta.changes) {
+      { action: 'tournament.create', target: { type: 'tournament', id }, detail: { templateId: tpl.id, templateVersion: tpl.version, name, structure: structureOf(tpl) } },
+      [changed.statement],
+    );
+    if (!r.changed) {
       const again = await loadTemplate(db, body.templateId);
       if (!again || again.status !== 'active' || again.version !== body.templateVersion) fail(409, 'tournament_template_conflict', 'the template changed meanwhile', { template: again });
       fail(409, 'tournament_limit', 'too many tournaments are open', { openMax: TOURNAMENT_OPEN_MAX });
     }
     tournamentChanged(c.env, id, changed.row, c.executionCtx);
-    await audit(c, 'tournament.create', { type: 'tournament', id }, { templateId: tpl.id, templateVersion: tpl.version, name, structure: structureOf(tpl) });
     return c.json({ ok: true, tournament: await loadRow(db, id) });
   })
   /**
    * One tournament: its row, structure, every entry (also unregistered and dropped ones), how it ended, the room as it
-   * answers now (connections, seats, issues: read only) and the operator actions on it (the audit log).
+   * answers now (connections, seats, issues: read only; a multi-table one's coordinator and the room of each table not
+   * closed) and the operator actions on it (the audit log).
    */
   .get('/tournaments/:id', async (c) => {
     const id = tournamentId(c);
     const db = c.env.DB;
     const now = Date.now();
-    const [main, entries] = await db.batch<Record<string, unknown>>([
+    const [main, entries, tableRows] = await db.batch<Record<string, unknown>>([
       db
         .prepare(
-          `SELECT ${ROW_COLUMNS}, tn.level_ms AS levelMs, tn.turn_seconds AS turnSeconds, ${TB_COLUMNS('tn')}, tn.min_hands AS minHands,
+          `SELECT ${ROW_COLUMNS}, tn.level_ms AS levelMs, ${TB_COLUMNS('tn')}, tn.min_hands AS minHands,
                   tn.require_verified AS requireVerified, tn.end_note AS endNote, eb.nickname AS endedBy, cb.nickname AS createdBy
              FROM ${ROW_FROM} LEFT JOIN users eb ON eb.id = tn.ended_by LEFT JOIN users cb ON cb.id = tn.created_by
             WHERE tn.id = ?1`,
@@ -388,7 +409,7 @@ export const adminTournamentRoutes = new Hono<AppEnv>()
         .bind(id),
       db
         .prepare(
-          `SELECT e.user_id AS userId, u.nickname, e.status, e.seat_index AS seat, e.stack, e.place, e.registered_at AS registeredAt,
+          `SELECT e.user_id AS userId, u.nickname, e.status, e.table_id AS tableId, e.seat_index AS seat, e.stack, e.place, e.registered_at AS registeredAt,
                   e.eliminated_at AS eliminatedAt, e.eliminated_hand AS eliminatedHand, e.updated_at AS updatedAt
              FROM tournament_entries e LEFT JOIN users u ON u.id = e.user_id
             WHERE e.tournament_id = ?1
@@ -397,14 +418,29 @@ export const adminTournamentRoutes = new Hono<AppEnv>()
             LIMIT 100`,
         )
         .bind(id),
+      // A multi-table one's tables, and when each last finished a hand (as TABLE_IDLE_SQL).
+      db
+        .prepare(
+          `SELECT t.id, t.status, e.at FROM tables t LEFT JOIN
+             (SELECT table_id, MAX(updated_at) AS at FROM tournament_entries WHERE tournament_id = ?1 AND status = 'playing' GROUP BY table_id) e ON e.table_id = t.id
+            WHERE t.tournament_id = ?1 ORDER BY length(t.id), t.id`,
+        )
+        .bind(id),
     ]);
     const r = main?.results[0];
     if (!r) fail(404, 'tournament_not_found', 'tournament not found');
     const row = rowOf(r, now);
     const live = row.tableId && row.tableStatus && row.tableStatus !== 'closed' ? await roomCall(c, row.tableId, 'status') : null;
     // A multi-table tournament: its coordinator's view (each table's players, the moves under way; no card).
-    const coordinator = row.mtt && row.status !== 'registering' && row.status !== 'closed' && row.status !== 'cancelled' ? await coordinatorCall(c.env, id, 'status') : null;
+    // (Its rooms are asked beside each other, and one that does not answer is given up after OPS_PROBE_TIMEOUT_MS.)
+    const [coordinator, tables] = await Promise.all([
+      row.mtt && row.status !== 'registering' && row.status !== 'closed' && row.status !== 'cancelled' ? coordinatorCall(c.env, id, 'status') : null,
+      Promise.all(
+        (tableRows?.results ?? []).map(async (x) => ({ id: String(x.id), status: String(x.status), lastAt: num(x.at), room: x.status === 'closed' ? null : await probe(c.env, String(x.id)) })),
+      ),
+    ]);
     const seats = ((live?.seats as (Record<string, unknown> | null)[] | undefined) ?? []).filter((s): s is Record<string, unknown> => !!s);
+    const seatOf = (e: Record<string, unknown>) => (e.tableId ? tables.find((x) => x.id === e.tableId)?.room?.seats : seats)?.find((s) => s.userId === e.userId);
     const history = await searchAudit(db, { targetType: 'tournament', targetId: id, limit: 50, count: false });
     return c.json({
       now,
@@ -420,7 +456,7 @@ export const adminTournamentRoutes = new Hono<AppEnv>()
         endedBy: (r.endedBy as string | null) ?? null,
         createdBy: (r.createdBy as string | null) ?? null,
       },
-      entries: (entries?.results ?? []).map((e) => ({ ...e, connected: seats.find((s) => s.userId === e.userId)?.connected ?? null })),
+      entries: (entries?.results ?? []).map((e) => ({ ...e, connected: seatOf(e)?.connected ?? null })),
       // The room's own view (no cards): whether it answered, its connections and seats, what it reports wrong.
       live: row.tableId
         ? {
@@ -444,8 +480,15 @@ export const adminTournamentRoutes = new Hono<AppEnv>()
             alarmAt: (live?.alarmAt as number | undefined) ?? null,
           }
         : null,
-      ...(row.mtt ? { coordinator: coordinator ? { answered: true, ...coordinator } : { answered: row.status === 'registering' || row.status === 'closed' ? null : false } } : {}),
-      history: history.items,
+      ...(row.mtt
+        ? {
+            coordinator: coordinator ? { answered: true, ...coordinator } : { answered: row.status === 'registering' || row.status === 'closed' ? null : false },
+            // Each table by D1, also while the coordinator does not answer, with its room's view (null: a closed table's is not asked).
+            tables: tables.map((x) => ({ ...x, room: x.status === 'closed' ? null : tableNow(x.room) })),
+          }
+        : {}),
+      // Who did what and why. The IP stays on the audit page.
+      history: history.items.map(({ ip: _ip, ...h }) => h),
     });
   })
   /** Closes registration (nobody new; unregistering still works) or opens it again. */
@@ -596,15 +639,13 @@ export const adminTournamentRoutes = new Hono<AppEnv>()
     if (preview) return c.json({ preview: true, to: s });
     const id = newTournamentId();
     const now = Date.now();
-    await c.env.DB.prepare(
+    const insert = c.env.DB.prepare(
       `INSERT INTO tournament_templates (id, name, capacity, min_players, start_stack, levels, level_ms, turn_seconds, tb_enabled, tb_initial_ms, tb_max_ms,
               tb_unit_ms, tb_refill_hands, tb_refill_ms, min_hands, require_verified, auto_start, format, table_seats, status, version, created_by, updated_by,
               created_at, updated_at)
        VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10, ?11, ?12, ?13, ?14, ?15, ?16, ?17, ?18, ?19, 'active', 1, ?20, ?20, ?21, ?21)`,
-    )
-      .bind(id, ...structureBinds(s), c.var.user!.id, now)
-      .run();
-    await audit(c, 'tournament_template.create', { type: 'tournament_template', id }, { reason: body.reason, to: s });
+    ).bind(id, ...structureBinds(s), c.var.user!.id, now);
+    await recorded(c, insert, { action: 'tournament_template.create', target: { type: 'tournament_template', id }, detail: { reason: body.reason, to: s } });
     return c.json({ ok: true, template: await loadTemplate(c.env.DB, id) });
   })
   /**
@@ -627,17 +668,20 @@ export const adminTournamentRoutes = new Hono<AppEnv>()
       return c.json({ preview: true, from: structureOf(current), to: s, version: current.version + 1, openTournaments: Number(open?.n ?? 0) });
     }
     const now = Date.now();
-    const r = await db
+    const change = db
       .prepare(
         `UPDATE tournament_templates SET name = ?2, capacity = ?3, min_players = ?4, start_stack = ?5, levels = ?6, level_ms = ?7, turn_seconds = ?8,
                 tb_enabled = ?9, tb_initial_ms = ?10, tb_max_ms = ?11, tb_unit_ms = ?12, tb_refill_hands = ?13, tb_refill_ms = ?14, min_hands = ?15,
                 require_verified = ?16, auto_start = ?17, format = ?18, table_seats = ?19, version = version + 1, updated_by = ?20, updated_at = ?21
           WHERE id = ?1 AND version = ?22`,
       )
-      .bind(id, ...structureBinds(s), c.var.user!.id, now, body.baseVersion)
-      .run();
-    if (!r.meta.changes) fail(409, 'tournament_template_conflict', 'the template changed meanwhile', { template: await loadTemplate(db, id) });
-    await audit(c, 'tournament_template.update', { type: 'tournament_template', id }, { reason: body.reason, from: structureOf(current), to: s, version: current.version + 1 });
+      .bind(id, ...structureBinds(s), c.var.user!.id, now, body.baseVersion);
+    const r = await recorded(c, change, {
+      action: 'tournament_template.update',
+      target: { type: 'tournament_template', id },
+      detail: { reason: body.reason, from: structureOf(current), to: s, version: current.version + 1 },
+    });
+    if (!r.changed) fail(409, 'tournament_template_conflict', 'the template changed meanwhile', { template: await loadTemplate(db, id) });
     return c.json({ ok: true, template: await loadTemplate(db, id) });
   })
   /** Archives a template (no new tournament from it; those opened keep going) or makes it active again. */
@@ -645,17 +689,16 @@ export const adminTournamentRoutes = new Hono<AppEnv>()
     const id = c.req.param('id');
     const { status, baseVersion, reason } = await parseBody(c, TemplateStatus);
     const db = c.env.DB;
-    const r = await db
+    const change = db
       .prepare(`UPDATE tournament_templates SET status = ?2, version = version + 1, updated_by = ?3, updated_at = ?4 WHERE id = ?1 AND version = ?5 AND status != ?2`)
-      .bind(id, status, c.var.user!.id, Date.now(), baseVersion)
-      .run();
-    if (!r.meta.changes) {
+      .bind(id, status, c.var.user!.id, Date.now(), baseVersion);
+    const r = await recorded(c, change, { action: 'tournament_template.status', target: { type: 'tournament_template', id }, detail: { reason, to: status } });
+    if (!r.changed) {
       const current = await loadTemplate(db, id);
       if (!current) fail(404, 'tournament_template_not_found', 'template not found');
       if (current.version !== baseVersion) fail(409, 'tournament_template_conflict', 'the template changed meanwhile', { template: current });
       fail(409, 'tournament_template_state', `the template is already ${status}`, { template: current });
     }
-    await audit(c, 'tournament_template.status', { type: 'tournament_template', id }, { reason, to: status });
     return c.json({ ok: true, template: await loadTemplate(db, id) });
   });
 
@@ -700,7 +743,7 @@ async function resumeTaken(db: D1Database, t: Pick<AdminTournamentRow, 'id' | 'v
       .bind(t.id, t.version)
       .run();
   } catch (e) {
-    console.error('tournament resume not settled', t.id, e instanceof Error ? e.message : String(e));
+    console.error('tournament resume not settled', t.id, errorText(e));
   }
 }
 

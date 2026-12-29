@@ -64,6 +64,15 @@ export function openSeats(room: RoomState, h: HandEngine | null): number {
   return room.seats.filter((s, i) => !s && !handHolds(h, i)).length;
 }
 
+/**
+ * Whether an open seat is left for `userId` once every member waiting before them has one. A seat held for the head of
+ * the waitlist is among those, whichever it is: the head may take any open seat.
+ */
+export function openSeatFor(room: RoomState, h: HandEngine | null, userId: string): boolean {
+  const place = room.waitlist.findIndex((w) => w.userId === userId);
+  return openSeats(room, h) > (place < 0 ? room.waitlist.length : place);
+}
+
 /** The seat of `userId` when a table bot holds it. */
 export function botSeat(room: RoomState, userId: string): SeatState | null {
   const i = seatIndexOf(room, userId);
@@ -181,6 +190,19 @@ export function muckOf(room: RoomState, h: HandEngine): ReadonlySet<string> {
 /** Seats whose cards the showdown of the settled hand `h` turned over for everybody. */
 export function revealedSeats(room: RoomState, h: HandEngine): Set<number> {
   return new Set((h.handView(muckOf(room, h)).result?.showdown ?? []).map((x) => x.seatIndex));
+}
+
+/**
+ * The chips at a Sit & Go's table and what its players started with together. A hand only moves them (a seat keeps its
+ * stack until the hand settles) and nobody brings or takes any, so the two are the same until the table closes. Null
+ * where this table does not have them all: a multi-table tournament's, an aborted or closing one, and a finished one
+ * whose winner no longer sits there.
+ */
+export function sitAndGoChips(room: RoomState): { held: number; started: number } | null {
+  const tn = room.tourney;
+  if (!tn || room.mtt || tn.status === 'aborted' || room.closing || room.closed) return null;
+  if (tn.status === 'finished' && room.seats.every((s) => !s)) return null;
+  return { held: room.seats.reduce((n, s) => n + (s?.stack ?? 0), 0), started: Object.keys(tn.players).length * tn.startStack };
 }
 
 /**

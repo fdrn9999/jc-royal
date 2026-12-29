@@ -16,6 +16,7 @@ import {
   muckOf,
   nextBankRules,
   OVERDUE_MS,
+  sitAndGoChips,
   spectatorsOf,
   unfinishedWork,
   waitsForHand,
@@ -262,6 +263,8 @@ function issuesAt(n: RoomNow, o: RoomOps, now: number): string[] {
   // A running turn whose alarm is missing or set past its deadline: nothing would time it out.
   if (live && deadline && !live.isStalled() && (!alarmAt || alarmAt > Math.max(deadline, now) + 1_000)) issues.push('timer_unarmed');
   if (room.tourney?.dirty) issues.push('tournament_unsynced');
+  const chips = sitAndGoChips(room);
+  if (chips && chips.held !== chips.started) issues.push('tournament_chips');
   // A multi-table tournament's coordinator not answering: the table deals nothing until it does.
   if (room.mtt?.due && !room.closed && !live) issues.push('tournament_unanswered');
   return issues;

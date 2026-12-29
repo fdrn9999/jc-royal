@@ -4,7 +4,7 @@
 import type { FriendsDto, PostPageDto } from '@jc/types';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { onMemberVip, withHeardVip, withMemberVip } from '../src/lib/memberVip';
-import { startRealtime, stopRealtime } from '../src/lib/realtime';
+import { realtimeUp, startRealtime, stopRealtime } from '../src/lib/realtime';
 
 class FakeSocket {
   static OPEN = 1;
@@ -27,7 +27,7 @@ let n = 0;
 const vipEvent = (id: string, revision: number, vip: string | null) => socket().frame({ t: 'event', e: { type: 'member.vip.changed', scope: 'service', eventId: `e${++n}`, occurredAt: Date.now(), resourceId: id, revision, payload: { vip } } });
 let off: () => void = () => {};
 
-beforeEach(() => {
+beforeEach(async () => {
   FakeSocket.all = [];
   vi.stubGlobal('WebSocket', FakeSocket);
   vi.stubGlobal('location', { protocol: 'http:', host: 'localhost' });
@@ -36,6 +36,8 @@ beforeEach(() => {
   startRealtime('me', () => {});
   socket().readyState = FakeSocket.OPEN;
   socket().frame({ t: 'hello', v: 1 });
+  // The check of events loads beside the first socket.
+  await vi.waitUntil(realtimeUp, 5_000);
 });
 
 afterEach(() => {

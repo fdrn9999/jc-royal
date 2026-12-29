@@ -1,5 +1,6 @@
 import { handLabelKey, type Card } from '@jc/types';
-import { describe, expect, it } from 'vitest';
+import { SessionManager } from 'poker-engine-ts';
+import { afterEach, describe, expect, it, vi } from 'vitest';
 import { HandEngine, nextButtonSeat } from '../src';
 import { checkDown, must, nextIntent, stackedDeck, start } from './helpers';
 
@@ -107,19 +108,19 @@ describe('blinds, positions and betting rules', () => {
   });
 
   it('multi-way all-in with different stacks builds side pots and conserves chips', async () => {
-    // Deal order (button 0): p1, p2, p0. Give p0 the best hand, p1 second, p2 worst.
-    const deck = stackedDeck([c('Kc Kd'), c('2c 7d'), c('Ac Ad')], c('As 9h 5s 4c Jd'));
-    const h = start([300, 700, 1000], { button: 0, deck });
+    // Deal order (button 0): p1, p2, p0. Give p1 the best hand, p2 second, p0 worst.
+    const deck = stackedDeck([c('Ac Ad'), c('Kc Kd'), c('2c 7d')], c('As 9h 5s 4c Jd'));
+    const h = start([1000, 300, 700], { button: 0, deck });
     await must(h, 'p0', 'allin');
     await must(h, 'p1', 'allin');
     await must(h, 'p2', 'allin');
     expect(h.isSettled).toBe(true);
     const winners = Object.fromEntries(h.handView().result!.winners.map((w) => [w.seatIndex, w.amount]));
-    // main 900 → p0 (aces), side 800 (p1 vs p2) → p1 (kings), p2 gets its unmatched 300 back.
-    expect(winners).toEqual({ 0: 900, 1: 800, 2: 300 });
+    // main 900 → p1 (aces), side 800 (p0 vs p2) → p2 (kings), p0 gets its unmatched 300 back.
+    expect(winners).toEqual({ 0: 300, 1: 900, 2: 800 });
     expect(h.totalChips()).toBe(2000);
     const stacks = h.finalStacks();
-    expect([stacks.get('p0'), stacks.get('p1'), stacks.get('p2')]).toEqual([900, 800, 300]);
+    expect([stacks.get('p0'), stacks.get('p1'), stacks.get('p2')]).toEqual([300, 900, 800]);
   });
 
   it('split pot on a board play, with an odd chip awarded deterministically', async () => {
@@ -369,6 +370,96 @@ describe('chips nobody called (views only: the payouts stay as the engine made t
   });
 });
 
+describe('a raise nobody left could answer', () => {
+  const types = (h: HandEngine, id: string) => h.legalOptions(id).map((o) => o.type).sort();
+  const opt = (h: HandEngine, id: string, type: string) => h.legalOptions(id).find((o) => o.type === type);
+
+  it('heads-up against an all-in: fold or call, whatever is left behind', async () => {
+    const h = start([100, 1000]);
+    await must(h, 'p0', 'allin');
+    expect(h.legalOptions('p1')).toEqual([{ type: 'fold' }, { type: 'call', amount: 90 }]);
+    await must(h, 'p1', 'call');
+    expect(h.isSettled).toBe(true);
+    expect(h.totalChips()).toBe(1100);
+  });
+
+  it('an older client that still sends one is refused, and its turn stays open', async () => {
+    const h = start([100, 1000]);
+    await must(h, 'p0', 'allin');
+    for (const req of [{ type: 'raise', amount: 200 }, { type: 'raise', amount: 1000 }, { type: 'allin' }] as const) {
+      expect(await h.act('p1', req, nextIntent(), 4_000)).toMatchObject({ ok: false, code: 'illegal_action' });
+    }
+    expect([h.actorId(), h.version, h.deadline()]).toEqual(['p1', 1, 23_000]);
+    await must(h, 'p1', 'call');
+    // Nobody raised: neither a raise nor an all-in of the caller is on record.
+    expect(h.record(5_000).actions.filter((a) => a.playerId === 'p1').map((a) => a.type)).toEqual(['post-bb', 'call']);
+  });
+
+  it('a caller with exactly the price may call or go all in; one with less only all in', async () => {
+    const even = start([300, 300]);
+    await must(even, 'p0', 'allin');
+    expect(types(even, 'p1')).toEqual(['allin', 'call', 'fold']);
+    expect(opt(even, 'p1', 'allin')).toEqual({ type: 'allin', amount: 300 });
+    const short = start([1000, 300]);
+    await must(short, 'p0', 'allin');
+    expect(types(short, 'p1')).toEqual(['allin', 'fold']);
+    await must(short, 'p1', 'allin');
+    expect(short.isSettled).toBe(true);
+    expect(short.totalChips()).toBe(1300);
+  });
+
+  it('three players: raising stays while anyone still in has chips behind, and ends with the last of them', async () => {
+    const h = start([100, 1000, 1000]);
+    await must(h, 'p0', 'allin');
+    expect(types(h, 'p1')).toEqual(['allin', 'call', 'fold', 'raise']); // p2 can still answer
+    await must(h, 'p1', 'raise', 300);
+    expect(types(h, 'p2')).toEqual(['allin', 'call', 'fold', 'raise']); // p1 has 700 behind
+    await must(h, 'p2', 'allin');
+    // p2 has nothing behind any more, p1 exactly the price: the side pot is played for, not raised.
+    expect(types(h, 'p1')).toEqual(['allin', 'call', 'fold']);
+
+    const f = start([100, 1000, 1000]);
+    await must(f, 'p0', 'allin');
+    await must(f, 'p1', 'fold');
+    expect(types(f, 'p2')).toEqual(['call', 'fold']); // p1's chips are out of the hand
+
+    const g = start([100, 400, 1000]);
+    await must(g, 'p0', 'allin');
+    await must(g, 'p1', 'allin');
+    expect(g.legalOptions('p2')).toEqual([{ type: 'fold' }, { type: 'call', amount: 390 }]);
+    await must(g, 'p2', 'call');
+    expect(g.totalChips()).toBe(1500);
+    expect(g.isSettled).toBe(true);
+  });
+
+  it('against a big blind all in for less than the blind', async () => {
+    // The button folded; the small blind (5) faces 8 of the 10: only the 3 more count.
+    const h = start([1000, 1000, 8]);
+    await must(h, 'p0', 'fold');
+    expect(h.legalOptions('p1')).toEqual([{ type: 'fold' }, { type: 'call', amount: 3 }]);
+    await must(h, 'p1', 'call');
+    expect([...h.finalStacks().values()].reduce((a, b) => a + b)).toBe(2008);
+  });
+
+  it('a hand stored with such a raise in it still opens, and one stored on such a turn goes on', async () => {
+    // As an older server stored it: p1 raised p0's all-in of 100 to 200 (and got the 100 back).
+    const h = start([100, 1000]);
+    await must(h, 'p0', 'allin');
+    const open = HandEngine.restore(JSON.parse(JSON.stringify(h.persist())), 4_000);
+    expect(types(open, 'p1')).toEqual(['call', 'fold']);
+    await must(open, 'p1', 'call');
+    expect(open.isSettled).toBe(true);
+
+    const engine = (h as unknown as { manager: SessionManager }).manager;
+    const r = await engine.applyIntent({ id: 'old', actor: 'p1', requested: { type: 'raise', amount: 190, to: 200 }, issuedAt: 4_000, origin: 'ui', expectedSnapshotVersion: h.version });
+    expect(r.validation.kind).toBe('accepted');
+    const ended = HandEngine.restore(JSON.parse(JSON.stringify(h.persist())), 5_000);
+    expect(ended.isSettled).toBe(true);
+    expect(ended.totalChips()).toBe(1100);
+    expect(ended.record(5_000).actions.at(-1)).toMatchObject({ playerId: 'p1', type: 'raise' });
+  });
+});
+
 describe('server-side guards', () => {
   it('rejects out-of-turn actions, illegal amounts and duplicate intent ids', async () => {
     const h = start([1000, 1000, 1000]);
@@ -394,6 +485,17 @@ describe('server-side guards', () => {
     expect(r2.ok).toBe(true);
     expect(h.stage).toBe('flop');
     expect(h.seatInfo(null).get(2)!.folded).toBe(false);
+  });
+
+  it('a timeout never folds a player who has nothing to decide: that hand runs out', async () => {
+    // Heads-up, the big blind all in for 3: the button's 5 already cover it, 2 of them come back.
+    const deck = stackedDeck([c('Ac Ad'), c('2c 7d')], c('Kh Qs 9h 5s 4c')); // p1's cards first
+    const h = start([500, 3], { deck });
+    expect(h.isStalled()).toBe(true);
+    const r = await h.timeout('p0', 30_000);
+    expect(r.ok && r.cues.map((cue) => cue.kind)).toEqual(['returned', 'street', 'street', 'street', 'showdown', 'payout', 'handEnd']);
+    expect(h.seatInfo(null).get(0)!.folded).toBe(false);
+    expect([...h.finalStacks()]).toEqual([['p0', 497], ['p1', 6]]);
   });
 
   it('never exposes other players hole cards before showdown', async () => {
@@ -497,5 +599,69 @@ describe('time added to a turn (time bank)', () => {
     expect(h.seatInfo(null).get(0)!.folded).toBe(true);
     expect(h.actorId()).toBe('p1');
     expect(h.deadline()).toBe(51_000);
+  });
+});
+
+describe('an event that breaks the chip count (the engine never made one so far)', () => {
+  afterEach(() => void vi.restoreAllMocks());
+
+  /** The next event the engine applies puts 100 chips out of nowhere on the first stack. */
+  function leakOnce() {
+    const real = SessionManager.prototype.applyIntent;
+    vi.spyOn(SessionManager.prototype, 'applyIntent').mockImplementationOnce(async function (this: SessionManager, ...args) {
+      const r = await real.apply(this, args);
+      const engine = this as unknown as { state: { session: SessionManager['session'] } };
+      const { session } = engine.state;
+      const { seating } = session.activeSnapshot;
+      const seats = seating.seats.map((s, i) => (i === 0 ? { ...s, stack: s.stack + 100 } : s));
+      engine.state = { ...engine.state, session: { ...session, activeSnapshot: { ...session.activeSnapshot, seating: { ...seating, seats } } } };
+      return r;
+    });
+  }
+
+  it('throws, and leaves the hand as it was: same turn, same time, same log', async () => {
+    const h = start([1000, 1000, 1000]);
+    await must(h, 'p0', 'raise', 30);
+    h.extendTurn('p1', 10_000);
+    const before = { log: h.persist(), view: h.handView(), snapshot: h.snapshot, legal: h.legalOptions('p1'), deadline: h.deadline() };
+    leakOnce();
+    await expect(h.act('p1', { type: 'call' }, 'call-1', 9_000)).rejects.toThrow('chip conservation violated');
+    expect({ log: h.persist(), view: h.handView(), snapshot: h.snapshot, legal: h.legalOptions('p1'), deadline: h.deadline() }).toEqual(before);
+    expect(h.totalChips()).toBe(3000);
+    expect(h.hasApplied('call-1')).toBe(false);
+  });
+
+  it('the same action sent again counts, and the hand goes on as if nothing had been', async () => {
+    const h = start([1000, 1000, 1000]);
+    await must(h, 'p0', 'raise', 30);
+    const twin = HandEngine.restore(JSON.parse(JSON.stringify(h.persist())), 4_000);
+    leakOnce();
+    await expect(h.act('p1', { type: 'call' }, 'call-1', 9_000)).rejects.toThrow('chip conservation violated');
+    for (const x of [h, twin]) {
+      expect(await x.act('p1', { type: 'call' }, 'call-1', 10_000)).toMatchObject({ ok: true });
+      expect(await x.act('p2', { type: 'call' }, 'call-2', 15_000)).toMatchObject({ ok: true });
+    }
+    // The clock of the new street too, and what a restart would read.
+    expect(h.snapshot).toEqual(twin.snapshot);
+    expect(h.persist()).toEqual(twin.persist());
+    for (const x of [h, twin]) await checkDown(x);
+    expect(h.handView().result).toEqual(twin.handView().result);
+  });
+
+  it('a timeout and a run-out that fail leave the hand open too', async () => {
+    const h = start([1000, 1000, 1000]);
+    leakOnce();
+    await expect(h.timeout('p0', 30_000)).rejects.toThrow('chip conservation violated');
+    expect([h.version, h.actorId(), h.totalChips()]).toEqual([0, 'p0', 3000]);
+    expect(await h.timeout('p0', 45_000)).toMatchObject({ ok: true });
+    expect(h.actorId()).toBe('p1');
+
+    const short = start([500, 3]);
+    leakOnce();
+    await expect(short.resolveStall(2_000)).rejects.toThrow('chip conservation violated');
+    expect([short.version, short.isStalled(), short.totalChips()]).toEqual([0, true, 503]);
+    await short.resolveStall(17_000);
+    expect(short.isSettled).toBe(true);
+    expect([...short.finalStacks().values()].reduce((a, b) => a + b)).toBe(503);
   });
 });

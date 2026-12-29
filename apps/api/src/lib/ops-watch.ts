@@ -315,7 +315,7 @@ export function controlEvent(action: string, target: { type: string; id: string 
 }
 
 /** A room's `monitor` summary, or null when it did not answer in OPS_PROBE_TIMEOUT_MS. */
-async function probe(env: Env, id: string): Promise<MonitorRoom | null> {
+export async function probe(env: Env, id: string): Promise<MonitorRoom | null> {
   let timer: ReturnType<typeof setTimeout> | null = null;
   const late = new Promise<null>((resolve) => (timer = setTimeout(() => resolve(null), OPS_PROBE_TIMEOUT_MS)));
   try {

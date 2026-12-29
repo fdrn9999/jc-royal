@@ -5,6 +5,7 @@ import type { Context } from 'hono';
 import { deleteCookie, getCookie, setCookie } from 'hono/cookie';
 import type { AppEnv, AuthSession, AuthUser } from '../env';
 import { randomToken, sha256 } from './crypto';
+import { errorText } from './log';
 
 export const USER_COOKIE = 'jc_sid';
 export const ADMIN_COOKIE = 'jc_asid';
@@ -37,7 +38,7 @@ function markActive(c: Context<AppEnv>, userId: string, at: number) {
       .run()
       .then(
         () => undefined,
-        (e: unknown) => console.error('activity marker not written', e instanceof Error ? e.message : String(e)),
+        (e: unknown) => console.error('activity marker not written', errorText(e)),
       ),
   );
 }

@@ -8,6 +8,7 @@
  * echoed, except a well-formed referral code on /register (a code is meant to be shared).
  */
 import { REFERRAL_CODE_RE } from '@jc/types';
+import { errorText } from './log';
 
 export const SITE = 'https://jc-royal.site';
 /** Replacing the image: give the new file a new name (og-image-2.png) and change this, so caches fetch it again. */
@@ -149,7 +150,7 @@ export async function sharePageResponse(assets: Fetcher, d1: D1Database, url: UR
   try {
     meta = await metaFor(d1, url);
   } catch (e) {
-    console.error('link preview failed', url.pathname, e instanceof Error ? e.message : String(e));
+    console.error('link preview failed', url.pathname, errorText(e));
     meta = defaultMeta(metaLocale(url));
   }
   const headers = new Headers(res.headers);

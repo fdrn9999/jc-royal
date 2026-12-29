@@ -293,6 +293,7 @@ export const tableIssueLabel = labeler({
   seat_without_session: 'issueSeatWithoutSession',
   timer_unarmed: 'issueTimerUnarmed',
   tournament_unsynced: 'issueTournamentUnsynced',
+  tournament_chips: 'issueTournamentChips',
   tournament_unanswered: 'issueTournamentUnanswered',
 });
 /** Service notices and maintenance windows (the admin service page). */
@@ -365,6 +366,7 @@ export const tnRecoveryLabel = labeler({
   stalled: 'tnRcStalled',
   table_open: 'tnRcTableOpen',
   start_stuck: 'tnRcStartStuck',
+  table_stuck: 'tnRcTableStuck',
 });
 /** `end_reason` (completed | cancelled | aborted), or the status when it has none. */
 export const tnEndReasonLabel = labeler({ completed: 'tnStFinished', finished: 'tnStFinished', cancelled: 'tnStCancelled', aborted: 'tnStAborted' });

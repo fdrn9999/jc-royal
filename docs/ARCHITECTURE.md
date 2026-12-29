@@ -21,7 +21,7 @@
 | 패키지 | 역할 |
 |---|---|
 | `packages/poker-engine` | poker-engine-ts 어댑터(핸드 생성, 액션 매핑, 투영, 영속화, 정체 해소). 규칙 판단은 엔진만 한다 |
-| `packages/types` | 공용 타입, zod 스키마(WebSocket 메시지, REST 입력) |
+| `packages/types` | 공용 타입, zod 스키마(WebSocket 메시지, REST 입력). 웹의 첫 로드가 쓰는 상수는 스키마를 만들지 않는 모듈에 둔다: 스키마 모듈에서는 상수 하나만 가져와도 그 모듈과 zod가 함께 온다(`tests/bundle-check.mjs`가 막는다) |
 | `packages/db` | Drizzle D1 스키마, 마이그레이션, 원장 함수(`applyLedger`) |
 | `packages/ui` | 디자인 토큰, 4개 테마, 공통 컴포넌트, 카드·칩 |
 | `packages/audio` | 카드·칩 녹음 효과음(Pixabay), 그 밖의 소리와 불러오기 전·실패 시에는 Web Audio 합성음 |

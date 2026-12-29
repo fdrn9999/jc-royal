@@ -1,6 +1,6 @@
 import type { LegalOption } from '@jc/types';
 import { describe, expect, it } from 'vitest';
-import { armSig, commitAction, decideTap, isRisky, shortcutFor, type KeyLike } from '../src/game/actionSafety';
+import { armSig, commitAction, decideTap, isRisky, shortcutFor, sizeAt, sizeSteps, stepOf, type KeyLike } from '../src/game/actionSafety';
 
 /** A target whose closest() matches when one of `inside` appears in the selector (as the DOM would for those ancestors). */
 const el = (...inside: string[]) => ({ closest: (sel: string) => (inside.some((s) => sel.split(', ').includes(s)) ? {} : null) });
@@ -86,22 +86,74 @@ describe('decideTap', () => {
 
   it('a risky action arms on the first press and runs on the second', () => {
     expect(decideTap(base)).toBe('arm');
-    expect(decideTap({ ...base, armed: { key: 'call', sig: base.sig, until: 12_000 } })).toBe('run');
+    expect(decideTap({ ...base, armed: { key: 'call', sig: base.sig, from: 9_850, until: 12_000 } })).toBe('run');
+  });
+
+  it('a double press is one press: the second counts only once the bar has had time to ask for it', () => {
+    const armed = { key: 'call' as const, sig: base.sig, from: 10_350, until: 12_500 };
+    expect(decideTap({ ...base, now: 10_001, armed })).toBe('ignore');
+    expect(decideTap({ ...base, now: 10_349, armed })).toBe('ignore');
+    expect(decideTap({ ...base, now: 10_350, armed })).toBe('run');
+    // Another action, or another amount, is a first press of its own and is not held back.
+    expect(decideTap({ ...base, now: 10_001, key: 'fold', armed })).toBe('arm');
+    expect(decideTap({ ...base, now: 10_001, sig: armSig(7, 600), armed })).toBe('arm');
+    expect(decideTap({ ...base, now: 10_001, risky: false, armed })).toBe('run');
   });
 
   it('the arm confirms only the same action at the same amount in the same turn, before it expires', () => {
-    expect(decideTap({ ...base, armed: { key: 'call', sig: base.sig, until: 10_000 } })).toBe('arm');
-    expect(decideTap({ ...base, armed: { key: 'fold', sig: base.sig, until: 12_000 } })).toBe('arm');
-    expect(decideTap({ ...base, armed: { key: 'call', sig: armSig(7, 400), until: 12_000 } })).toBe('arm');
-    expect(decideTap({ ...base, armed: { key: 'call', sig: armSig(6, 500), until: 12_000 } })).toBe('arm');
+    expect(decideTap({ ...base, armed: { key: 'call', sig: base.sig, from: 9_000, until: 10_000 } })).toBe('arm');
+    expect(decideTap({ ...base, armed: { key: 'fold', sig: base.sig, from: 9_000, until: 12_000 } })).toBe('arm');
+    expect(decideTap({ ...base, armed: { key: 'call', sig: armSig(7, 400), from: 9_000, until: 12_000 } })).toBe('arm');
+    expect(decideTap({ ...base, armed: { key: 'call', sig: armSig(6, 500), from: 9_000, until: 12_000 } })).toBe('arm');
     // Raise panel: arming at all-in then moving the amount does not carry over.
     const commit = { ...base, key: 'commit' as const, sig: armSig(7, 900) };
-    expect(decideTap({ ...commit, armed: { key: 'commit', sig: armSig(7, 1200), until: 12_000 } })).toBe('arm');
+    expect(decideTap({ ...commit, armed: { key: 'commit', sig: armSig(7, 1200), from: 9_000, until: 12_000 } })).toBe('arm');
   });
 
   it('safe actions, or confirmation turned off, run at once', () => {
     expect(decideTap({ ...base, risky: false })).toBe('run');
     expect(decideTap({ ...base, confirmRisky: false })).toBe('run');
+  });
+});
+
+describe('the raise slider', () => {
+  const window_ = { min: 20, max: 1000 };
+
+  it('counts in big blinds above the minimum, its last step the maximum whatever is left before it', () => {
+    expect(sizeSteps(window_, 10)).toBe(98);
+    expect(sizeSteps({ min: 20, max: 1005 }, 10)).toBe(99);
+    expect(sizeAt({ min: 20, max: 1005 }, 10, 98)).toBe(1000);
+    expect(sizeAt({ min: 20, max: 1005 }, 10, 99)).toBe(1005);
+    expect(sizeAt(window_, 10, 0)).toBe(20);
+    // All in for the minimum: one place to stand.
+    expect(sizeSteps({ min: 300, max: 300 }, 10)).toBe(0);
+    expect(stepOf({ min: 300, max: 300 }, 10, 300)).toBe(0);
+  });
+
+  it('one step (an arrow key) always moves the amount its way, from every amount that can be typed', () => {
+    for (const [min, max, bb] of [[20, 1000, 10], [20, 1005, 10], [12_501, 1_234_567, 2_500], [3, 8, 1], [30, 45, 10], [30, 45, 100], [30, 32, 100], [30, 31, 100]] as const) {
+      const w = { min, max };
+      const last = sizeSteps(w, bb);
+      const span = Math.min(max - min, 400);
+      for (const amount of Array.from({ length: span + 1 }, (_, i) => [min + i, max - i]).flat()) {
+        const at = stepOf(w, bb, amount);
+        // The browser's slider has nowhere to go past its ends: a step must be left on the side the amount can move to.
+        expect(at).toBeGreaterThanOrEqual(amount > min ? 1 : 0);
+        expect(at).toBeLessThanOrEqual(amount < max ? last - 1 : last);
+        if (amount < max) expect(sizeAt(w, bb, at + 1)).toBeGreaterThan(amount);
+        if (amount > min) expect(sizeAt(w, bb, at - 1)).toBeLessThan(amount);
+      }
+      expect([sizeAt(w, bb, stepOf(w, bb, min)), sizeAt(w, bb, stepOf(w, bb, max))]).toEqual([min, max]);
+    }
+  });
+
+  it('a range within one big blind goes in halves, so that an amount between its ends has a place between them', () => {
+    const w = { min: 30, max: 45 };
+    expect(sizeSteps(w, 100)).toBe(3);
+    expect([0, 1, 2, 3].map((i) => sizeAt(w, 100, i))).toEqual([30, 37, 44, 45]);
+    expect([30, 31, 44, 45].map((v) => stepOf(w, 100, v))).toEqual([0, 1, 2, 3]);
+    // Two amounts to choose from: the ends.
+    expect(sizeSteps({ min: 30, max: 31 }, 100)).toBe(1);
   });
 });
 

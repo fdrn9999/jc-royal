@@ -1,6 +1,7 @@
 import { OPS_BUCKET_MS, OPS_METRICS, opsBucket, opsUpserts, type OpsMetric } from '@jc/db';
 import type { Context } from 'hono';
 import type { AppEnv } from '../env';
+import { errorText } from './log';
 import { SWEEP_CLOSING_AFTER_MS } from './room';
 
 /**
@@ -8,7 +9,7 @@ import { SWEEP_CLOSING_AFTER_MS } from './room';
  * the failure being counted is D1 itself, this write fails too and the event is only in the worker log.
  */
 export function countOps(c: Context<AppEnv>, metric: OpsMetric) {
-  const failed = (e: unknown) => console.error('ops counter', e instanceof Error ? e.message : String(e));
+  const failed = (e: unknown) => console.error('ops counter', errorText(e));
   let write: Promise<void>;
   try {
     const db = c.env.DB;

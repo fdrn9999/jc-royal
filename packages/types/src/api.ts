@@ -2,6 +2,7 @@ import { z } from 'zod';
 import type { PublicRole } from './social';
 import type { VipColor } from './vip';
 import { PushConsentSchema } from './notifications';
+import { passwordOk } from './password';
 import { BOT_TABLE_STYLES, type BotTableStyle } from './bots';
 import { BOT_LEVELS, SUPPORTED_MAX_SEATS, type BotLevel } from './table';
 import { BGM_IDS, DEFAULT_BGM } from './bgm';
@@ -9,15 +10,6 @@ import { BGM_IDS, DEFAULT_BGM } from './bgm';
 export const NICKNAME_RE = /^[\p{L}\p{N}_]{2,16}$/u;
 
 export const EmailSchema = z.string().trim().toLowerCase().email().max(254);
-/** New-password policy. The API enforces it and the web forms show it as a live checklist. */
-export const PASSWORD_RULES = [
-  { id: 'length', test: (p: string) => p.length >= 8 },
-  // Any English letter; upper and lower case are not both required.
-  { id: 'letter', test: (p: string) => /[A-Za-z]/.test(p) },
-  { id: 'digit', test: (p: string) => /[0-9]/.test(p) },
-  { id: 'special', test: (p: string) => /[!-\/:-@\[-`{-~]/.test(p) },
-] as const;
-export const passwordOk = (p: string) => PASSWORD_RULES.every((r) => r.test(p));
 export const PasswordSchema = z.string().max(128).refine(passwordOk, 'password must have 8+ characters with a letter, a digit and a symbol');
 export const NicknameSchema = z.string().trim().regex(NICKNAME_RE);
 
@@ -259,7 +251,10 @@ export interface LobbyTableDto {
   /** Low-stakes table recommended for newcomers. */
   beginner: boolean;
   entryBlocked: boolean;
+  /** `closed` from the moment closing begins, while the last hand may still be played. */
   status: 'open' | 'closed';
+  /** Its room has finished: the last hand is over and everyone has been paid out. Missing from older servers. */
+  over?: boolean;
   /** Live occupancy reported by the table room. */
   seated: number;
   /** Of seated, the table bots. */
@@ -505,10 +500,25 @@ export interface StatsDto {
   bb100: number | null;
   /** Every position, in POSITIONS order, zeros included. */
   positions: PositionStatsDto[];
+  /**
+   * The big blinds of the period's cash hands and how many hands each has, smallest first and whole whatever blind is
+   * asked for; `null`, last, for hands from before the blind was recorded. Empty for a tournament scope: its blinds go up
+   * as it is played.
+   */
+  blinds: { bigBlind: number | null; hands: number }[];
+  /** What the member can ask for: 'cash', and each kind of tournament they played in while its hands were recorded. */
+  scopes: StatsScope[];
 }
 
 export const TREND_DAYS = [7, 30, 90] as const;
 export type TrendDays = (typeof TREND_DAYS)[number];
+
+/**
+ * Which of the member's hands statistics count: cash tables, sit & gos or multi-table tournaments. The chips of a
+ * tournament's figures (net, totalWon, the pots) are tournament chips, no part of the wallet.
+ */
+export const STATS_SCOPES = ['cash', 'sng', 'mtt'] as const;
+export type StatsScope = (typeof STATS_SCOPES)[number];
 
 export interface StatsTrendDto {
   days: TrendDays;
@@ -591,6 +601,51 @@ export const HandListQuerySchema = z.object({
   bookmarked: z.literal('1').optional(),
 });
 export type HandListQuery = z.infer<typeof HandListQuerySchema>;
+
+/** Files of the member's own hands (GET /api/me/hands/export), and the most hands one file holds. */
+export const HAND_EXPORT_FORMATS = ['csv', 'json'] as const;
+export type HandExportFormat = (typeof HAND_EXPORT_FORMATS)[number];
+export const HandExportQuerySchema = HandListQuerySchema.extend({ format: z.enum(HAND_EXPORT_FORMATS), before: epochMs.optional() });
+export const HAND_EXPORT_MAX = 2000;
+
+/** One hand of an exported file: the member's own cards, result and notes, and nothing of the other players. */
+export interface ExportedHand {
+  handId: string;
+  /** ISO 8601, UTC. */
+  endedAt: string;
+  table: string;
+  handNumber: number;
+  /** The chips of a `sng` or `mtt` hand are that tournament's, not the member's own. */
+  game: 'cash' | 'sng' | 'mtt';
+  tournamentId: string | null;
+  /** The tournament's blind level, from 1; null for a cash hand. */
+  level: number | null;
+  /** The big blind the hand was played at; null where the hand has no record of it, and then `netBb` is null as well. */
+  bigBlind: number | null;
+  position: Position | null;
+  holeCards: string[];
+  board: string[];
+  pot: number;
+  won: number;
+  net: number;
+  /** `net` in big blinds, to two decimals. */
+  netBb: number | null;
+  bestHand: string | null;
+  bookmarked: boolean;
+  tags: HandTag[];
+  memo: string | null;
+}
+
+/**
+ * GET /api/me/hands/export?format=csv|json, with the filters of the hand list: the newest matching hands as one file.
+ * `next` is the `before` and `beforeId` that ask for the hands after this file's last one; null when it holds them all.
+ */
+export interface HandExportDto {
+  filename: string;
+  count: number;
+  text: string;
+  next: { before: number; beforeId: string } | null;
+}
 
 export interface HandNoteDto {
   bookmarked: boolean;

@@ -40,14 +40,15 @@ import { Fragment, useEffect, useId, useLayoutEffect, useMemo, useRef, useState,
 import { amounts as chipAmounts, type Amounts } from '../lib/amount';
 import { useI18n } from '../lib/i18n';
 import { usePrefs } from '../lib/prefs';
-import { armSig, commitAction, decideTap, isRisky, potRaise, shortcutFor, type ArmKey, type Armed } from './actionSafety';
+import { armSig, commitAction, decideTap, isRisky, potRaise, shortcutFor, sizeAt, sizeSteps, stepOf, type ArmKey, type Armed } from './actionSafety';
 import { captionFace, lineFace, wrapPoints } from './amountFit';
 import { TimerBar } from './Seat';
 
 /** Ignore taps this long after the bar (re)appears: a finger may already be on the screen. */
 const APPEAR_GUARD_MS = 350;
-/** A first tap on a risky action stays armed this long. */
+/** A first tap on a risky action stays armed this long, and is confirmed by a tap this long after it at the soonest. */
 const ARM_MS = 2_500;
+const CONFIRM_GUARD_MS = 350;
 
 function haptic(ms: number) {
   try {
@@ -218,7 +219,7 @@ export function ActionBar({
     const decision = decideTap({ key, sig, risky, confirmRisky: prefs.confirmRisky, armed, busy, now, readyAt: readyAt.current });
     if (decision === 'ignore') return;
     if (decision === 'arm') {
-      setArmed({ key, sig, until: now + ARM_MS });
+      setArmed({ key, sig, from: now + CONFIRM_GUARD_MS, until: now + ARM_MS });
       haptic(8);
       return;
     }
@@ -232,8 +233,6 @@ export function ActionBar({
     setAmount(v);
   };
   const clampAmt = (v: number) => (window_ ? Math.min(window_.max, Math.max(window_.min, v)) : v);
-  /** Slider values snap to big-blind steps; min and max stay reachable. */
-  const snap = (v: number) => (!window_ || v >= window_.max ? (window_?.max ?? v) : clampAmt(window_.min + Math.round((v - window_.min) / bb) * bb));
 
   const presets = useMemo(() => {
     if (!window_ || !state.hand) return [];
@@ -305,7 +304,7 @@ export function ActionBar({
   // amount wraps instead of widening the row; three lines (a long press-again line over the amount) fit its 48px. Its
   // own width is what its amount's face is sized against (see `fit`): narrow, its sides thinner than the others' so a
   // wallet's amount (411,522 BB at 9px in the column) takes a line.
-  const commitBtn = cx(btnBase, '@container w-full', compact ? 'px-0.5' : 'flex-wrap content-center gap-x-1.5 gap-y-0 px-2 leading-[1.1]');
+  const commitBtn = cx(btnBase, '@container w-full [text-rendering:inherit]', compact ? 'px-0.5' : 'flex-wrap content-center gap-x-1.5 gap-y-0 px-2 leading-[1.1]');
   /** A button's amount, under its name when narrow; there, pressed once, the press-again line stands alone. */
   const amountOf = (key: ArmKey, sig: string, v: number) => !(compact && isArmed(key, sig)) && <span className={cx('font-mono', compact && 'text-[11px] font-semibold')}>{a.fmt(v, true)}</span>;
   const armedCls = 'ring-2 ring-ivory ring-offset-2 ring-offset-ink-950 animate-pulse';
@@ -383,8 +382,11 @@ export function ActionBar({
   );
   const commitArmed = isArmed('commit', commitSig);
   // The same button open or closed: it bets the amount set (the sizing only sets it), so it is never a way to open it.
+  // Its lines are sized by the width of their letters (`amountFit`), so they keep that width: Chrome on Linux otherwise
+  // rounds each letter of a web font to whole pixels (at 11px 7 for 6.6), and a line that fits would wrap. The button
+  // takes that from this box (`commitBtn`): the browser sets a button's own text back to `auto`.
   const commitButton = window_ && (
-    <div className={cx('@container relative flex min-w-0', column ? 'flex-[1.4]' : 'flex-[2]')}>
+    <div className={cx('@container relative flex min-w-0 [text-rendering:geometricPrecision]', column ? 'flex-[1.4]' : 'flex-[2]')}>
       <button
         ref={commitEl}
         type="button"
@@ -485,11 +487,11 @@ export function ActionBar({
         // a narrow phone does not): the amount is set by the steps, the presets and the field there, and the buttons
         // under them stay where they are.
         className={cx('jc-range min-w-0 flex-1', !column && '@max-[15.5rem]:hidden')}
-        min={window_.min}
-        max={window_.max}
+        min={0}
+        max={sizeSteps(window_, bb)}
         step={1}
-        value={clampAmt(amount)}
-        onChange={(e) => pick(snap(Number(e.target.value)))}
+        value={stepOf(window_, bb, amount)}
+        onChange={(e) => pick(sizeAt(window_, bb, Number(e.target.value)))}
         aria-label={amountLabel}
         aria-valuetext={a.fmt(clampAmt(amount))}
       />
