@@ -143,6 +143,8 @@ describe('play statistics', () => {
       aggression: { bets: 0, calls: 0 },
       bb100: null,
       positions: positions({ BTN: [4, 3, 3, 215] }),
+      blinds: [{ bigBlind: null, hands: 4 }], // stored without their blind, too
+      scopes: ['cash'],
     });
     expect(await stats(u1)).toMatchObject({
       handsPlayed: 3,
@@ -319,6 +321,46 @@ describe('play statistics', () => {
     expect((await u.client.get('/api/me/stats?tz=abc')).status).toBe(400);
     // Only for the signed-in user themself.
     for (const p of ['/api/me/stats', '/api/me/stats/trend']) expect((await new Client().get(p)).status, p).toBe(401);
+  });
+
+  it('cash hands, sit & gos and multi-table tournaments each on their own, and one blind of the cash hands', async () => {
+    const [u, other] = await Promise.all([newUser(), newUser()]);
+    // Heads-up. The blind given up: +10, a pot of 20. A raise given up to a bigger one: the raise is lost, the pot twice that.
+    const given = await play([1000, 1000], [['p0', 'raise', 40], ['p1', 'fold']]);
+    const lost = (raise: number, to: number) => play([1000, 1000], [['p0', 'raise', raise], ['p1', 'raise', to], ['p0', 'fold']]);
+    const id = `it-scope-${Date.now().toString(36)}`;
+    const hands = [
+      { rec: given, bb: 10 },
+      { rec: await lost(40, 100), bb: 100 },
+      { rec: await lost(200, 500), bb: 40, tournament: `${id}-sng` },
+      { rec: await lost(300, 700), bb: 50, tournament: `${id}-mtt` },
+    ];
+    for (const format of ['sng', 'mtt']) {
+      await d1(
+        [
+          `INSERT INTO tournaments (id, name, status, capacity, min_players, start_stack, levels, level_ms, turn_seconds, tb_enabled, tb_initial_ms, tb_max_ms, tb_unit_ms, tb_refill_hands, tb_refill_ms, min_hands, require_verified, auto_start, format, record_hands, started_at) VALUES ('${id}-${format}', 'it scope', 'finished', 6, 2, 1500, '[]', 60000, 20, 0, 0, 0, 0, 0, 0, 0, 0, 0, '${format}', 1, 1)`,
+          ...[u, other].map((m) => `INSERT INTO tournament_entries (tournament_id, user_id, status, registered_at) VALUES ('${id}-${format}', '${m.me.id}', 'eliminated', 1)`),
+        ].join('; '),
+      );
+    }
+    for (const h of hands) {
+      await store(h.rec, [u.me.id, other.me.id]);
+      await d1(`UPDATE hand_players SET big_blind = ${h.bb}, tournament_id = ${h.tournament ? q(h.tournament) : 'NULL'} WHERE hand_id = ${q(h.rec.handId)}`);
+    }
+    await d1(HAND_STATS_SQL);
+
+    const at = async (qs: string) => (await u.client.get(`/api/me/stats${qs}`)).body as StatsDto;
+    const cash = await at('');
+    expect(cash).toMatchObject({ handsPlayed: 2, handsWon: 1, netChips: -30, largestPot: 80, avgPot: 50, biggestWin: 10, bb100: 30, scopes: ['cash', 'sng', 'mtt'] });
+    expect(cash.blinds).toEqual([{ bigBlind: 10, hands: 1 }, { bigBlind: 100, hands: 1 }]);
+    expect(await at('?bb=100')).toMatchObject({ handsPlayed: 1, handsWon: 0, netChips: -40, largestPot: 80, avgPot: 80, biggestWin: 0, bb100: -40, blinds: cash.blinds });
+    expect(await at('?scope=sng')).toMatchObject({ handsPlayed: 1, netChips: -200, largestPot: 400, avgPot: 400, bb100: -500, blinds: [] });
+    expect(await at('?days=7&tz=0&scope=mtt')).toMatchObject({ days: 7, handsPlayed: 1, netChips: -300, largestPot: 600, avgPot: 600, bb100: -600 });
+    const net = async (qs: string) => ((await u.client.get(`/api/me/stats/trend?days=7&tz=0${qs}`)).body as StatsTrendDto).points.reduce((sum, p) => sum + p.net, 0);
+    expect(await Promise.all(['', '&bb=10', '&scope=sng', '&scope=mtt'].map(net))).toEqual([-30, 10, -200, -300]);
+    for (const qs of ['?days=7&scope=all', '?days=7&bb=0', '?days=7&scope=mtt&bb=50']) {
+      for (const path of ['/api/me/stats/trend', '/api/me/stats']) expect((await u.client.get(`${path}${qs}`)).status, `${path}${qs}`).toBe(400);
+    }
   });
 });
 

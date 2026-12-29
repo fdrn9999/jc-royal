@@ -10,7 +10,7 @@ import { ChallengesCard } from '../components/Challenges';
 import { HandNotePanel, HandRow } from '../components/HandNotes';
 import { MemberName } from '../components/MemberName';
 import { PasswordInput, PasswordMatch, PasswordRules } from '../components/PasswordFields';
-import { MoreStats, PositionBb100, PositionTable, RatioStat, StatDefinitions, StatsPeriodChoice, StatsTrend, usePeriodStats, type StatsPeriod } from '../components/PlayStats';
+import { EVERY_HAND, MoreStats, PositionBb100, PositionTable, RatioStat, StatDefinitions, StatsFilter, StatsTrend, usePeriodStats, type StatsView } from '../components/PlayStats';
 import { NotificationSettings } from '../components/NotificationSettings';
 import { PresenceLabel, PresenceModePicker } from '../components/Presence';
 import { ReferralCard } from '../components/Referral';
@@ -82,18 +82,26 @@ function TabPanel({ tab, k, children }: { tab: MeTab; k: MeTab; children: ReactN
   );
 }
 
-/** The history's statistics over one period: every figure from the same route, counted the same way. */
-function PeriodStats({ ps }: { ps: StatsDto }) {
+/**
+ * The history's statistics over one view: every figure from the same route, counted the same way. A tournament's hands
+ * show no chip amounts: tournament chips never touch the wallet.
+ */
+function PeriodStats({ ps, view }: { ps: StatsDto; view: StatsView }) {
   const { t } = useI18n();
+  const chips = view.scope === 'cash';
   return (
-    <div className="grid grid-cols-2 gap-3 md:grid-cols-3" data-testid="stats" data-days={ps.days ?? 'all'}>
+    <div className="grid grid-cols-2 gap-3 md:grid-cols-3" data-testid="stats" data-days={ps.days ?? 'all'} data-scope={view.scope} data-blind={view.blind ?? 'all'}>
       <Stat label={t('me.handsPlayed')} value={formatChips(ps.handsPlayed)} />
       <Stat label={t('me.handsWon')} value={formatChips(ps.handsWon)} sub={`${t('me.winRate')} ${ps.winRate === null ? '—' : `${ps.winRate}%`}`} />
-      <Stat label={t('me.totalWon')} value={formatChips(ps.totalWon)} sub={t('me.totalWonHint')} />
-      <Stat label={t('me.net')} value={<span className={ps.netChips >= 0 ? 'text-[#9fd8b6]' : 'text-[#f0a0a2]'}><Figure>{signed(ps.netChips)}</Figure></span>} />
-      <Stat label={t('me.largestPot')} value={formatChips(ps.largestPot)} sub={t('me.largestPotHint')} />
-      <Stat label={t('me.avgPot')} value={ps.avgPot === null ? '—' : formatChips(ps.avgPot)} sub={t('me.avgPotHint')} />
-      <Stat label={t('me.biggestWin')} value={formatChips(ps.biggestWin)} sub={t('me.biggestWinHint')} />
+      {chips && (
+        <>
+          <Stat label={t('me.totalWon')} value={formatChips(ps.totalWon)} sub={t('me.totalWonHint')} />
+          <Stat label={t('me.net')} value={<span className={ps.netChips >= 0 ? 'text-[#9fd8b6]' : 'text-[#f0a0a2]'}><Figure>{signed(ps.netChips)}</Figure></span>} />
+          <Stat label={t('me.largestPot')} value={formatChips(ps.largestPot)} sub={t('me.largestPotHint')} />
+          <Stat label={t('me.avgPot')} value={ps.avgPot === null ? '—' : formatChips(ps.avgPot)} sub={t('me.avgPotHint')} />
+          <Stat label={t('me.biggestWin')} value={formatChips(ps.biggestWin)} sub={t('me.biggestWinHint')} />
+        </>
+      )}
       <RatioStat label="VPIP" ratio={ps.vpip} hint={t('me.vpipHint')} testid="stats-vpip" />
       <RatioStat label="PFR" ratio={ps.pfr} hint={t('me.pfrHint')} testid="stats-pfr" />
       <RatioStat label={t('me.raiseShare')} ratio={ps.raiseShare} hint={t('me.raiseShareHint')} testid="stats-raise-share" />
@@ -116,7 +124,7 @@ function PeriodStats({ ps }: { ps: StatsDto }) {
         )}
       </div>
       <div className="col-span-2 md:col-span-3">
-        <PositionTable positions={ps.positions} />
+        <PositionTable positions={ps.positions} chips={chips} />
       </div>
       <div className="col-span-2 md:col-span-3">
         <PositionBb100 positions={ps.positions} />
@@ -130,9 +138,9 @@ export function MePage() {
   const { me, setMe, logout } = useAuth();
   const nav = useNavigate();
   const stats = useLoad<StatsDto>('/api/me/stats');
-  // The history's statistics, over the period chosen there (the figures above the tabs stay those of every hand).
-  const [period, setPeriod] = useState<StatsPeriod>('all');
-  const view = usePeriodStats(stats.data, period);
+  // The history's statistics, over the hands chosen there (the figures above the tabs stay those of every cash hand).
+  const [view, setView] = useState<StatsView>(EVERY_HAND);
+  const period = usePeriodStats(stats.data, view);
   const badgeCount = useBadges().length;
   const mine = useMyPresence();
   const hands = useLoad<HandSummaryDto[]>('/api/me/hands?limit=15');
@@ -337,15 +345,15 @@ export function MePage() {
         <Panel title={t('me.stats')}>
           {st ? (
             <div className="flex flex-col gap-3">
-              <StatsPeriodChoice value={period} onChange={setPeriod} />
-              {view.data ? (
-                <PeriodStats ps={view.data} />
-              ) : view.failed ? (
-                <Empty>{view.failed}</Empty>
+              <StatsFilter all={st} shown={period.data} value={view} onChange={setView} />
+              {period.data ? (
+                <PeriodStats ps={period.data} view={view} />
+              ) : period.failed ? (
+                <Empty>{period.failed}</Empty>
               ) : (
                 <div className="h-40 animate-pulse rounded-xl bg-ink-850/80" data-testid="stats-loading" />
               )}
-              <StatsTrend period={period} />
+              <StatsTrend view={view} />
               <StatDefinitions />
             </div>
           ) : stats.error ? (
