@@ -99,6 +99,31 @@ test('the running result is read with the mouse and the keyboard; the list comes
   await expect.poll(() => page.evaluate(() => Math.round(window.scrollY))).toBe(y);
 });
 
+test('a list longer than one answer of the server (100) comes back whole, too', async ({ browser }) => {
+  const a = await signUp(browser);
+  const b = await signUp(browser);
+  seedSessions(await idOf(a.page), await idOf(b.page), 125);
+  const { page } = a;
+  await page.goto('/me/sessions');
+  const rows = page.getByTestId('session-row');
+  await expect(rows).toHaveCount(20);
+  for (const n of [40, 60, 80, 100, 120, 126]) {
+    await page.getByTestId('sessions-more').click();
+    await expect(rows).toHaveCount(n);
+  }
+  await expect(page.getByTestId('sessions-more')).toHaveCount(0);
+  await rows.last().scrollIntoViewIfNeeded();
+  const last = await rows.last().getByRole('link').getAttribute('href');
+  const y = await page.evaluate(() => Math.round(window.scrollY));
+  await rows.last().getByRole('link').click();
+  await expect(page.getByTestId('session-report')).toBeVisible();
+  await page.goBack();
+  await expect(rows).toHaveCount(126);
+  await expect(page.getByTestId('sessions-more')).toHaveCount(0);
+  await expect(rows.last().getByRole('link')).toHaveAttribute('href', last!);
+  await expect.poll(() => page.evaluate(() => Math.round(window.scrollY))).toBe(y);
+});
+
 test('a report asked for again does not appear at another session the member went to meanwhile', async ({ browser }) => {
   const a = await signUp(browser);
   const b = await signUp(browser);

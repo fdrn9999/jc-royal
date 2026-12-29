@@ -49,13 +49,29 @@ export function PlaySessionsPage() {
   return <SessionList key={useAuth().me?.id} />;
 }
 
+/** The newest `count` sessions; one answer of the server holds PLAY_SESSIONS_MAX at most. */
+async function firstSessions(count: number, signal: AbortSignal): Promise<PlaySessionListDto> {
+  const sessions: PlaySessionDto[] = [];
+  let more = true;
+  while (more && sessions.length < count) {
+    const last = sessions.at(-1);
+    const page = await api<PlaySessionListDto>(
+      `/api/me/play-sessions?limit=${Math.min(PLAY_SESSIONS_MAX, count - sessions.length)}${last ? `&before=${encodeURIComponent(last.id)}` : ''}`,
+      { signal },
+    );
+    sessions.push(...page.sessions);
+    more = page.more;
+  }
+  return { sessions, more };
+}
+
 function SessionList() {
   const { t, locale } = useI18n();
   const m = sessionText(locale);
   const failText = useFailText();
   const { key } = useLocation();
   const back = useNavigationType() === 'POP';
-  const [count] = useState(() => (back ? Math.min(PLAY_SESSIONS_MAX, Math.max(PLAY_SESSIONS_PAGE, shown.get(key) ?? 0)) : PLAY_SESSIONS_PAGE));
+  const [count] = useState(() => (back ? Math.max(PLAY_SESSIONS_PAGE, shown.get(key) ?? 0) : PLAY_SESSIONS_PAGE));
   const [list, setList] = useState<PlaySessionDto[] | null>(null);
   const [more, setMore] = useState(false);
   const [error, setError] = useState<unknown>(null);
@@ -65,7 +81,7 @@ function SessionList() {
   useEffect(() => {
     const ac = new AbortController();
     setError(null);
-    api<PlaySessionListDto>(`/api/me/play-sessions?limit=${count}`, { signal: ac.signal }).then(
+    firstSessions(count, ac.signal).then(
       (page) => {
         setList(page.sessions);
         setMore(page.more);
