@@ -22,7 +22,16 @@ const SEVERITY: Record<TournamentRecoveryCode, OpsSeverity> = {
   stalled: 'warning',
   table_open: 'warning',
   start_stuck: 'error',
+  table_stuck: 'error',
 };
+
+/**
+ * For a running multi-table tournament `tn`: when the table that has waited longest finished its last hand. A hand changes
+ * the stack of whoever won or lost it, and a player moved to a table is written then too, so the newest entry of each
+ * table says when something last happened there; a pause's time does not count (coordinator.ts writes them at its end).
+ */
+export const TABLE_IDLE_SQL = `CASE WHEN tn.format = 'mtt' AND tn.status = 'running' THEN
+  (SELECT MAX(e.updated_at) AS at FROM tournament_entries e WHERE e.tournament_id = tn.id AND e.status = 'playing' GROUP BY e.table_id ORDER BY at LIMIT 1) END`;
 
 interface Row {
   id: string;
@@ -38,6 +47,10 @@ interface Row {
   updated_at: number;
   table_status: string | null;
   registered: number;
+  format: string;
+  table_seats: number;
+  turn_seconds: number;
+  idle_since: number | null;
 }
 
 /**
@@ -56,7 +69,8 @@ export async function watchTournaments(d1: D1Database, now: number, checked: Set
       `SELECT tn.id, tn.status, tn.capacity, tn.auto_start, tn.pause_requested, tn.pause_changed_at, tn.paused_at, tn.room_seen_at, tn.started_at,
          COALESCE(tn.finished_at, tn.aborted_at) AS ended_at, tn.updated_at, tt.status AS table_status,
          CASE WHEN tn.status = 'registering' AND tn.auto_start = 1
-           THEN (SELECT COUNT(*) FROM tournament_entries e WHERE e.tournament_id = tn.id AND e.status = 'registered') ELSE 0 END AS registered
+           THEN (SELECT COUNT(*) FROM tournament_entries e WHERE e.tournament_id = tn.id AND e.status = 'registered') ELSE 0 END AS registered,
+         tn.format, tn.table_seats, tn.turn_seconds, ${TABLE_IDLE_SQL} AS idle_since
        FROM tournaments tn LEFT JOIN tables tt ON tt.id = tn.table_id
        WHERE tn.status IN ('registering', 'running')
          OR tn.table_id IN (SELECT id FROM tables WHERE status IN ('open', 'closing') AND room_type = 'tournament')
@@ -80,6 +94,7 @@ export async function watchTournaments(d1: D1Database, now: number, checked: Set
         registered: t.registered,
         capacity: t.capacity,
         updatedAt: t.updated_at,
+        ...(t.format === 'mtt' ? { mtt: { idleSince: t.idle_since, tableSeats: t.table_seats, turnSeconds: t.turn_seconds } } : {}),
       },
       now,
     ).map((issue) => ({

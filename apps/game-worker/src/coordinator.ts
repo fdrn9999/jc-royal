@@ -203,6 +203,18 @@ export class TournamentCoordinator extends DurableObject<Env> {
         db
           .prepare(`UPDATE tournaments SET tables_left = ?2 WHERE id = ?1 AND status = 'running' AND tables_left IS NOT ?2`)
           .bind(s.t.id, Object.values(s.tables).filter((t) => !t.broken).length),
+        // The write that starts D1's stopped clock again: nobody could play until now, so a table's time without a hand
+        // (table_stuck, docs/TOURNAMENT.md) is counted from here.
+        ...(s.t.stoppedAt === null
+          ? [
+              db
+                .prepare(
+                  `UPDATE tournament_entries SET updated_at = ?2
+                    WHERE tournament_id = (SELECT id FROM tournaments WHERE id = ?1 AND status = 'running' AND paused_at IS NOT NULL) AND status = 'playing'`,
+                )
+                .bind(s.t.id, now),
+            ]
+          : []),
       ];
       let r: Awaited<ReturnType<typeof syncTournament>>;
       try {

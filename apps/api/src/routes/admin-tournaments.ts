@@ -57,6 +57,7 @@ import {
   tournamentNotice,
   tournamentNoticeTold,
 } from '../lib/tournament';
+import { TABLE_IDLE_SQL } from '../lib/tournament-ops';
 
 const ReasonSchema = z.string().trim().min(2).max(200);
 const BaseVersion = z.number().int().min(1);
@@ -86,10 +87,11 @@ const ROW_COLUMNS = `tn.id, tn.name, tn.status, tn.template_id AS templateId, tn
   tn.table_id AS tableId, tt.status AS tableStatus, tn.created_at AS createdAt, tn.started_at AS startedAt,
   COALESCE(tn.finished_at, tn.aborted_at, tn.cancelled_at) AS endedAt, tn.end_reason AS endReason, w.nickname AS winner, tn.version, tn.roster,
   tn.updated_at AS updatedAt, tn.format, tn.table_seats AS tableSeats, tn.tables_left AS tablesLeft, tn.is_private AS isPrivate, ph.nickname AS privateHost,
+  tn.turn_seconds AS turnSeconds, ${TABLE_IDLE_SQL} AS idleSince,
   (SELECT COUNT(*) FROM tournament_entries e WHERE e.tournament_id = tn.id AND e.status NOT IN ('unregistered', 'dropped')) AS registered`;
 const ROW_FROM = `tournaments tn LEFT JOIN users w ON w.id = tn.winner_id LEFT JOIN tables tt ON tt.id = tn.table_id LEFT JOIN users ph ON ph.id = tn.host_id`;
 
-/** The SQL form of tournamentRecovery (packages/types), for the "needs recovery" filter: 8 bound times, see recoveryBinds. */
+/** The SQL form of tournamentRecovery (packages/types), for the "needs recovery" filter: 9 bound times, see recoveryBinds. */
 const RECOVERY_SQL = `(
   (tn.status = 'running' AND tn.pause_requested = 0
     AND ((tn.room_seen_at IS NULL AND tn.started_at < ?) OR (tn.room_seen_at IS NOT NULL AND tn.paused_at IS NULL AND tn.room_seen_at < ?)))
@@ -99,10 +101,12 @@ const RECOVERY_SQL = `(
   OR (tn.status IN ('finished', 'aborted') AND tn.created_at > ? AND COALESCE(tn.finished_at, tn.aborted_at) < ? AND tt.status IS NOT NULL AND tt.status != 'closed')
   OR (tn.status = 'registering' AND tn.auto_start = 1 AND tn.updated_at < ?
     AND (SELECT COUNT(*) FROM tournament_entries e WHERE e.tournament_id = tn.id AND e.status = 'registered') >= tn.capacity)
+  OR (tn.status = 'running' AND tn.format = 'mtt' AND tn.pause_requested = 0 AND tn.paused_at IS NULL
+    AND ${TABLE_IDLE_SQL} < ? - MAX(${TOURNAMENT_RECOVERY_MS.tableStuck}, tn.table_seats * 4 * tn.turn_seconds * 1000))
 )`;
 const recoveryBinds = (now: number) => {
   const R = TOURNAMENT_RECOVERY_MS;
-  return [now - R.firstWrite, now - R.silent, now - R.pauseStuck, now - R.resumeStuck, now - R.stalled, now - TABLE_OPEN_SCAN_MS, now - R.tableOpen, now - R.startStuck];
+  return [now - R.firstWrite, now - R.silent, now - R.pauseStuck, now - R.resumeStuck, now - R.stalled, now - TABLE_OPEN_SCAN_MS, now - R.tableOpen, now - R.startStuck, now];
 };
 
 const num = (v: unknown) => (v === null || v === undefined ? null : Number(v));
@@ -158,6 +162,7 @@ function rowOf(r: Record<string, unknown>, now: number): AdminTournamentRow {
       registered: row.registered,
       capacity: row.capacity,
       updatedAt: Number(r.updatedAt),
+      ...(row.mtt ? { mtt: { idleSince: num(r.idleSince), tableSeats: row.mtt.tableSeats, turnSeconds: Number(r.turnSeconds) } } : {}),
     },
     now,
   );
@@ -380,7 +385,7 @@ export const adminTournamentRoutes = new Hono<AppEnv>()
     const [main, entries] = await db.batch<Record<string, unknown>>([
       db
         .prepare(
-          `SELECT ${ROW_COLUMNS}, tn.level_ms AS levelMs, tn.turn_seconds AS turnSeconds, ${TB_COLUMNS('tn')}, tn.min_hands AS minHands,
+          `SELECT ${ROW_COLUMNS}, tn.level_ms AS levelMs, ${TB_COLUMNS('tn')}, tn.min_hands AS minHands,
                   tn.require_verified AS requireVerified, tn.end_note AS endNote, eb.nickname AS endedBy, cb.nickname AS createdBy
              FROM ${ROW_FROM} LEFT JOIN users eb ON eb.id = tn.ended_by LEFT JOIN users cb ON cb.id = tn.created_by
             WHERE tn.id = ?1`,

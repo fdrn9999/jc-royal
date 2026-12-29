@@ -73,6 +73,15 @@ function entries(db: SqliteDb, tn: string, n: number, status = 'registered') {
   for (let i = 1; i <= n; i++) db.prepare(`INSERT INTO tournament_entries (tournament_id, user_id, status, registered_at) VALUES (?1, ?2, ?3, ?4)`).run(tn, `p${i}`, status, i);
 }
 
+/** Two players of a multi-table tournament at its table `k`, whose last hand ended at `at`: one won it, the other sat it out. */
+function atTable(db: SqliteDb, tn: string, k: number, at: number) {
+  const add = db.prepare(
+    `INSERT INTO tournament_entries (tournament_id, user_id, status, registered_at, table_id, seat_index, stack, updated_at) VALUES (?1, ?2, 'playing', 1, ?3, ?4, 100, ?5)`,
+  );
+  add.run(tn, `p${k}-1`, `mtt-${tn}-${k}`, 0, at);
+  add.run(tn, `p${k}-2`, `mtt-${tn}-${k}`, 1, at - 20 * MIN);
+}
+
 /** A Sit & Go that starts when full, with both seats taken by members of its own: a minute ago, unless `taken` says when. */
 function full(db: SqliteDb, id: string, columns: Columns = {}, taken = [NOW - MIN, NOW - MIN]) {
   tournament(db, id, { status: 'registering', started_at: null, room_seen_at: null, updated_at: Math.max(...taken), ...columns });
@@ -179,6 +188,17 @@ function everyState(db: SqliteDb) {
       for (const paused_at of ago(null, 1, 4, 5, 6, 16, 25))
         for (const room_seen_at of ago(null, 1, 20))
           for (const started_at of ago(1, 30)) tournament(db, id(), { pause_requested, pause_changed_at, paused_at, room_seen_at, started_at });
+  // Multi-table: one table plays, the other's last hand ended so long ago.
+  for (const status of ['running', 'aborted'])
+    for (const pause_requested of [0, 1])
+      for (const paused_at of ago(null, 1))
+        for (const [table_seats, turn_seconds] of [[6, 20], [9, 20], [9, 60]] as const)
+          for (const last of ago(1, 14, 16, 35, 37)) {
+            const tn = id();
+            tournament(db, tn, { format: 'mtt', table_seats, turn_seconds, status, pause_requested, paused_at, ...(status === 'aborted' ? { aborted_at: NOW - MIN } : {}) });
+            atTable(db, tn, 1, NOW - MIN);
+            atTable(db, tn, 2, last!);
+          }
   for (const status of ['finished', 'aborted'])
     for (const ended of ago(5, 11))
       for (const table of [null, 'open', 'closing', 'closed']) {
@@ -318,6 +338,27 @@ describe('the alert of a tournament that needs an operator', () => {
         .map((d) => `${d.tournament} ${d.issue}`)
         .sort(),
     ).toEqual(listed.sort());
+  });
+
+  it('names a multi-table tournament one of whose tables finishes no hand, while its others play on', async () => {
+    const { db, check, alerts, needs } = setup();
+    tournament(db, TN, { format: 'mtt', table_seats: 6 });
+    atTable(db, TN, 1, NOW);
+    atTable(db, TN, 2, NOW - 14 * MIN);
+    await check(NOW);
+    expect(await alerts()).toEqual([]);
+    expect(await needs()).toEqual({ codes: [], listed: false });
+    // Its coordinator goes on writing, and so do the other tables.
+    const plays = (at: number, table: string) => db.exec(`UPDATE tournaments SET room_seen_at = ${at}; UPDATE tournament_entries SET updated_at = ${at} WHERE table_id = 'mtt-${TN}-${table}'`);
+    plays(NOW + 2 * MIN, '1');
+    await check(NOW + 2 * MIN);
+    expect(await alerts()).toMatchObject([{ code: 'tournament_issue', severity: 'error', tableId: null, detail: { issue: 'table_stuck', tournament: TN } }]);
+    expect(await needs()).toEqual({ codes: ['table_stuck'], listed: true });
+    // It has finished a hand.
+    plays(NOW + 3 * MIN, '2');
+    await check(NOW + 3 * MIN);
+    expect(await alerts()).toEqual([]);
+    expect(await needs()).toEqual({ codes: [], listed: false });
   });
 
   it('waits for a second check with a clock that stands: a resume after a long pause leaves it so for a moment', async () => {

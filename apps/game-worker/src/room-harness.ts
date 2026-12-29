@@ -40,7 +40,7 @@ class FakeSocket {
   }
 }
 
-class FakeStorage {
+export class FakeStorage {
   readonly map = new Map<string, unknown>();
   alarm: number | null = null;
   puts = 0;
@@ -134,7 +134,7 @@ export class RoomHarness {
   d1Calls = 0;
   /** Answers a tournament table's call (JSON) instead of its coordinator (null: there is none to reach). Taken on by `wake`. */
   coordinator: ((call: MttCall) => Promise<unknown>) | null = null;
-  private readonly d1: D1Database;
+  readonly d1: D1Database;
 
   constructor(o: TableOptions = {}) {
     this.db.exec(`INSERT INTO tables (id, name, max_seats, small_blind, big_blind, min_buy_in, max_buy_in, turn_seconds)
