@@ -47,7 +47,8 @@ interface Row {
  *
  * Read are the tournaments registering or running (by status) and those at a tournament table not closed yet (by table),
  * so one that is over costs nothing once its table is closed. The scope goes into `checked`, unless the read was cut at
- * its limit: the alerts of the tournaments it did not see are left open.
+ * its limit: the alerts of the tournaments it did not see are left open. In random order, so that with more of them than
+ * that no tournament stays unread: another check takes others.
  */
 export async function watchTournaments(d1: D1Database, now: number, checked: Set<string>): Promise<Observation[]> {
   const { results } = await d1
@@ -59,7 +60,7 @@ export async function watchTournaments(d1: D1Database, now: number, checked: Set
        FROM tournaments tn LEFT JOIN tables tt ON tt.id = tn.table_id
        WHERE tn.status IN ('registering', 'running')
          OR tn.table_id IN (SELECT id FROM tables WHERE status IN ('open', 'closing') AND room_type = 'tournament')
-       LIMIT ${TOURNAMENT_SCAN_MAX}`,
+       ORDER BY random() LIMIT ${TOURNAMENT_SCAN_MAX}`,
     )
     .all<Row>();
   if (results.length < TOURNAMENT_SCAN_MAX) checked.add('tournaments');

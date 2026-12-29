@@ -367,6 +367,16 @@ describe('the alert of a tournament that needs an operator', () => {
     expect(warned).toHaveBeenCalledOnce();
   });
 
+  it(`reaches every tournament within a few checks when there are more than ${TOURNAMENT_SCAN_MAX}`, async () => {
+    vi.spyOn(console, 'warn').mockImplementation(() => {});
+    const { db, check } = setup();
+    // Every one of them needs an operator and goes on needing one: none makes room for the others by itself.
+    const all = TOURNAMENT_SCAN_MAX + 20;
+    for (let n = 1; n <= all; n++) tournament(db, `many${String(n).padStart(8, '0')}`, { room_seen_at: null });
+    for (let n = 0; n < 8; n++) await check(NOW + n * MIN);
+    expect(db.prepare(`SELECT COUNT(DISTINCT json_extract(detail, '$.tournament')) AS n FROM ops_alerts WHERE code = 'tournament_issue' AND resolved_at IS NULL`).get()).toEqual({ n: all });
+  });
+
   it('has as related alerts those of its own tournament, not of another nor of the whole service, and these have no tournament', async () => {
     const { db, call, check, alerts } = setup();
     tournament(db, TN, { room_seen_at: null, paused_at: NOW - 30 * MIN, pause_changed_at: NOW - 5 * MIN });

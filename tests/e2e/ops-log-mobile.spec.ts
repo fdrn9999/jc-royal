@@ -65,15 +65,16 @@ test('mobile: a tournament that needs an operator fits a phone on the same scree
   test.setTimeout(150_000);
   const op = await signUp(browser, { mobile: true });
   sql(promoteSql(`email = '${op.email}'`));
-  // Two at once, so the screen of one names the other among the alerts of the time. Ids as long as the service's own.
+  // The first has two reasons at once, so the screen of one alert names the other; the second is another tournament, which
+  // that screen leaves out. Ids as long as the service's own.
   const run = Date.now().toString(36).slice(-6);
   const ids = [`opsm${run}aa`, `opsm${run}bb`];
   sql(
     ids
       .map(
-        (id) =>
-          `INSERT INTO tournaments (id, name, status, capacity, min_players, start_stack, levels, level_ms, turn_seconds, tb_enabled, tb_initial_ms, tb_max_ms, tb_unit_ms, tb_refill_hands, tb_refill_ms, min_hands, require_verified, auto_start, started_at, table_id)
-           VALUES ('${id}', 'E2E Ops Phone', 'running', 2, 2, 1500, '[{"sb":10,"bb":20},{"sb":20,"bb":40}]', 300000, 20, 1, 30000, 60000, 10000, 10, 5000, 0, 0, 1, ${Date.now() - 5 * 60_000}, 'sng-${id}')`,
+        (id, i) =>
+          `INSERT INTO tournaments (id, name, status, capacity, min_players, start_stack, levels, level_ms, turn_seconds, tb_enabled, tb_initial_ms, tb_max_ms, tb_unit_ms, tb_refill_hands, tb_refill_ms, min_hands, require_verified, auto_start, started_at, table_id, paused_at, pause_changed_at)
+           VALUES ('${id}', 'E2E Ops Phone', 'running', 2, 2, 1500, '[{"sb":10,"bb":20},{"sb":20,"bb":40}]', 300000, 20, 1, 30000, 60000, 10000, 10, 5000, 0, 0, 1, ${Date.now() - 5 * 60_000}, 'sng-${id}', ${i === 0 ? `${Date.now() - 6 * 60_000}, ${Date.now() - 5 * 60_000}` : 'NULL, NULL'})`,
       )
       .join('; '),
   );
@@ -83,22 +84,23 @@ test('mobile: a tournament that needs an operator fits a phone on the same scree
   for (const width of [390, 320]) {
     await page.setViewportSize({ width, height: width === 390 ? 844 : 568 });
     await page.goto(`${ADMIN}/control-center`);
-    await expect(page.locator('[data-testid=cc-ops-alert][data-code=tournament_issue]').filter({ hasText: ids[0]! })).toBeVisible();
+    await expect(page.locator('[data-testid=cc-ops-alert][data-code=tournament_issue]').filter({ hasText: ids[0]! }).first()).toBeVisible();
     await fitsPhone(page, 'control-center');
 
     await page.goto(`${ADMIN}/ops`);
     const row = page.locator('[data-testid=ops-alert-row][data-code=tournament_issue]').filter({ hasText: ids[0]! });
-    await expect(row).toBeVisible();
+    await expect(row).toHaveCount(2);
     await fitsPhone(page, 'ops-page');
-    await row.getByTestId('ops-alert-open').click();
+    await row.first().getByTestId('ops-alert-open').click();
     await expect(page.getByTestId('ops-incident-table').getByTestId('ops-tournament')).toContainText(ids[0]!);
-    await expect(page.getByTestId('ops-incident').getByRole('link', { name: ids[1]! })).toBeVisible();
+    await expect(page.getByTestId('ops-related').getByTestId('ops-tournament')).toContainText([ids[0]!]);
+    await expect(page.getByTestId('ops-incident').getByRole('link', { name: ids[1]! })).toHaveCount(0);
     await fitsPhone(page, 'ops-incident');
     await page.screenshot({ path: `test-results/ops-tournament-${width}.png`, fullPage: true });
 
     await page.goto(`${ADMIN}/ops`);
     await page.getByTestId('ops-tab-events').click();
-    await expect(page.locator('[data-testid=ops-event-row][data-kind=alert_opened]').filter({ hasText: ids[0]! })).toBeVisible();
+    await expect(page.locator('[data-testid=ops-event-row][data-kind=alert_opened]').filter({ hasText: ids[0]! }).first()).toBeVisible();
     await fitsPhone(page, 'ops-page');
   }
   sql(`UPDATE tournaments SET status = 'aborted', aborted_at = ${Date.now()} WHERE id IN ('${ids.join("', '")}')`);
