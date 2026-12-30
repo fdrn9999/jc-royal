@@ -159,9 +159,21 @@ test('메모 목록: 내 정보에서 열어 닉네임과 메모로 찾고 색�
   await expect(page.getByTestId('note-row')).toHaveCount(25);
   await expect.poll(() => scrollY(page)).toBe(y);
   await expect(last).toBeInViewport();
+  // The profile's own arrow does the same.
+  await last.getByRole('link').click();
+  await page.getByTestId('page-back').click();
+  await expect(page).toHaveURL(/\/me\/players$/);
+  await expect(page.getByTestId('note-row')).toHaveCount(25);
+  await expect.poll(() => scrollY(page)).toBe(y);
 
   // Words are searched as they are (a % is a %), in memos and in nicknames; colours narrow further.
   await page.getByTestId('notes-search').fill('24 100%');
+  await expect.poll(() => names(page)).toEqual([name(24)]);
+  // Back from a profile, what was looked for is still looked for.
+  const searched = page.url();
+  await page.getByTestId('note-row').getByRole('link').click();
+  await page.getByTestId('page-back').click();
+  await expect(page).toHaveURL(searched);
   await expect.poll(() => names(page)).toEqual([name(24)]);
   await page.getByTestId('notes-search').fill(name(5));
   await expect.poll(() => names(page)).toEqual([name(5)]);

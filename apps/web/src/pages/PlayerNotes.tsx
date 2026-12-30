@@ -331,6 +331,8 @@ export function NoteRow({ me, row, onEmpty, onDeleted }: {
   const { locale } = useI18n();
   const m = tr(locale);
   const { user, note } = row;
+  // The list as it is asked for now: where the profile's back leads.
+  const { pathname, search } = useLocation();
   const [mode, setMode] = useState<'read' | 'edit' | 'delete'>('read');
   const [busy, setBusy] = useState(false);
   const [failed, setFailed] = useState(false);
@@ -363,7 +365,7 @@ export function NoteRow({ me, row, onEmpty, onDeleted }: {
         <Avatar user={user} size="size-9" />
         <div className="min-w-0 flex-1">
           <div className="flex items-center gap-1.5">
-            <Link to={`/players/${encodeURIComponent(user.id)}`} className="jc-tap -my-3 min-w-11 truncate py-3 font-semibold text-ivory hover:underline">{user.nickname}</Link>
+            <Link to={`/players/${encodeURIComponent(user.id)}`} state={{ from: pathname + search }} className="jc-tap -my-3 min-w-11 truncate py-3 font-semibold text-ivory hover:underline">{user.nickname}</Link>
             {note.color && <NoteMark color={note.color} label={noteLabel(locale, note.color)} className="size-3.5" />}
           </div>
           {note.updatedAt !== null && <p className="text-xs text-ink-400">{formatDate(note.updatedAt, locale)}</p>}

@@ -164,7 +164,7 @@ export function PlayerCardPage() {
   const { id = '' } = useParams();
   const { tr, locale } = useText();
   const { me } = useAuth();
-  const back = useBack(/^\/(me|leaderboard|friends(\/[^/?#]+)?)(\?|$)/, '/leaderboard');
+  const back = useBack(/^\/(me(\/players)?|leaderboard|friends(\/[^/?#]+)?)(\?|$)/, '/leaderboard');
   const [card, setCard] = useState<PlayerCardDto | null>(null);
   const [failed, setFailed] = useState<'gone' | 'error' | null>(null);
   const [attempt, setAttempt] = useState(0);
