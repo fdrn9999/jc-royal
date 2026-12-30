@@ -56,7 +56,6 @@ test('permissions and audit: a plain admin is refused super-admin work and sees 
   const plain = await signUp(browser);
   const boss = await signUp(browser);
   sql(promoteSql(`email = '${plain.email}'`));
-  sql(`UPDATE users SET role = 'super_admin' WHERE email = '${boss.email}'`);
   // Sixty earlier notes by the super admin about the member: more than one page of the log.
   sql(
     `WITH RECURSIVE n(i) AS (SELECT 1 UNION ALL SELECT i + 1 FROM n WHERE i < 60) ` +
@@ -79,12 +78,18 @@ test('permissions and audit: a plain admin is refused super-admin work and sees 
   await p.locator('tbody tr').filter({ hasText: boss.nickname }).getByRole('link', { name: /상세|Details/ }).click();
   await expect(p.getByTestId('suspend')).toBeVisible();
   await expect(p.getByTestId('role-admin')).toHaveCount(0);
+  // They become a super admin while their page is open here: the page still offers the button, the server refuses it.
+  sql(`UPDATE users SET role = 'super_admin' WHERE email = '${boss.email}'`);
   await p.locator('form').filter({ has: p.getByTestId('suspend') }).getByRole('textbox').fill('E2E 권한 확인');
   await p.getByTestId('suspend').click();
   await expect(p.getByTestId('preview-error')).toContainText(/최고관리자만|Only a super admin/);
   await expect(p.getByTestId('confirm-end')).toBeDisabled();
   await p.keyboard.press('Escape');
   await expect(p.getByRole('dialog')).toHaveCount(0);
+  // Read again, the page says whose work this is and offers none of it.
+  await p.reload();
+  await expect(p.getByTestId('member-admin-only')).toContainText(/최고관리자만|Only a super admin/);
+  await expect(p.getByTestId('suspend')).toHaveCount(0);
 
   // Their security page: every super-admin ability marked as such, export not allowed, and only their own sessions.
   await p.getByRole('link', { name: /^보안$|^Security$/ }).click();

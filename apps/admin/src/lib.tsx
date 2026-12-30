@@ -44,6 +44,7 @@ const BY_MESSAGE: Record<string, Key> = {
   'some recipients do not exist': 'errRecipients',
   'only posts and comments can be hidden': 'errHideKind',
   'saved, but the table did not confirm; try again': 'errSavedUnconfirmed',
+  'the table did not confirm the close; try again': 'errSavedUnconfirmed',
   'password is incorrect': 'errPassword',
   'only the author or a super admin can delete a note': 'errNoteAuthor',
   'another maintenance window is planned or under way': 'errMaintTaken',
