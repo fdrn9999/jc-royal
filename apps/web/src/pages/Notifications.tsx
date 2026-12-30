@@ -68,12 +68,14 @@ export function NotificationsPage() {
     }
   }
 
-  // The page as it is when an answer comes: a tab changed meanwhile is read, not the one the button was pressed on.
+  // The page as it is when an answer comes: a tab changed meanwhile is read, not the one the button was pressed on, and
+  // a failure is said only on the one it was pressed on.
   const latestLoad = useRef(load);
   latestLoad.current = load;
   async function readAll() {
     setReadFailed(false);
-    setReadFailed(!(await readAllInbox(setItems, filter)));
+    const done = await readAllInbox(setItems, filter);
+    if (!done && latestLoad.current === load) setReadFailed(true);
     void latestLoad.current();
   }
 

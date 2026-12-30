@@ -454,6 +454,36 @@ test('notifications: reading all that failed leaves them unread and says so; a n
   await expect(panel.getByRole('alert')).toHaveCount(0);
 });
 
+test('notifications: reading all that fails once another tab is open is not said on that tab', async ({ browser }) => {
+  const { page } = await signUp(browser);
+  await page.goto('/notifications');
+  const main = page.getByRole('main');
+  const alert = main.getByRole('alert');
+  const unread = main.locator('[data-testid=inbox-item][data-unread=true]');
+  await expect(unread).toHaveCount(1);
+  await fail(page, 'POST', '/api/notifications/read');
+  const go = await hold(page, 'POST', '/api/notifications/read');
+  const ofTab = () => page.waitForResponse((r) => r.url().includes('/api/notifications?filter=account'));
+  const sent = page.waitForRequest((r) => r.method() === 'POST' && r.url().endsWith('/api/notifications/read'));
+  await page.getByTestId('inbox-read-all').click();
+  await sent;
+  const shown = ofTab();
+  await page.getByTestId('inbox-tab-account').click();
+  await shown;
+  await expect(page.getByTestId('inbox-tab-account')).toHaveAttribute('aria-selected', 'true');
+  await expect(main.getByTestId('inbox-item').first()).toBeVisible();
+  // The failure comes now; the open tab is read again after it.
+  const again = ofTab();
+  go();
+  await again;
+  await expect(page.getByTestId('inbox-tab-account')).toHaveAttribute('aria-selected', 'true');
+  await expect(alert).toHaveCount(0);
+  // Nothing was read, and the tab it was asked on shows it.
+  await page.getByTestId('inbox-tab-all').click();
+  await expect(unread).toHaveCount(1);
+  await expect(page.getByTestId('inbox-read-all')).toBeEnabled();
+});
+
 test('the language: the last one chosen stays, and one the account could not take is sent again', async ({ browser }) => {
   const { page } = await signUp(browser);
   const html = page.locator('html');
