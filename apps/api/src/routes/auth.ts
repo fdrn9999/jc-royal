@@ -445,6 +445,8 @@ export const authRoutes = new Hono<AppEnv>()
       db.delete(schema.referralCodes).where(ifGone(eq(schema.referralCodes.userId, me.id))),
       // The member's own bookmarks, tags and memos on hands (the hands themselves stay, below).
       db.delete(schema.handNotes).where(ifGone(eq(schema.handNotes.userId, me.id))),
+      // Notes about players: the ones the member wrote, and the ones other members wrote about them.
+      db.delete(schema.playerNotes).where(ifGone(or(eq(schema.playerNotes.userId, me.id), eq(schema.playerNotes.subjectId, me.id)))),
       // Account settings and favourite tables, with what a reset kept to undo it.
       db.delete(schema.userSettings).where(ifGone(eq(schema.userSettings.userId, me.id))),
       // Push: the account's choices, every browser registered for it, and pushes not sent yet. The consent history

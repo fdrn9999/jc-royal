@@ -1088,6 +1088,14 @@
   --vip-rim: #c9a54a;
   /* A table bot's mark (the robot in front of its name), the teal of its seat's level line. */
   --bot-mark: #8fd9cb;
+  /* The marks of a member's own player notes (packages/types NOTE_COLORS). Each colour also has its own shape
+   * (apps/web/src/lib/noteShapes.ts), which is what tells them apart for colour-weak eyes. */
+  --note-red: #f0666c;
+  --note-orange: #ef8b3a;
+  --note-yellow: #ece45c;
+  --note-green: #4dbd79;
+  --note-blue: #5c9df5;
+  --note-purple: #b98af2;
 }
 
 /* Red-weak and green-weak: fold vermilion, call blue, all-in magenta; success blue, danger orange; online blue; the chips that

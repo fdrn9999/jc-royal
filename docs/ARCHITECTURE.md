@@ -104,7 +104,7 @@
 | 정책(버전으로 쌓고 최신 행이 현재 정책) | `refill_policies`, `bot_policies`, `time_bank_policies`, `social_policies`, `referral_policies` |
 | 무료 칩·봇·추천 | `refill_claims`, `bot_fund`, `bot_profiles`, `bot_events`, `referral_codes`, `referrals` |
 | 토너먼트 | `tournament_templates`, `tournaments`, `tournament_entries` |
-| 커뮤니티·소셜 | `posts`, `post_hands`, `comments`, `messages`, `friendships`, `user_blocks`, `direct_messages`, `reports`, `report_events` |
+| 커뮤니티·소셜 | `posts`, `post_hands`, `comments`, `messages`, `friendships`, `user_blocks`, `player_notes`(다른 플레이어에 대한 내 메모·색, 본인만), `direct_messages`, `reports`, `report_events` |
 | 아카데미·업적·도전과제 | `academy_progress`, `academy_gto_progress`(고급 GTO 진도), `user_badges`(아카데미 배지와 `play:` 업적), `academy_stats`, `challenge_completions`(일일·주간 도전과제 완료, 회원·코드·기간마다 한 행) |
 | 알림·실시간 | `notifications`(알림함), `notification_settings`, `notification_consents`, `push_subscriptions`, `notification_events`(푸시 큐), `realtime_outbox`(놓치면 안 되는 실시간 이벤트) |
 | 운영 | `admin_audit_log`, `admin_permissions`, `admin_notes`, `service_notices`, `maintenance_windows`, `ops_metrics`, `ops_alerts`·`ops_events`·`ops_watch`(지속 운영 경고·기록·매분 점검), `table_chips`·`ledger_watch`·`ledger_unlike`(원장이 말하는 테이블별 칩, 어디까지 맞춰 봤는지, 원장과 다른 착석), `active_days`, `daily_stats`, `rate_limits` |
