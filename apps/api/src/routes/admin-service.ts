@@ -40,6 +40,8 @@ const NoticeFields = {
 };
 const NoticeCreateSchema = z.object({
   ...NoticeFields,
+  /** The notice's id, made by the page when its form opens: a create sent again with it is the same notice. */
+  id: z.uuid().optional(),
   /** Also pin it on the board right away (Korean first, English below). */
   postToBoard: z.boolean().optional(),
   /** Also send it to every member's inbox right away, in their language. */
@@ -104,27 +106,78 @@ function checkMaintenanceWindow(startsAt: number, endsAt: number, now: number) {
   if (startsAt - now > MAX_LEAD_MS) fail(400, 'bad_request', 'maintenance can be planned at most 90 days ahead');
 }
 
+/** A notice as it stands, with what its creation recorded: the board post, the send and how many messages went out. */
+interface StoredNotice {
+  id: string;
+  kind: string;
+  title_ko: string;
+  title_en: string;
+  body_ko: string | null;
+  body_en: string | null;
+  starts_at: number;
+  ends_at: number | null;
+  created_at: number;
+  deleted_at: number | null;
+  post_id: string | null;
+  batch_id: string | null;
+  sent: number;
+}
+
+/**
+ * What the create did is read from its audit row, written in the same batch: the messages themselves go with the
+ * members who leave, so counting them later would give another answer than the first one.
+ */
+const storedNotice = (db: D1Database, id: string) =>
+  db
+    .prepare(
+      `SELECT n.id, n.kind, n.title_ko, n.title_en, n.body_ko, n.body_en, n.starts_at, n.ends_at, n.created_at, n.deleted_at,
+              json_extract(a.detail, '$.postId') AS post_id, json_extract(a.detail, '$.batchId') AS batch_id,
+              COALESCE(json_extract(a.detail, '$.sent'), 0) AS sent
+       FROM service_notices n
+       LEFT JOIN admin_audit_log a ON a.target_type = 'notice' AND a.target_id = n.id AND a.action = 'service.notice.create' AND a.outcome = 'ok'
+       WHERE n.id = ?1`,
+    )
+    .bind(id)
+    .first<StoredNotice>();
+
+/** Whether the notice is still what this create asked for: then the create only came a second time. */
+const isSameNotice = (n: StoredNotice, body: z.infer<typeof NoticeCreateSchema>) =>
+  n.deleted_at === null &&
+  n.kind === body.kind &&
+  n.title_ko === body.titleKo &&
+  n.title_en === body.titleEn &&
+  n.body_ko === body.bodyKo &&
+  n.body_en === body.bodyEn &&
+  n.starts_at === Math.max(body.startsAt ?? n.created_at, n.created_at) &&
+  n.ends_at === (body.endsAt ?? null) &&
+  !!n.post_id === !!body.postToBoard &&
+  !!n.batch_id === !!body.sendInbox;
+
+/** The answer to a create, the same however often it comes. */
+const createdNotice = (n: StoredNotice) => ({ id: n.id, postId: n.post_id, batchId: n.sent ? n.batch_id : null, sent: n.sent });
+
 /**
  * A notice or a maintenance window changes: `change`, the one statement that changes it, in a batch with what tells every
  * page to read GET /api/service/status again (`service.changed`), unless it holds the `rev` the change leaves already,
  * after a random wait sized like an announcement to every member (spreadFor), so the reads come at a steady rate. The
  * event's outbox row is written right after the change (IF_CHANGED), with that `rev` read in the batch, so it is there
  * exactly when the change is, whatever happens after the commit; it is sent at once, in the background, and a hub that
- * misses it is sent it again. `record`: the change's audit row, right after it in the same batch. Returns the change's
- * result.
+ * misses it is sent it again. `record`: the change's audit row, right after it in the same batch; `before`: what is
+ * written with it, first. Returns the change's result.
  */
-async function changeService(c: Context<AppEnv>, change: D1PreparedStatement, now: number, record?: AuditRecord): Promise<D1Result> {
+async function changeService(c: Context<AppEnv>, change: D1PreparedStatement, now: number, record?: AuditRecord, before: D1PreparedStatement[] = []): Promise<D1Result> {
   const db = c.env.DB;
   const members = await db.prepare(`SELECT COUNT(*) AS n FROM users WHERE status = 'active' AND is_bot = 0`).first<{ n: number }>();
   const spreadMs = spreadFor(Number(members?.n ?? 0));
   const told = outboxToAll({ scope: 'service', type: 'service.changed', payload: { rev: 0, spreadMs } }, now);
   const results = await db.batch([
+    ...before,
     change,
     ...(record ? [auditStatement(c, record).statement] : []),
     realtimeOutboxStatement(db, told, IF_CHANGED, { path: '$.payload.rev', sql: SERVICE_REV_SQL }),
     db.prepare(`SELECT ${SERVICE_REV_SQL} AS rev`),
   ]);
-  const done = results[0]!;
+  const done = results[before.length]!;
   // A change with RETURNING is told by its rows.
   if (done.meta.changes || done.results.length) {
     if (record) c.set('audited', true);
@@ -171,48 +224,76 @@ export const adminServiceRoutes = new Hono<AppEnv>()
   })
   .post('/service/notices', async (c) => {
     const body = await parseBody(c, NoticeCreateSchema);
+    const db = c.env.DB;
+    // A create sent again is answered before its times are judged by the clock: the notice may have run out since.
+    const posted = body.id ? await storedNotice(db, body.id) : null;
+    if (posted) {
+      if (!isSameNotice(posted, body)) fail(409, 'conflict', 'this notice was already posted');
+      return c.json(createdNotice(posted), 201);
+    }
     const now = Date.now();
     const startsAt = Math.max(body.startsAt ?? now, now);
     checkNoticeWindow(startsAt, body.endsAt, now);
     const me = c.var.user!.id;
-    const id = crypto.randomUUID();
-    let postId: string | null = null;
-    if (body.postToBoard) {
-      postId = crypto.randomUUID();
-      await c.var.db.insert(schema.posts).values({ id: postId, authorId: me, title: body.titleKo, body: boardBody(body), isNotice: true });
+    const id = body.id ?? crypto.randomUUID();
+    // Everything is written in one batch, or nothing: the board post and the messages first, only while there is no
+    // notice with this id, so a create sent again writes none of it a second time.
+    const before: D1PreparedStatement[] = [];
+    const postId = body.postToBoard ? crypto.randomUUID() : null;
+    if (postId) {
+      before.push(
+        db
+          .prepare(
+            `INSERT INTO posts (id, author_id, title, body, is_notice, created_at, updated_at)
+             SELECT ?1, ?2, ?3, ?4, 1, ?5, ?5 WHERE NOT EXISTS (SELECT 1 FROM service_notices WHERE id = ?6)`,
+          )
+          .bind(postId, me, body.titleKo, boardBody(body), now, id),
+      );
     }
-    await changeService(
-      c,
-      c.env.DB.prepare(
-        `INSERT INTO service_notices (id, kind, title_ko, title_en, body_ko, body_en, starts_at, ends_at, post_id, created_by, created_at, updated_at)
-         VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10, ?11, ?11)`,
-      ).bind(id, body.kind, body.titleKo, body.titleEn, body.bodyKo, body.bodyEn, startsAt, body.endsAt ?? null, postId, me, now),
-      now,
-    );
-    let sent = 0;
-    let batchId: string | null = null;
+    let told: ReturnType<typeof outboxToAll> | null = null;
     if (body.sendInbox) {
-      // One statement for every member, each in their own language (the inbox lists it as one send).
-      batchId = crypto.randomUUID();
       // Every member gets one: one event for every page, each reading its count after its own wait (no row per member
       // here), its outbox row written with the messages (none when there was no member). The wait is sized from the
       // members counted just before.
-      const members = await c.env.DB.prepare(`SELECT COUNT(*) AS n FROM users WHERE status = 'active' AND is_bot = 0`).first<{ n: number }>();
-      const told = outboxToAll({ scope: 'service', type: 'inbox.broadcast', payload: { spreadMs: spreadFor(Number(members?.n ?? 0)) } }, now);
-      const [r] = await c.env.DB.batch([
-        c.env.DB.prepare(
-          `INSERT INTO messages (id, user_id, category, title, body, sender_id, batch_id, created_at)
-           SELECT lower(hex(randomblob(16))), id, 'notice', CASE WHEN locale = 'en' THEN ?1 ELSE ?2 END,
-                  CASE WHEN locale = 'en' THEN ?3 ELSE ?4 END, ?5, ?6, ?7
-           FROM users WHERE status = 'active' AND is_bot = 0`,
-        ).bind(body.titleEn, body.titleKo, body.bodyEn ?? body.titleEn, body.bodyKo ?? body.titleKo, me, batchId, now),
-        realtimeOutboxStatement(c.env.DB, told, IF_CHANGED),
-      ]);
-      sent = r!.meta.changes ?? 0;
-      if (sent) realtimeOutboxSend(c, [told]);
+      const members = await db.prepare(`SELECT COUNT(*) AS n FROM users WHERE status = 'active' AND is_bot = 0`).first<{ n: number }>();
+      told = outboxToAll({ scope: 'service', type: 'inbox.broadcast', payload: { spreadMs: spreadFor(Number(members?.n ?? 0)) } }, now);
+      before.push(
+        // One statement for every member, each in their own language (the inbox lists it as one send, named by the notice).
+        db
+          .prepare(
+            `INSERT INTO messages (id, user_id, category, title, body, sender_id, batch_id, created_at)
+             SELECT lower(hex(randomblob(16))), id, 'notice', CASE WHEN locale = 'en' THEN ?1 ELSE ?2 END,
+                    CASE WHEN locale = 'en' THEN ?3 ELSE ?4 END, ?5, ?6, ?7
+             FROM users WHERE status = 'active' AND is_bot = 0 AND NOT EXISTS (SELECT 1 FROM service_notices WHERE id = ?6)`,
+          )
+          .bind(body.titleEn, body.titleKo, body.bodyEn ?? body.titleEn, body.bodyKo ?? body.titleKo, me, id, now),
+        realtimeOutboxStatement(db, told, IF_CHANGED),
+      );
     }
-    await audit(c, 'service.notice.create', { type: 'notice', id }, { kind: body.kind, titleKo: body.titleKo, startsAt, endsAt: body.endsAt ?? null, postId, batchId, sent });
-    return c.json({ id, postId, batchId, sent }, 201);
+    const made = await changeService(
+      c,
+      db
+        .prepare(
+          `INSERT INTO service_notices (id, kind, title_ko, title_en, body_ko, body_en, starts_at, ends_at, post_id, created_by, created_at, updated_at)
+           VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10, ?11, ?11) ON CONFLICT (id) DO NOTHING`,
+        )
+        .bind(id, body.kind, body.titleKo, body.titleEn, body.bodyKo, body.bodyEn, startsAt, body.endsAt ?? null, postId, me, now),
+      now,
+      {
+        action: 'service.notice.create',
+        target: { type: 'notice', id },
+        detail: { kind: body.kind, titleKo: body.titleKo, startsAt, endsAt: body.endsAt ?? null, postId, batchId: told && id, sent: 0 },
+        fills: told ? [{ path: '$.sent', sql: 'SELECT COUNT(*) FROM messages WHERE batch_id = ?', params: [id] }] : [],
+      },
+      before,
+    );
+    const n = (await storedNotice(db, id))!;
+    if (made.meta.changes) {
+      if (told && n.sent) realtimeOutboxSend(c, [told]);
+    } else if (!isSameNotice(n, body)) {
+      fail(409, 'conflict', 'this notice was already posted');
+    }
+    return c.json(createdNotice(n), 201);
   })
   .patch('/service/notices/:id', async (c) => {
     const id = c.req.param('id');
@@ -232,9 +313,13 @@ export const adminServiceRoutes = new Hono<AppEnv>()
       startsAt,
       endsAt,
     };
-    await changeService(
+    // An ended notice stays ended: an edit opened before it was taken down does not put it back.
+    const r = await changeService(
       c,
-      c.env.DB.prepare(`UPDATE service_notices SET kind = ?2, title_ko = ?3, title_en = ?4, body_ko = ?5, body_en = ?6, starts_at = ?7, ends_at = ?8, updated_at = ?9 WHERE id = ?1`).bind(
+      c.env.DB.prepare(
+        `UPDATE service_notices SET kind = ?2, title_ko = ?3, title_en = ?4, body_ko = ?5, body_en = ?6, starts_at = ?7, ends_at = ?8, updated_at = ?9
+         WHERE id = ?1 AND deleted_at IS NULL AND (ends_at IS NULL OR ends_at > ?9)`,
+      ).bind(
         id,
         next.kind,
         next.titleKo,
@@ -252,6 +337,7 @@ export const adminServiceRoutes = new Hono<AppEnv>()
         detail: { before: { titleKo: n.titleKo, startsAt: n.startsAt, endsAt: n.endsAt, kind: n.kind }, after: { titleKo: next.titleKo, startsAt, endsAt, kind: next.kind } },
       },
     );
+    if (!r.meta.changes) fail(409, 'conflict', 'this notice has already ended');
     // The board post written with it follows the edit; an inbox message already sent stays as it was.
     if (n.postId) await c.var.db.update(schema.posts).set({ title: next.titleKo, body: boardBody(next), updatedAt: now }).where(eq(schema.posts.id, n.postId));
     return c.json({ ok: true });

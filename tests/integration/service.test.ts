@@ -143,6 +143,69 @@ describe('service notices', () => {
     expect(await audits('service.notice.delete', later.id)).toHaveLength(1);
   });
 
+  it('a create sent again, its first answer lost, is the same notice: one notice, one board post, one message each', async () => {
+    const reader = await newUser();
+    const body = { id: crypto.randomUUID(), kind: 'general', titleKo: '한 번만 올릴 공지', titleEn: 'Posted only once', postToBoard: true, sendInbox: true };
+    const first = await notice(body);
+    expect(first).toMatchObject({ id: body.id, sent: expect.any(Number) });
+    expect(first.sent).toBeGreaterThan(0);
+
+    const again = await admin.post(N, body);
+    expect(again.status, JSON.stringify(again.body)).toBe(201);
+    expect(again.body).toEqual(first);
+    // The same form with other words is not that notice, and it is not a second one either.
+    const other = await admin.post(N, { ...body, titleKo: '다른 제목' });
+    expect(other.status, JSON.stringify(other.body)).toBe(409);
+    expect(other.body.error.message).toBe('this notice was already posted');
+
+    const count = async (sql: string) => (await d1<{ n: number }>(`SELECT COUNT(*) AS n FROM ${sql}`))[0]!.n;
+    expect(await count(`service_notices WHERE title_en = 'Posted only once'`)).toBe(1);
+    expect(await count(`posts WHERE title IN ('한 번만 올릴 공지', '다른 제목')`)).toBe(1);
+    expect(((await reader.client.get('/api/messages')).body as { title: string }[]).filter((m) => m.title === '한 번만 올릴 공지')).toHaveLength(1);
+    const made = await audits('service.notice.create', body.id);
+    expect(made).toHaveLength(1);
+    expect(JSON.parse(made[0]!.detail!)).toMatchObject({ titleKo: '한 번만 올릴 공지', postId: first.postId, batchId: first.batchId, sent: first.sent });
+  });
+
+  it('a create sent again answers what the first one did, also after a member it was sent to has left', async () => {
+    const leaver = await newUser();
+    const body = { id: crypto.randomUUID(), kind: 'general', titleKo: '떠난 회원도 받은 공지', titleEn: 'Sent to a member who left', sendInbox: true };
+    const first = await notice(body);
+    expect((await leaver.client.post('/api/auth/me/delete', { password: PASSWORD })).status).toBe(200);
+    expect((await d1<{ n: number }>(`SELECT COUNT(*) AS n FROM messages WHERE batch_id = '${body.id}'`))[0]!.n).toBe(first.sent - 1);
+
+    const again = await admin.post(N, body);
+    expect(again.status, JSON.stringify(again.body)).toBe(201);
+    expect(again.body).toEqual(first);
+  });
+
+  it('a create sent again after the notice has run out is still that notice; a new one may not end in the past', async () => {
+    const body = { id: crypto.randomUUID(), kind: 'general', titleKo: '곧 끝날 공지', titleEn: 'Over in a moment', endsAt: Date.now() + 2000 };
+    const first = await notice(body);
+    await pause(body.endsAt - Date.now() + 100);
+
+    const again = await admin.post(N, body);
+    expect(again.status, JSON.stringify(again.body)).toBe(201);
+    expect(again.body).toEqual(first);
+    expect((await admin.post(N, { ...body, id: crypto.randomUUID() })).status).toBe(400);
+    expect(await audits('service.notice.create', body.id)).toHaveLength(1);
+  });
+
+  it('an edit saved after the notice was taken down does not put it back', async () => {
+    const reader = await newUser();
+    const n = await notice({ kind: 'general', titleKo: '내릴 공지', titleEn: 'Notice to take down', postToBoard: true });
+    expect((await admin.post(`${N}/${n.id}/end`)).status).toBe(200);
+
+    // What the console's form sends: every field as it stood when the form was opened, this one with no end.
+    const late = await admin.patch(`${N}/${n.id}`, { kind: 'general', titleKo: '늦게 저장한 제목', titleEn: 'Saved late', bodyKo: '', bodyEn: '', endsAt: null });
+    expect(late.status, JSON.stringify(late.body)).toBe(409);
+    expect(late.body.error.message).toBe('this notice has already ended');
+    expect((await status()).notices.map((x: { id: string }) => x.id)).not.toContain(n.id);
+    expect((await admin.get(`${N}?status=ended`)).body.items).toEqual(expect.arrayContaining([expect.objectContaining({ id: n.id, state: 'ended', titleKo: '내릴 공지' })]));
+    expect(JSON.stringify((await reader.client.get(`/api/board/posts/${n.postId}`)).body)).not.toContain('늦게 저장한 제목');
+    expect(await audits('service.notice.update', n.id)).toHaveLength(0);
+  });
+
   it('a new urgent notice is never crowded out by older ones; when the list is cut, the page is told when to ask again', async () => {
     // Twenty general notices already showing (the first ends in an hour), then an urgent one.
     const endsAt = Date.now() + HOUR;
