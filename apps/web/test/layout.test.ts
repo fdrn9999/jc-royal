@@ -280,6 +280,21 @@ describe('table layout: every seat, bet and the board in a place of its own', ()
     expect(astray(plan, p)).toEqual([]);
   });
 
+  it('where nothing fits, keeps every bet on the screen: past its edge the amount cannot be read', () => {
+    // Nine seats on a small phone upright: no way fits, and the room past the table's edge cost a bet no more than a
+    // neighbour's room did. At 360×640 the bet of the seat at the right edge lay up to 14px past the screen, at 320×568
+    // up to 45px. The table keeps 8px to the screen's edge.
+    const past: string[] = [];
+    for (const w of [304, 344, 359, 374]) {
+      for (let h = 240; h <= 560; h += 40) {
+        const p = input(9, { footer: true });
+        const plan = planTable(w, h, p, SMALL);
+        for (const x of parts(plan, p)) if (x.name.startsWith('bet-') && (x.l < -8 || x.r > plan.w + 8)) past.push(`${w}×${h} ${x.name} ${Math.round(x.l)}..${Math.round(x.r)}`);
+      }
+    }
+    expect(past).toEqual([]);
+  });
+
   it('where nothing fits, draws the pot beside a bet that lies in its row, still over the board', () => {
     // A 320×568 phone upright, waiting: the six-seat table has 312×320 (the dock's room is kept for the raise panel). The
     // bet of the seat over the pot has its place right of it, 30px into the room of a five-digit pot; after the flop
@@ -349,13 +364,13 @@ describe('table layout with the text larger: the seats are sized in rem', () => 
     expect(cost(plan, 1.25)).toBeLessThan(big.overlap);
   });
 
-  it('counts the bets a plan leaves off the table, not only its seats', () => {
-    // Nine seats on a 667×375 phone on its side at 125%: the table has 393×311. Laid out for 125%, two bets lie off the
-    // table (one drawn 47px past the screen) and the board over a seat's name; laid out for 16px, the seats drawn 25%
-    // larger crowd each other a little more but leave the board and the bets clear (TEST_REPORT).
+  it('counts what the bets of a plan lie over, not only its seats', () => {
+    // Nine seats on a 667×375 phone on its side at 125%: the table has 393×311. Laid out for 125%, nearly every bet
+    // lies on a seat and the board on two of them; laid out for 16px, the seats drawn 25% larger crowd each other a
+    // little more but leave the board and nearly every bet clear (TEST_REPORT).
     const lay = at(393, 311, 9, true);
     const big = lay(1.25);
-    expect(big.bets.some((b) => b.x < 0 || b.x > big.w)).toBe(true);
+    expect(big.overlap).toBeGreaterThan(drawnOver(big, 1).all);
     const plan = planForText(1.25, lay);
     expect(unit(plan)).toBeCloseTo(1);
     expect(drawnOver(plan, 1.25).all).toBeGreaterThan(drawnOver(big, 1).all);

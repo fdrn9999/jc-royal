@@ -474,9 +474,11 @@ type Bets = 'firm' | 'strict' | 'loose' | 'kept';
 /**
  * Where nothing fits (planTable's last resort), what a bet lying over the board's cards costs, times what it covers:
  * the board comes before the bets, so a bet lies on a seat's room (its own first) rather than on the cards, and astray
- * costs more yet. What fits costs nothing either way.
+ * costs more yet. Past the table's edge costs less than the cards and more than a seat's room: on a phone that is past
+ * the screen, where the amount cannot be read. What fits costs nothing either way.
  */
-const BOARD = 4;
+const BOARD = 8;
+const EDGE = 3;
 
 /**
  * What of the block no bet lies on: the board's cards apart from the rest of the room kept (the pot's row middle and
@@ -528,7 +530,7 @@ function placeBets(w: number, h: number, p: PlanInput, q: Placed, s: Parts, quic
     };
     // What a spot lies over, counted until it reaches `bound`.
     const over = (c: Box, bound: number) => {
-      let o = outside(c, w, h);
+      let o = EDGE * outside(c, w, h);
       for (const z of kept) o += hit(c, z);
       for (const z of cards) o += BOARD * hit(c, z);
       for (const z of q.rects) if (o < bound) o += hit(c, z);
