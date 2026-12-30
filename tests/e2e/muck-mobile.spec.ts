@@ -55,7 +55,7 @@ test('mobile: a losing showdown hand stays face down for the other player only, 
   await expect(a.page.getByTestId('settings-automuck')).toHaveCount(0);
   await expect(a.page.getByText(/자동 머크|auto-muck/i)).toHaveCount(0);
   expect(await widerThanDevice(a.page)).toBe(false);
-  await a.page.getByRole('dialog').getByRole('button', { name: 'close' }).tap();
+  await a.page.getByRole('dialog').getByRole('button', { name: '닫기' }).tap();
   await expect(a.page.getByRole('dialog')).toHaveCount(0);
 
   await b.page.goto('/table/e2e-muck?sit=1');

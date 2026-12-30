@@ -2,6 +2,7 @@ import { expect, type Page } from '@playwright/test';
 import { sql } from './analytics-helpers';
 import { idOf, seedHands } from './hand-review-seed';
 import { signUp, test } from './helpers';
+import { hold, settle, tapPush } from './stale-helpers';
 
 const HOUR = 3_600_000;
 
@@ -12,15 +13,19 @@ function seedMany(hero: string, villain: string, n: number) {
   const hands = Array.from({ length: n }, (_, i) => ({ id: `${key}-${String(i).padStart(2, '0')}`, at: now - (i + 1) * HOUR, pos: i % 5 === 4 ? 'BB' : 'BTN', net: i % 2 ? 20 : -10 }));
   const player = (h: string, user: string, seat: number, pos: string, net: number, at: number) =>
     `('${h}', '${user}', ${seat}, '["Ah","5d"]', 1000, ${1000 + net}, ${net}, ${net > 0 ? 40 : 0}, NULL, NULL, NULL, 0, ${at}, '${pos}', 0, 0, 0, ${net > 0 ? 40 : 0})`;
-  sql(
-    `INSERT INTO tables (id, name, max_seats, small_blind, big_blind, min_buy_in, max_buy_in, status, room_type) VALUES ('${key}', 'E2E Hand Return', 2, 5, 10, 100, 1000, 'closed', 'official');` +
+  sql(`INSERT INTO tables (id, name, max_seats, small_blind, big_blind, min_buy_in, max_buy_in, status, room_type) VALUES ('${key}', 'E2E Hand Return', 2, 5, 10, 100, 1000, 'closed', 'official');`);
+  // In parts: the statement goes on the command line, which Windows ends at 32,767 characters.
+  for (let from = 0; from < n; from += 50) {
+    const part = hands.slice(from, from + 50);
+    sql(
       `INSERT INTO hands (id, table_id, hand_number, started_at, ended_at, board, pot_total, engine_version, event_log) VALUES ` +
-      hands.map((h, i) => `('${h.id}', '${key}', ${i + 1}, ${h.at - 60_000}, ${h.at}, '["2c","3d","4h","5s","6c"]', 40, 'e2e', '{"actions":[]}')`).join(', ') +
-      ';' +
-      `INSERT INTO hand_players (hand_id, user_id, seat_index, hole_cards, stack_start, stack_end, net, won, rank_class, rank_value, best_five, went_to_showdown, ended_at, position, vpip, pfr, saw_flop, pot_won) VALUES ` +
-      hands.flatMap((h) => [player(h.id, hero, 0, h.pos, h.net, h.at), player(h.id, villain, 1, h.pos === 'BB' ? 'BTN' : 'BB', -h.net, h.at)]).join(', ') +
-      ';',
-  );
+        part.map((h, i) => `('${h.id}', '${key}', ${from + i + 1}, ${h.at - 60_000}, ${h.at}, '["2c","3d","4h","5s","6c"]', 40, 'e2e', '{"actions":[]}')`).join(', ') +
+        ';' +
+        `INSERT INTO hand_players (hand_id, user_id, seat_index, hole_cards, stack_start, stack_end, net, won, rank_class, rank_value, best_five, went_to_showdown, ended_at, position, vpip, pfr, saw_flop, pot_won) VALUES ` +
+        part.flatMap((h) => [player(h.id, hero, 0, h.pos, h.net, h.at), player(h.id, villain, 1, h.pos === 'BB' ? 'BTN' : 'BB', -h.net, h.at)]).join(', ') +
+        ';',
+    );
+  }
   return hands;
 }
 
@@ -76,6 +81,32 @@ test('hand list → a hand → back: the same filter, as many hands as were load
   // Opened directly (a shared address), back goes to My Page's play history.
   await page.goto(`/me/hands/${pick.id}`);
   await expect(page.getByTestId('hand-back')).toHaveAttribute('href', '/me?tab=history');
+});
+
+test('a hand list longer than one answer of the server (100) comes back whole, too', async ({ browser }) => {
+  const a = await signUp(browser);
+  const b = await signUp(browser);
+  const hands = seedMany(await idOf(a.page), await idOf(b.page), 125);
+  const page = a.page;
+  await page.goto('/me/hands');
+  const rows = page.getByTestId('hand-row');
+  for (let n = 20; n < hands.length; n += 20) {
+    await expect(rows).toHaveCount(n);
+    await page.getByTestId('hands-more').click();
+  }
+  await expect(rows).toHaveCount(hands.length);
+  await expect(page.getByTestId('hands-more')).toHaveCount(0);
+
+  const row = page.locator(`[data-testid=hand-row][data-hand="${hands[119]!.id}"]`);
+  await row.evaluate((el) => el.scrollIntoView({ block: 'center' }));
+  const y = await scrollY(page);
+  await row.getByRole('link').click();
+  await expect(page).toHaveURL(`/me/hands/${hands[119]!.id}`);
+  await page.getByTestId('hand-back').click();
+  await expect(rows).toHaveCount(hands.length);
+  await expect.poll(() => scrollY(page)).toBe(y);
+  await expect(row).toBeInViewport();
+  await expect(page.getByTestId('hands-more')).toHaveCount(0);
 });
 
 test('a hand → the lesson or practice it points to → back: the hand again; a lesson opened directly goes back to the Academy', async ({ browser }) => {
@@ -139,4 +170,91 @@ test('a hand → its pot-odds study topic → a step on → back: the hand again
   await page.goto('/academy/practice/free');
   await expect(page.getByTestId('free-back')).toHaveText('← 아카데미');
   await expect(page.getByTestId('free-back')).toHaveAttribute('href', '/academy/practice');
+});
+
+/** A member with 30 hands (24 on the button, 6 from the big blind) whose next page of the button's hands is asked for and held. */
+async function buttonPageHeld(browser: Parameters<typeof signUp>[0]) {
+  const a = await signUp(browser);
+  const b = await signUp(browser);
+  const hands = seedMany(await idOf(a.page), await idOf(b.page), 30);
+  const page = a.page;
+  await page.goto('/me/hands?position=BTN');
+  const rows = page.getByTestId('hand-row');
+  await expect(rows).toHaveCount(20);
+  const held = await hold(page, (r) => /[?&]before=/.test(r.url()) && r.url().includes('position=BTN'));
+  await page.getByTestId('hands-more').click();
+  await expect.poll(() => held.asked.length).toBe(1);
+  return { page, hands, rows, held, shownIds: () => rows.evaluateAll((all) => all.map((x) => x.getAttribute('data-hand'))) };
+}
+
+test('hand list: a page asked for under one filter never joins the list of the next filter', async ({ browser }) => {
+  const { page, hands, rows, held, shownIds } = await buttonPageHeld(browser);
+  const bb = hands.filter((h) => h.pos === 'BB').map((h) => h.id);
+  await page.getByTestId('hands-position').selectOption('BB');
+  await expect(rows).toHaveCount(bb.length);
+  held.release();
+  await settle(page);
+  expect(await shownIds()).toEqual(bb);
+  await expect(page.getByTestId('hands-more')).toHaveCount(0);
+});
+
+test('hand list: a page that fails after the filter changed says nothing about the new list', async ({ browser }) => {
+  const { page, rows, held } = await buttonPageHeld(browser);
+  await page.getByTestId('hands-position').selectOption('BB');
+  await expect(rows).toHaveCount(6);
+  held.release(500);
+  await settle(page);
+  await expect(page.getByRole('alert')).toHaveCount(0);
+  await expect(rows).toHaveCount(6);
+});
+
+test('hand list: "more" of the new filter works while the old one’s page is still out, and stays its own', async ({ browser }) => {
+  const { page, hands, rows, held, shownIds } = await buttonPageHeld(browser);
+  const more = page.getByTestId('hands-more');
+  await page.getByTestId('hands-position').selectOption('');
+  await expect(page.getByTestId('hands-list')).toBeVisible();
+  await expect.poll(shownIds).toEqual(hands.slice(0, 20).map((h) => h.id));
+  await expect(more).toBeEnabled();
+
+  const next = await hold(page, (r) => /[?&]before=/.test(r.url()) && !r.url().includes('position='));
+  await more.click();
+  await expect.poll(() => next.asked.length).toBe(1);
+  held.release();
+  await settle(page);
+  // Still waiting for its own page: the old one neither joined the list nor freed the button for a second request.
+  await expect(more).toBeDisabled();
+  await expect(rows).toHaveCount(20);
+  next.release();
+  await expect.poll(shownIds).toEqual(hands.map((h) => h.id));
+  await expect(more).toHaveCount(0);
+  expect(next.asked).toHaveLength(1);
+});
+
+test('hand page: from one hand to another in place, the first is gone at once', async ({ browser }) => {
+  const a = await signUp(browser);
+  const b = await signUp(browser);
+  const ids = seedHands(await idOf(a.page), await idOf(b.page));
+  const page = a.page;
+  const back = page.getByTestId('hand-back');
+  await page.goto(`/me/hands/${ids.A}`);
+  await expect(page.getByRole('heading', { name: '핸드 #1 기록' })).toBeVisible();
+
+  const held = await hold(page, (r) => r.url().endsWith(`/api/me/hands/${ids.B}`));
+  await tapPush(page, `/me/hands/${ids.B}`);
+  await expect.poll(() => held.asked.length).toBe(1);
+  await expect(page).toHaveURL(`/me/hands/${ids.B}`);
+  await expect(back).toHaveCount(0);
+  held.release();
+  await expect(page.getByRole('heading', { name: '핸드 #2 기록' })).toBeVisible();
+});
+
+test('hand page: from a hand that is gone to one that is there in place, the second is shown', async ({ browser }) => {
+  const a = await signUp(browser);
+  const b = await signUp(browser);
+  const ids = seedHands(await idOf(a.page), await idOf(b.page));
+  await a.page.goto('/me/hands/no-such-hand');
+  await expect(a.page.getByText('페이지를 찾을 수 없습니다.')).toBeVisible();
+  await tapPush(a.page, `/me/hands/${ids.A}`);
+  await expect(a.page).toHaveURL(`/me/hands/${ids.A}`);
+  await expect(a.page.getByRole('heading', { name: '핸드 #1 기록' })).toBeVisible();
 });

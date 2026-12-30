@@ -266,13 +266,17 @@ export function TournamentsPage() {
   const [creating, setCreating] = useState(false);
   const [joining, setJoining] = useState(false);
   const seq = useRef(0);
+  // Which list is on screen: a new one with each tab change or retry, the same one through its quiet refreshes.
+  const listed = useRef(0);
 
   const load = useCallback(
     async (quiet = false) => {
       const mine = ++seq.current;
       if (!quiet) {
+        listed.current++;
         setData(null);
         setError(false);
+        setLoadingMore(false);
       }
       try {
         const r = await api<ListDto>(`/api/tournaments?status=${tab}&limit=${PAGE}`);
@@ -294,15 +298,18 @@ export function TournamentsPage() {
 
   async function more() {
     if (!data) return;
+    // The next page belongs to the list it was asked for: neither it nor its error reaches another one.
+    const asked = listed.current;
     setLoadingMore(true);
     try {
       const r = await api<ListDto>(`/api/tournaments?status=${tab}&limit=${PAGE}&offset=${data.tournaments.length}`);
+      if (asked !== listed.current) return;
       setData((d) => (d ? { ...d, hasMore: r.hasMore, tournaments: [...d.tournaments, ...r.tournaments.filter((x) => !d.tournaments.some((y) => y.id === x.id))] } : d));
       setError(false);
     } catch {
-      setError(true);
+      if (asked === listed.current) setError(true);
     } finally {
-      setLoadingMore(false);
+      if (asked === listed.current) setLoadingMore(false);
     }
   }
 
@@ -673,6 +680,12 @@ function InviteFriends({ id, open, onClose }: { id: string; open: boolean; onClo
 
 export function TournamentPage() {
   const { id = '' } = useParams();
+  // A tapped push or the browser's history goes from one tournament to another in place: the one left, its buttons, its
+  // join code, who was invited to it and its late answers never show in the other.
+  return <Tournament key={id} id={id} />;
+}
+
+function Tournament({ id }: { id: string }) {
   const { t, err, locale } = useI18n();
   const tr = useTn();
   const nav = useNavigate();
@@ -1066,8 +1079,7 @@ export function TournamentPage() {
           </ol>
         </Panel>
       </div>
-      {/* Keyed by the tournament: who was invited here is not who was invited to another one opened from this page. */}
-      <InviteFriends key={id} id={id} open={inviting} onClose={() => setInviting(false)} />
+      <InviteFriends id={id} open={inviting} onClose={() => setInviting(false)} />
       <Modal
         open={cancelling}
         onClose={() => setCancelling(false)}

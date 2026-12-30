@@ -410,7 +410,7 @@ function ModuleView({ id }: { id: GtoModuleId }) {
           Module {moduleNo(id)} / {GTO_MODULES.length}
           {moduleDone(p, id) && <span className="ml-2 inline-flex items-center gap-1 rounded-full bg-gold-500/20 px-2 py-0.5 text-gold-300"><CheckIcon className="size-3" />{tr(T.done)}</span>}
         </div>
-        <h1 className="font-display text-xl font-bold tracking-[0.04em] text-gold-300 sm:text-2xl">{tr(m.title)}</h1>
+        <h1 className="text-xl font-bold text-gold-300 sm:text-2xl">{tr(m.title)}</h1>
         <ol className="flex gap-1.5" aria-label={tr(T.step)}>
           {Array.from({ length: total }, (_, i) => (
             <li key={i} className="min-w-0 flex-1">

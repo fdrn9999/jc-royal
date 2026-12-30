@@ -11,7 +11,9 @@ import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 import { Client, PASSWORD, signupBody, uniq, WEB_ORIGIN } from '../support/client';
 import { d1 as d1At } from '../support/d1';
 import { ALL_GRANTS, promoteSql } from '../support/grants';
+import { eventually } from '../support/push';
 import { prepareState, root, startWorker, type RunningWorker } from '../support/worker';
+import { TableSocket } from '../support/ws';
 
 const ADMIN_ORIGIN = 'http://localhost:5174';
 const DAY = 24 * 60 * 60_000;
@@ -25,6 +27,7 @@ beforeAll(async () => {
   await prepareState(state, [
     { id: 'it-ops-0', maxSeats: 6, sb: 5, bb: 10, min: 100, max: 1000 },
     { id: 'it-ops-closed', maxSeats: 6, sb: 5, bb: 10, min: 100, max: 1000 },
+    { id: 'it-ops-chips', maxSeats: 6, sb: 5, bb: 10, min: 100, max: 1000 },
   ]);
   own = await startWorker(8819, state);
   where = { base: own.url, state };
@@ -110,8 +113,8 @@ describe('persistent alerts', () => {
     const kept = JSON.stringify([await d1(`SELECT * FROM ops_alerts`), await d1(`SELECT * FROM ops_events`)]);
     for (const secret of [member.me.id, member.me.nickname, member.email]) expect(kept).not.toContain(secret);
 
-    // The seat is settled: the next check ends the alert and says so.
-    await d1(`UPDATE table_sessions SET status = 'closed', cash_out = 100, closed_at = ${Date.now()} WHERE id = 'ops-seat-1'`);
+    // The seat is settled, with no chips left (a cash-out has its ledger row): the next check ends the alert and says so.
+    await d1(`UPDATE table_sessions SET status = 'closed', cash_out = 0, closed_at = ${Date.now()} WHERE id = 'ops-seat-1'`);
     await check();
     expect(await openOf('seated_on_closed')).toBeUndefined();
     const ended = (await alerts('?state=resolved&table=it-ops-closed')).items.find((x) => x.id === a.id)!;
@@ -158,6 +161,66 @@ describe('persistent alerts', () => {
     expect(watch).toMatchObject({ rooms: 1, unanswered: 0, skipped: 0 });
     expect((await alerts('?state=open&table=it-ops-0')).items).toEqual([]);
     await d1(`UPDATE tables SET live_seated = 0 WHERE id = 'it-ops-0'`);
+  });
+
+  it('the chips a room holds and the cash-outs of closed sessions are compared with the ledger: what differs in two checks is one alert, ended when they agree; nothing is corrected', async () => {
+    const table = 'it-ops-chips';
+    const member = await newUser();
+    const ws = await TableSocket.open(member.client, table, { base: where.base });
+    expect(await ws.request({ t: 'sit', seatIndex: 0, buyIn: 300 })).toMatchObject({ t: 'ack' });
+    const seated = (n: number) => eventually(() => d1<{ n: number }>(`SELECT live_seated AS n FROM tables WHERE id = '${table}'`), (r) => r[0]!.n === n);
+    await seated(1);
+    const mine = async () => (await alerts(`?state=open&table=${table}`)).items;
+    const row = (id: string, type: string, amount: number) =>
+      d1(`INSERT INTO chip_ledger (id, user_id, type, amount, balance_after, table_id, idempotency_key) VALUES ('${id}', '${member.me.id}', '${type}', ${amount}, 0, '${table}', '${id}')`);
+    const money = async () => [
+      await d1(`SELECT id, balance FROM users ORDER BY id`),
+      await d1(`SELECT id, amount FROM chip_ledger ORDER BY id`),
+      await d1(`SELECT id, status, buy_in, cash_out FROM table_sessions ORDER BY id`),
+    ];
+
+    // As the room and the ledger have it.
+    await check();
+    await check();
+    expect((await alerts('?state=open')).watch).toMatchObject({ rooms: 1, unanswered: 0 });
+    expect(await mine()).toEqual([]);
+
+    // 50 chips came back from the table by the ledger, and the room still has all 300.
+    await row('ops-extra', 'cash_out', 50);
+    const before = await money();
+    await check();
+    expect(await mine()).toEqual([]);
+    await check();
+    const chips = await mine();
+    expect(chips).toHaveLength(1);
+    expect(chips[0]).toMatchObject({ code: 'ledger_mismatch', severity: 'error', detail: { ledger: 250, room: 300 } });
+    await check();
+    expect((await mine()).map((a) => a.id)).toEqual([chips[0]!.id]);
+    expect(await money()).toEqual(before);
+    // A row that puts it right.
+    await row('ops-extra-back', 'reconcile', -50);
+    await check();
+    expect(await mine()).toEqual([]);
+
+    // The member leaves with the 300; then the session says 400, which its ledger row does not.
+    expect(await ws.request({ t: 'leave' })).toMatchObject({ t: 'ack' });
+    ws.close();
+    await seated(0);
+    const [session] = await d1<{ id: string; cash_out: number }>(`SELECT id, cash_out FROM table_sessions WHERE table_id = '${table}'`);
+    expect(session!.cash_out).toBe(300);
+    await check();
+    await check();
+    expect(await mine()).toEqual([]);
+    await d1(`UPDATE table_sessions SET cash_out = 400 WHERE id = '${session!.id}'`);
+    await check();
+    await check();
+    const out = await mine();
+    expect(out).toHaveLength(1);
+    expect(out[0]).toMatchObject({ code: 'ledger_mismatch', detail: { sessions: session!.id, n: 1 } });
+    expect(JSON.stringify([chips, out])).not.toContain(member.me.id);
+    await d1(`UPDATE table_sessions SET cash_out = 300 WHERE id = '${session!.id}'`);
+    await check();
+    expect(await mine()).toEqual([]);
   });
 
   it("a table control is a line in the log: which control and how it ended, linked to its audit row, never who or the reason typed", async () => {

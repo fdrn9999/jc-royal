@@ -50,7 +50,7 @@ test('mobile practice: raise with presets by touch, hand chart as a bottom sheet
   await expect(p.getByTestId('hand-chart')).toBeVisible();
   const box = await sheet.locator('.jc-panel').boundingBox();
   expect(Math.round(box!.y + box!.height)).toBeGreaterThanOrEqual(843); // anchored to the bottom edge
-  await sheet.getByRole('button', { name: 'close' }).tap();
+  await sheet.getByRole('button', { name: '닫기' }).tap();
 
   await playScenario(p, [{ action: /레이즈|Raise/, raise: true }], 'tap');
   await expect(p.getByTestId('practice-done')).toBeVisible({ timeout: 40_000 });
