@@ -1,4 +1,4 @@
-import { createTranslator } from '@jc/ui';
+import { createTranslator, DialogCloseLabel } from '@jc/ui';
 import { createContext, useCallback, useContext, useEffect, useMemo, useRef, useState, type ReactNode } from 'react';
 
 const ko = {
@@ -602,6 +602,8 @@ const ko = {
   'me.none': '아직 기록이 없습니다.',
   'me.viewHand': '상세',
   'me.allHands': '전체 기록',
+  'me.playSessions': '플레이 세션',
+  'me.sessionReport': '세션 리포트',
   'hands.title': '내 핸드 기록',
   'hands.filters': '필터',
   'hands.period': '기간',
@@ -1288,7 +1290,11 @@ export function I18nProvider({ children }: { children: ReactNode }) {
       },
     };
   }, [locale, setLocale]);
-  return <Ctx.Provider value={value}>{children}</Ctx.Provider>;
+  return (
+    <Ctx.Provider value={value}>
+      <DialogCloseLabel.Provider value={value.t('common.close')}>{children}</DialogCloseLabel.Provider>
+    </Ctx.Provider>
+  );
 }
 
 export function useI18n() {

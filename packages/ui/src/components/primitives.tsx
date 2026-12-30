@@ -1,4 +1,4 @@
-import { Fragment, useEffect, useId, useLayoutEffect, useRef, useState, type ButtonHTMLAttributes, type ComponentProps, type ReactNode } from 'react';
+import { createContext, Fragment, useContext, useEffect, useId, useLayoutEffect, useRef, useState, type ButtonHTMLAttributes, type ComponentProps, type ReactNode } from 'react';
 import logo128 from '../../assets/logo-128.webp';
 import logo192 from '../../assets/logo-192.webp';
 import { XIcon } from '../icons';
@@ -260,42 +260,76 @@ export function Tabs<K extends string>({
   );
 }
 
-/** Accessible modal: Escape closes, focus moves into the dialog and back. `closeLabel` names the ✕ button in the page's language. */
-export function Modal({ open, onClose, title, children, footer, wide, closeLabel = 'close' }: { open: boolean; onClose: () => void; title: ReactNode; children: ReactNode; footer?: ReactNode; wide?: boolean; closeLabel?: string }) {
+/** The open dialogs, the one on top last: only that one has the keyboard. */
+const dialogs: HTMLElement[] = [];
+
+/** Focuses the first control in the box that takes the focus (hidden and disabled ones do not), or the last. */
+function focusIn(box: HTMLElement, last: boolean) {
+  const all = [...box.querySelectorAll<HTMLElement>('a[href],button,input,select,textarea,[tabindex]')].filter((el) => el.tabIndex >= 0);
+  if (last) all.reverse();
+  all.some((el) => {
+    el.focus();
+    return document.activeElement === el;
+  });
+}
+
+/** What a dialog calls its ✕ when it is not told: an app gives the word in the page's language once, for all of them. */
+export const DialogCloseLabel = createContext('close');
+
+/**
+ * Accessible modal: Escape closes, focus moves into the dialog and back, and Tab goes round inside it instead of out
+ * to the page behind. `closeLabel` names the ✕ button in place of the app's own word for it (DialogCloseLabel).
+ */
+export function Modal({ open, onClose, title, children, footer, wide, closeLabel }: { open: boolean; onClose: () => void; title: ReactNode; children: ReactNode; footer?: ReactNode; wide?: boolean; closeLabel?: string }) {
   const ref = useRef<HTMLDivElement>(null);
   // Callers pass inline onClose functions; reading it through a ref keeps the
   // focus effect from re-running (and stealing focus) on every parent render.
   const closeRef = useRef(onClose);
   closeRef.current = onClose;
+  const titleId = useId();
+  const usual = useContext(DialogCloseLabel);
   useEffect(() => {
-    if (!open) return;
+    const box = ref.current;
+    if (!open || !box) return;
     const prev = document.activeElement as HTMLElement | null;
-    const first = ref.current?.querySelector<HTMLElement>('input,button,select,textarea,[tabindex]');
-    first?.focus();
+    let backwards = false;
     const onKey = (e: KeyboardEvent) => {
+      if (dialogs.at(-1) !== box) return;
+      if (e.key === 'Tab') backwards = e.shiftKey;
       if (e.key === 'Escape') closeRef.current();
     };
+    const onFocus = (e: FocusEvent) => {
+      if (dialogs.at(-1) === box && !box.contains(e.target as Node)) focusIn(box, backwards);
+    };
+    dialogs.push(box);
+    focusIn(box, false);
     window.addEventListener('keydown', onKey);
+    document.addEventListener('focusin', onFocus);
     return () => {
       window.removeEventListener('keydown', onKey);
+      document.removeEventListener('focusin', onFocus);
+      dialogs.splice(dialogs.indexOf(box), 1);
       prev?.focus?.();
     };
   }, [open]);
   if (!open) return null;
   return (
-    <div className="fixed inset-0 z-[100] flex items-end sm:items-center justify-center p-0 sm:p-4" role="dialog" aria-modal="true">
+    <div className="fixed inset-0 z-[100] flex items-end sm:items-center justify-center p-0 sm:p-4" role="dialog" aria-modal="true" aria-labelledby={titleId}>
+      {/* Tab past either end lands here, also where the page itself ends, and goes on inside (onFocus). */}
+      <div tabIndex={0} />
       <div className="absolute inset-0 bg-black/75 animate-fade-in" onClick={onClose} />
       <div ref={ref} className={cx('jc-panel relative w-full animate-rise rounded-b-none sm:rounded-b-[var(--radius-card)] max-h-[92dvh] overflow-auto', wide ? 'sm:max-w-2xl' : 'sm:max-w-md')}>
         <div className="flex items-center justify-between border-b border-line px-5 py-4">
-          <h3 className="text-base font-semibold text-ivory">{title}</h3>
+          <h3 id={titleId} className="text-base font-semibold text-ivory">{title}</h3>
           {/* A 40 px target for a finger, laid out as the 26 px button it was. */}
-          <button onClick={onClose} className="-m-[7px] grid size-10 shrink-0 place-items-center rounded text-ink-300 hover:text-ivory" aria-label={closeLabel}>
+          <button onClick={onClose} className="-m-[7px] grid size-10 shrink-0 place-items-center rounded text-ink-300 hover:text-ivory" aria-label={closeLabel ?? usual}>
             <XIcon />
           </button>
         </div>
         <div className="px-5 py-4">{children}</div>
         {footer && <div className="flex justify-end gap-2 border-t border-line px-5 py-3">{footer}</div>}
       </div>
+      <div tabIndex={0} />
     </div>
   );
 }

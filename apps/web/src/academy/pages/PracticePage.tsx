@@ -58,7 +58,7 @@ export function PracticeListPage() {
       <Link to="/academy" className="jc-tap -ml-2 self-start rounded-lg px-2 py-2 text-sm text-ink-300 hover:text-ivory">
         ← {tr(UI.back)}
       </Link>
-      <h1 className="font-display text-xl font-bold tracking-[0.08em] text-gold-300 sm:text-2xl">{tr(T.title)}</h1>
+      <h1 className="text-xl font-bold text-gold-300 sm:text-2xl">{tr(T.title)}</h1>
       <p className="text-sm text-ink-300">{tr(T.sub)}</p>
       <Link to="/academy/practice/free" className="jc-tap jc-panel flex items-center gap-3 border-gold-500/40 p-4 transition hover:border-gold-400/70" data-testid="scenario-free">
         <span className="grid size-11 shrink-0 place-items-center rounded-xl bg-gold-500/15 text-xl text-gold-300">♣</span>

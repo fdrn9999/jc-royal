@@ -1,5 +1,6 @@
 import { expect } from '@playwright/test';
 import { readFileSync } from 'node:fs';
+import { openMember } from './analytics-helpers';
 import { PASSWORD, signUp, test } from './helpers';
 
 const ADMIN = 'http://localhost:5174';
@@ -48,9 +49,7 @@ test('admin console: bootstrap, login, create table, adjust chips with password 
 
   // Chip grant: the balance before and after is shown first, then the admin password is asked again.
   await page.getByRole('link', { name: /^회원$|^Users$/ }).click();
-  await page.getByPlaceholder(/검색|Search/).fill(member.nickname);
-  await page.getByPlaceholder(/검색|Search/).press('Enter');
-  await page.getByRole('link', { name: /상세|Details/ }).first().click();
+  await openMember(page, member.nickname);
   await page.getByLabel(/금액|Amount/).fill('777');
   // The chip memo, not the internal-note box further down.
   await page.getByLabel(/^메모$|^Memo$/).fill('E2E 이벤트');

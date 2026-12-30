@@ -38,6 +38,7 @@ const T = {
   home: l('코스 홈', 'Course'),
   quiz: l('퀴즈', 'Quizzes'),
   hands: l('핸드 분석', 'Hands'),
+  mine: l('내 핸드', 'My hands'),
   glossary: l('용어', 'Glossary'),
   review: l('복습', 'Review'),
   toBeginner: l('← 아카데미', '← Academy'),
@@ -136,6 +137,7 @@ const TABS: { to: string; label: L; end?: boolean; testid: string }[] = [
   { to: '/academy/gto', label: T.home, end: true, testid: 'gto-tab-home' },
   { to: '/academy/gto/quiz', label: T.quiz, testid: 'gto-tab-quiz' },
   { to: '/academy/gto/hands', label: T.hands, testid: 'gto-tab-hands' },
+  { to: '/academy/gto/mine', label: T.mine, testid: 'gto-tab-mine' },
   { to: '/academy/gto/glossary', label: T.glossary, testid: 'gto-tab-glossary' },
   { to: '/academy/gto/review', label: T.review, testid: 'gto-tab-review' },
 ];
@@ -155,14 +157,14 @@ export function GtoLayout() {
         </Link>
         <span className="truncate font-display text-xs font-bold tracking-[0.2em] text-gold-400">GTO</span>
       </div>
-      <nav aria-label={tr(T.brand)} className="grid grid-cols-5 gap-1 rounded-xl border border-white/10 bg-ink-900/60 p-1">
+      <nav aria-label={tr(T.brand)} className="grid grid-cols-3 gap-1 rounded-xl border border-white/10 bg-ink-900/60 p-1 sm:grid-cols-6">
         {TABS.map((t) => (
           <NavLink
             key={t.to}
             to={t.to}
             end={t.end}
             data-testid={t.testid}
-            className={({ isActive }) => cx('jc-tap flex min-h-10 items-center justify-center rounded-lg px-1 text-center text-xs font-semibold leading-tight sm:text-sm', isActive ? 'bg-gold-500 text-ink-950' : 'text-ink-300 hover:text-ivory')}
+            className={({ isActive }) => cx('jc-tap flex min-h-11 items-center justify-center rounded-lg px-1 text-center text-xs font-semibold leading-tight sm:text-sm', isActive ? 'bg-gold-500 text-ink-950' : 'text-ink-300 hover:text-ivory')}
           >
             {tr(t.label)}
           </NavLink>
@@ -408,7 +410,7 @@ function ModuleView({ id }: { id: GtoModuleId }) {
           Module {moduleNo(id)} / {GTO_MODULES.length}
           {moduleDone(p, id) && <span className="ml-2 inline-flex items-center gap-1 rounded-full bg-gold-500/20 px-2 py-0.5 text-gold-300"><CheckIcon className="size-3" />{tr(T.done)}</span>}
         </div>
-        <h1 className="font-display text-xl font-bold tracking-[0.04em] text-gold-300 sm:text-2xl">{tr(m.title)}</h1>
+        <h1 className="text-xl font-bold text-gold-300 sm:text-2xl">{tr(m.title)}</h1>
         <ol className="flex gap-1.5" aria-label={tr(T.step)}>
           {Array.from({ length: total }, (_, i) => (
             <li key={i} className="min-w-0 flex-1">

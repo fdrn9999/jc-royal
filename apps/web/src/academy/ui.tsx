@@ -101,7 +101,7 @@ export function LessonShell({ id, title, steps, next }: { id: LessonId; title: L
         </Link>
       </div>
       <header className="flex flex-col gap-3">
-        <h1 className="font-display text-xl font-bold tracking-[0.08em] text-gold-300 sm:text-2xl">{tr(title)}</h1>
+        <h1 className="text-xl font-bold text-gold-300 sm:text-2xl">{tr(title)}</h1>
         <ol className="flex gap-1.5" aria-label={tr(UI.step)}>
           {steps.map((s, i) => (
             <li key={i} className="min-w-0 flex-1">

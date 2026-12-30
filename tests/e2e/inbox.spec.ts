@@ -176,6 +176,8 @@ test('inbox: a list read again while its next page is on the way gives the butto
   const { page } = await signUp(browser);
   seedInbox(await idOf(page), 'vip', 35);
   await page.goto('/notifications');
+  // Not under "all": notices and maintenance go to every member, so those of other tests would be counted too.
+  await page.getByTestId('inbox-tab-account').click();
   const items = page.getByTestId('inbox-list').getByTestId('inbox-item');
   const more = page.getByTestId('inbox-more');
   await expect(items).toHaveCount(30);

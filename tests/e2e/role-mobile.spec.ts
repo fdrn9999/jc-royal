@@ -108,7 +108,7 @@ test('mobile: staff names at 360px keep the crown or shield, the color and the b
   const badgeBox = (await card.getByTestId('role-badge').boundingBox())!;
   expect(badgeBox.x + badgeBox.width).toBeLessThanOrEqual(cardBox.x + cardBox.width);
   await viewer.page.screenshot({ path: test.info().outputPath('role-card-360.png'), animations: 'disabled' });
-  await card.getByRole('button', { name: 'close' }).tap();
+  await card.getByRole('button', { name: '닫기' }).tap();
   await expect(viewer.page.getByRole('dialog')).toHaveCount(0);
 
   // Chat lines from both, read in the mobile drawer.

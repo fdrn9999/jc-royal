@@ -87,7 +87,7 @@ export function FreePracticePage() {
       <Link to={back.to} onClick={back.onClick} className="jc-tap -ml-2 self-start rounded-lg px-2 py-2 text-sm text-ink-300 hover:text-ivory" data-testid="free-back">
         ← {tr(back.from ? T.toStudy : UI.back)}
       </Link>
-      <h1 className="font-display text-xl font-bold tracking-[0.08em] text-gold-300">{tr(T.title)}</h1>
+      <h1 className="text-xl font-bold text-gold-300">{tr(T.title)}</h1>
       <p className="text-sm text-ink-300">{tr(T.sub)}</p>
       <div className="jc-panel flex flex-col gap-4 p-4">
         <div>

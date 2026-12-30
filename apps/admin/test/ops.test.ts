@@ -144,6 +144,14 @@ describe("one table's health", () => {
     expect(byKey(healthOf({ table: table(), entry: answered(room()), fresh: null, alerts: [], now: NOW })).sync).toMatchObject({ state: 'ok', code: 'read', at: NOW - 1_000 });
   });
 
+  it("a table whose chips are not the ledger's is a settlement problem, whatever the room says of itself", () => {
+    const alerts = [alert({ code: 'ledger_mismatch', severity: 'error', detail: { ledger: 700, room: 2_400 } })];
+    const h = byKey(healthOf({ table: table(), entry: answered(room()), fresh: 'live', alerts, now: NOW }));
+    expect(h.settlement).toMatchObject({ state: 'bad', code: 'ledger_mismatch' });
+    expect(h.errors).toMatchObject({ state: 'bad', n: 1, code: 'ledger_mismatch' });
+    expect(byKey(healthOf({ table: table(), entry: undefined, fresh: 'live', alerts, now: NOW })).settlement).toMatchObject({ state: 'bad', code: 'ledger_mismatch' });
+  });
+
   it('seated rows on a closed table are a settlement problem without asking the room; the rest of a closed table is nothing to show', () => {
     const h = byKey(healthOf({ table: table({ status: 'closed', flags: ['seated_on_closed'] }), entry: undefined, fresh: 'closed', alerts: [], now: NOW }));
     expect(h.settlement).toMatchObject({ state: 'bad', code: 'seated_on_closed' });
@@ -162,6 +170,15 @@ describe('alerts and log lines in words', () => {
       'opsAMetric{"what":"opsCode_delivery_failed","metric":"opsMetricRtUndelivered + opsMetricRtOutboxFailed","n":30,"m":5}',
     );
     expect(metricLabel(t, 'something_new')).toBe('something_new');
+  });
+
+  it('a ledger that does not match: the two totals, the cash-outs, or both; the code alone without numbers', () => {
+    const say = (detail: OpsAlertDto['detail']) => opsAlertText(t, { code: 'ledger_mismatch', detail });
+    expect(say({ ledger: -1_000, room: 0 })).toBe('opsALedgerChips{"ledger":"-1,000","room":"0"}');
+    expect(say({ sessions: 's1,s2', n: 2 })).toBe('opsALedgerSessions{"n":2}');
+    expect(say({ ledger: 0, room: 700, sessions: 's1', n: 1 })).toBe('opsALedgerChips{"ledger":"0","room":"700"} · opsALedgerSessions{"n":1}');
+    expect(say({})).toBe('opsCode_ledger_mismatch');
+    expect(opsEventText(t, { kind: 'alert_opened', code: 'ledger_mismatch', summary: 'ledger -1000, table 0' })).toBe('opsEvOpened{"what":"opsCode_ledger_mismatch"}');
   });
 
   it('a table control: the action, what it did and how it ended', () => {
