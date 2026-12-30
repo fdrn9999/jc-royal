@@ -49,20 +49,23 @@ export function AuthProvider({ children }: { children: ReactNode }) {
 
   // The language chosen here that the account has not taken yet, and whose choice it is.
   const chosen = useRef<{ by: string; locale: MeDto['locale'] } | null>(null);
-  const saving = useRef(false);
+  // The run of saves under way in this sign-in. The next sign-in starts its own: a save may never be answered.
+  const saving = useRef<object | null>(null);
   /** Saves it, one save at a time so that the last choice is the last to arrive. One that failed stays to be sent again. */
   const saveLocale = useCallback(async () => {
     if (saving.current) return;
-    saving.current = true;
+    const run = (saving.current = {});
     for (let want = chosen.current; want; want = chosen.current) {
       const next = await api<MeDto>('/api/auth/me', { method: 'PATCH', body: { locale: want.locale }, member: want.by }).catch(() => null);
+      // The sign-in it was made in has ended.
+      if (saving.current !== run) return;
       // Another one was chosen meanwhile: that one goes too, and this answer changes nothing.
       if (chosen.current !== want) continue;
       if (!next) break;
       chosen.current = null;
       put(next);
     }
-    saving.current = false;
+    saving.current = null;
   }, [put]);
 
   const refresh = useCallback(async () => {
@@ -134,6 +137,7 @@ export function AuthProvider({ children }: { children: ReactNode }) {
 
   // A choice not saved yet ends with the sign-in it was made in, and until then shows before the account's language.
   useEffect(() => {
+    saving.current = null;
     if (chosen.current && chosen.current.by !== meId) chosen.current = null;
   }, [meId]);
   useEffect(() => {

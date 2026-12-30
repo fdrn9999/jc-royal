@@ -1,4 +1,4 @@
-import { expect, type Locator, type Page } from '@playwright/test';
+import { expect, type Locator, type Page, type Route } from '@playwright/test';
 import { promoteSql } from '../support/grants';
 import { adminLogin, sql } from './analytics-helpers';
 import { PASSWORD, signUp, test, uid, widerThanDevice } from './helpers';
@@ -608,6 +608,42 @@ test('the language: a choice still waiting when another member signs in in this 
   // Once it does, it shows the language of who is signed in now.
   look();
   await expect(html).toHaveAttribute('lang', 'ko');
+});
+
+test('the language: a save of the member before that is never answered does not keep the next member from saving theirs', async ({ browser }) => {
+  const { page } = await signUp(browser);
+  const next = await signUp(browser);
+  const html = page.locator('html');
+  const choose = (name: string) => page.locator('header').getByRole('button', { name, exact: true }).click();
+  const theirs = async () => (await call<{ locale: string }>(next.page, '/api/auth/me')).locale;
+
+  // The first save hears nothing.
+  const held: Route[] = [];
+  await page.route(
+    (u) => u.pathname === '/api/auth/me',
+    (r) => (r.request().method() === 'PATCH' && !held.length ? void held.push(r) : r.fallback()),
+  );
+  await choose('EN');
+  await expect.poll(() => held.length).toBe(1);
+
+  // Another member signs in on the same page, which was not loaded again in between.
+  await page.getByTestId('settings-open').click();
+  await page.getByTestId('settings-logout').click();
+  await expect(loginButton(page)).toBeVisible();
+  await logIn(page, next.email);
+  await expect(page.getByTestId('settings-open')).toBeVisible();
+  await expect(html).toHaveAttribute('lang', 'ko');
+  await choose('EN');
+  await expect(html).toHaveAttribute('lang', 'en');
+  await expect.poll(theirs).toBe('en');
+
+  // The first one goes on after all: it is refused, and changes nothing for who is signed in now.
+  const late = page.waitForResponse((r) => r.request().method() === 'PATCH' && r.url().endsWith('/api/auth/me'));
+  await held[0]!.continue();
+  expect((await late).status()).toBe(409);
+  await page.waitForTimeout(500);
+  await expect(html).toHaveAttribute('lang', 'en');
+  expect(await theirs()).toBe('en');
 });
 
 test('My Page: a nickname saved after another member signed in in this browser is not given to them', async ({ browser }) => {
