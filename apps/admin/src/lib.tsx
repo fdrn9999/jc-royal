@@ -55,6 +55,7 @@ const BY_MESSAGE: Record<string, Key> = {
   'the end must come after the start': 'errNoticeEnd',
   'the end has already passed': 'errNoticeEnd',
   'this notice has already ended': 'errNoticeEnded',
+  'this notice was already posted': 'errNoticePosted',
   'assignee must be an active administrator': 'errAssignee',
   'the report is not about this member': 'errReportUser',
   'no permission rule for this action': 'errNoRule',

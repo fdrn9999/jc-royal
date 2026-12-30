@@ -240,6 +240,7 @@ test('service notices and maintenance: an admin posts a bilingual notice and pla
 
     // The notice, ended and then deleted, leaves the banner.
     await row.getByTestId('notice-end').click();
+    await page.getByTestId('notice-confirm').click();
     await expect(row).toContainText(/게시 종료|Ended/);
     await member.page.goto('/');
     await expect(member.page.getByTestId('service-banner')).toHaveCount(0);
