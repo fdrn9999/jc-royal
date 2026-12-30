@@ -29,18 +29,18 @@ retryUnrecorded() → recordHand()  ── INSERT OR IGNORE hands / hand_players
 | 읽는 곳 | 범위 |
 |---|---|
 | HUD `scope=cash` / `scope=tournament` | `tables.room_type` |
-| 내 통계, 프로필 카드, 관리자 손익, 추천·신규·대회 참가 조건, 업적, 챌린지 | 캐시만 (`hand_players.tournament_id IS NULL`) |
+| 내 통계 | 기본은 캐시. `scope=sng`, `scope=mtt`로 나눠 본다(#110) |
+| 프로필 카드, 관리자 손익, 추천·신규·대회 참가 조건, 업적, 챌린지 | 캐시만 (`hand_players.tournament_id IS NULL`) |
 | 핸드 기록 목록·리플레이·메모·신고 | 모두(대회 핸드에는 `tournament` 표시) |
 
-SNG/MTT를 따로 보는 통계 화면은 Phase 5다. 저장은 지금부터 `format`을 가진다.
+내 통계(`/me`)는 #110부터 일반 테이블·SNG·MTT로 나눠 본다(`GET /api/me/stats?scope=`). 저장은 `format`을 가진다.
 
 ## 3. 규칙 세트 (설계만, Phase 2 후속)
 
-- 이름: "JC Royal Custom"(지금 규칙: 최소 레이즈 = 가장 높은 벳의 두 배), "Standard NLHE"(직전 레이즈 폭).
+- 이름: "JC Royal Custom"(2026-11-30 전의 규칙: 최소 레이즈 = 가장 높은 벳의 두 배), "Standard NLHE"(직전 레이즈 폭).
 - 테이블 설정에 두고 **핸드를 시작할 때 스냅샷**한다. 진행 중인 핸드와 지난 핸드는 바뀌지 않는다(소급 금지). 리플레이는 스냅샷으로 다시 돌린다.
 - 엔진에는 이미 핸드별 규칙을 넘기는 자리가 있다(`hand.ts`의 `ruleSet`). 어댑터는 그대로 두고 `minRaisePolicy`만 고르게 한다.
-- 기본값은 지금 규칙이다.
-- (2026-11-30) 기본 규칙을 Standard NLHE(직전 레이즈 폭)로 되돌렸다(`docs/ENGINE_NOTES.md`). 선택형 규칙 세트는 여전히 구현하지 않았다.
+- 기본값은 Standard NLHE(직전 레이즈 폭)다. 2026-11-30에 되돌렸다(`docs/ENGINE_NOTES.md`). 선택형 규칙 세트는 여전히 구현하지 않았다.
 
 ## 4. `room.ts` 나누기 (Phase 3부터)
 

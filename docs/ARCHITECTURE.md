@@ -128,7 +128,7 @@
 | 출처 | 가져온 것 |
 |---|---|
 | Elite-Poker(MIT) | 카드·칩·좌석·타이머·액션바·테마·효과음 구조를 TypeScript로 재작성 |
-| poker-engine-ts(MIT) | 의존성으로 사용(최소 패치 1건) |
+| poker-engine-ts(MIT) | 의존성으로 사용(최소 패치 2건, 파일은 하나) |
 | Ai-Poker | 라이선스가 불명확해 코드는 쓰지 않음. 구조만 참고 |
 
 자세한 내용은 `THIRD_PARTY_NOTICES.md`와 `docs/INTEGRATION_ANALYSIS.md` 참고.
