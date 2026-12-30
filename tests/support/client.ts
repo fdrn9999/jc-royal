@@ -8,6 +8,8 @@ export const BIRTH_DATE = '1990-01-01';
 
 export class Client {
   cookies = new Map<string, string>();
+  /** Sent with every request. */
+  headers: Record<string, string> = {};
   constructor(
     public origin = WEB_ORIGIN,
     public base?: string,
@@ -28,7 +30,7 @@ export class Client {
   }
 
   async req<T = any>(method: string, path: string, body?: unknown): Promise<{ status: number; body: T }> {
-    const headers: Record<string, string> = { Origin: this.origin };
+    const headers: Record<string, string> = { Origin: this.origin, ...this.headers };
     if (this.cookies.size) headers.Cookie = this.cookieHeader();
     if (body !== undefined) headers['Content-Type'] = 'application/json';
     const res = await fetch((this.base ?? BASE()) + path, { method, headers, body: body === undefined ? undefined : JSON.stringify(body) });

@@ -661,6 +661,7 @@ const ko = {
   'note.unsaved': '저장하지 않은 메모가 있습니다.',
   'odds.line': '팟 {pot} · 콜 {call} · 팟 오즈 {ratio} · 필요 승률 {need}%',
   'odds.note': '팟 오즈와 필요 승률은 그 순간의 팟과 콜 금액만으로 낸 단순 계산입니다. 상대의 추가 행동과 이후 베팅은 고려하지 않습니다.',
+  'err.account_changed': '다른 계정으로 로그인되어 있어 요청을 처리하지 않았습니다.',
   'err.note_conflict': '다른 곳에서 메모가 바뀌었습니다.',
   'me.memberSince': '가입일 {date}',
   'ledger.signup_grant': '가입 지급',

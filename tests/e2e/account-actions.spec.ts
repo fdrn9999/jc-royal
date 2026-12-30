@@ -1,5 +1,7 @@
 import { expect, type Locator, type Page } from '@playwright/test';
-import { PASSWORD, signUp, test, widerThanDevice } from './helpers';
+import { promoteSql } from '../support/grants';
+import { adminLogin, sql } from './analytics-helpers';
+import { PASSWORD, signUp, test, uid, widerThanDevice } from './helpers';
 
 /** Same-origin JSON call with the page's session. */
 async function call<T = any>(page: Page, path: string, body?: unknown): Promise<T> {
@@ -40,6 +42,25 @@ async function hold(page: Page, method: string, path: string | RegExp) {
     },
   );
   return go;
+}
+/** The first such request reaches the server, and its answer waits until `go`. `taken`: the server has answered it. */
+async function holdAnswer(page: Page, method: string, path: string) {
+  let go!: () => void;
+  const held = new Promise<void>((r) => (go = r));
+  const state = { go, taken: false };
+  let first = true;
+  await page.route(
+    (u) => u.pathname === path,
+    async (r) => {
+      if (r.request().method() !== method || !first) return r.fallback();
+      first = false;
+      const response = await r.fetch();
+      state.taken = true;
+      await held;
+      await r.fulfill({ response });
+    },
+  );
+  return state;
 }
 
 const SIZES = [
@@ -325,6 +346,41 @@ test('messages: reading all or deleting one that failed is said, and changes the
   expect(crashes).toEqual([]);
 });
 
+test('messages: one that arrives while all are being marked read stays unread', async ({ browser }) => {
+  const { page } = await signUp(browser);
+  const id = await idOf(page);
+  const operator = await signUp(browser);
+  sql(promoteSql(`email = '${operator.email}'`));
+  const desk = await adminLogin(browser, operator.email);
+  await page.goto('/messages');
+  const message = page.getByTestId('message');
+  const dot = message.getByRole('img', { name: '읽지 않음' });
+  await expect(dot).toHaveCount(1);
+
+  // The server has marked what it had; the next one arrives, and shows, before its answer.
+  const all = await holdAnswer(page, 'POST', '/api/messages/read-all');
+  await page.getByRole('button', { name: '모두 읽음' }).click();
+  await expect.poll(() => all.taken).toBe(true);
+  await call(desk, '/api/admin/messages', { userIds: [id], category: 'notice', title: '방금 온 쪽지', body: '내용' });
+  const late = message.filter({ hasText: '방금 온 쪽지' });
+  await expect(late).toBeVisible();
+  await expect(dot).toHaveCount(1);
+
+  // The list cannot be read again after that answer, so what the page made of it is what shows.
+  await fail(page, 'GET', '/api/messages');
+  const again = page.waitForResponse((r) => r.request().method() === 'GET' && new URL(r.url()).pathname === '/api/messages');
+  all.go();
+  await again;
+  await page.waitForTimeout(300);
+  await expect(message).toHaveCount(2);
+  await expect(late.getByRole('img', { name: '읽지 않음' })).toBeVisible();
+  // Opened, it is marked read on the server too.
+  const read = page.waitForResponse((r) => /\/api\/messages\/[^/]+\/read$/.test(r.url()));
+  await late.getByRole('button').first().click();
+  expect((await read).status()).toBe(200);
+  await expect(dot).toHaveCount(0);
+});
+
 test('older 1:1 messages that did not load are said, and load when asked again', async ({ browser }) => {
   const a = await signUp(browser);
   const b = await signUp(browser);
@@ -523,6 +579,53 @@ test('the language: the last one chosen stays, and one the account could not tak
   await page.reload();
   await expect(page.getByTestId('settings-open')).toBeVisible();
   await expect(html).toHaveAttribute('lang', 'en');
+});
+
+test('the language: a choice still waiting when another member signs in in this browser is not saved to theirs', async ({ browser }) => {
+  const { page } = await signUp(browser);
+  const next = await signUp(browser);
+  const theirs = await next.page.context().cookies();
+  const html = page.locator('html');
+  const choose = (name: string) => page.locator('header').getByRole('button', { name, exact: true }).click();
+  let saves = 0;
+  page.on('response', (r) => void (r.request().method() === 'PATCH' && r.url().endsWith('/api/auth/me') && saves++));
+
+  // The account took the first choice, its answer waits, and the last choice waits for that answer.
+  const first = await holdAnswer(page, 'PATCH', '/api/auth/me');
+  await choose('EN');
+  await expect.poll(() => first.taken).toBe(true);
+  await choose('한국어');
+  await choose('EN');
+  await expect(html).toHaveAttribute('lang', 'en');
+
+  // As another tab would sign in, before this one hears of it.
+  const look = await hold(page, 'GET', '/api/auth/me');
+  await page.context().addCookies(theirs);
+  first.go();
+  await expect.poll(() => saves).toBe(2);
+  expect((await call<{ locale: string }>(next.page, '/api/auth/me')).locale).toBe('ko');
+
+  // Once it does, it shows the language of who is signed in now.
+  look();
+  await expect(html).toHaveAttribute('lang', 'ko');
+});
+
+test('My Page: a nickname saved after another member signed in in this browser is not given to them', async ({ browser }) => {
+  const { page } = await signUp(browser);
+  const next = await signUp(browser);
+  await page.goto('/me?tab=account');
+  const field = page.getByLabel('닉네임', { exact: true });
+  await field.fill(uid('n'));
+
+  // As another tab would sign in, before this one hears of it.
+  await page.context().addCookies(await next.page.context().cookies());
+  const answer = page.waitForResponse((r) => r.request().method() === 'PATCH' && r.url().endsWith('/api/auth/me'));
+  await page.locator('form', { has: field }).getByRole('button', { name: '저장', exact: true }).click();
+  await answer;
+  expect((await call<{ nickname: string }>(next.page, '/api/auth/me')).nickname).toBe(next.nickname);
+
+  // The page is theirs now.
+  await expect(field).toHaveValue(next.nickname);
 });
 
 test('My Page: a check again that failed says so under what still shows', async ({ browser }) => {

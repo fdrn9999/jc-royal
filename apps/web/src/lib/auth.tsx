@@ -3,7 +3,7 @@ import { createContext, useCallback, useContext, useEffect, useMemo, useRef, use
 import { flushSync } from 'react-dom';
 import { useLocation, useNavigate } from 'react-router';
 import { AccountReads } from './accountReads';
-import { api, ApiError } from './api';
+import { api, ApiError, setAccountListener } from './api';
 import { useI18n } from './i18n';
 import { flushSettings } from './prefs';
 import { coalesced, onRealtime, onRealtimeResync, startRealtime, stopRealtime } from './realtime';
@@ -55,7 +55,7 @@ export function AuthProvider({ children }: { children: ReactNode }) {
     if (saving.current) return;
     saving.current = true;
     for (let want = chosen.current; want; want = chosen.current) {
-      const next = await api<MeDto>('/api/auth/me', { method: 'PATCH', body: { locale: want.locale } }).catch(() => null);
+      const next = await api<MeDto>('/api/auth/me', { method: 'PATCH', body: { locale: want.locale }, member: want.by }).catch(() => null);
       // Another one was chosen meanwhile: that one goes too, and this answer changes nothing.
       if (chosen.current !== want) continue;
       if (!next) break;
@@ -96,6 +96,9 @@ export function AuthProvider({ children }: { children: ReactNode }) {
   useEffect(() => {
     refresh().catch(() => {});
   }, [refresh]);
+
+  // A request this page made for its member was refused, because another is signed in by now.
+  useEffect(() => setAccountListener(() => void refresh().catch(() => {})), [refresh]);
 
   // The balance can change while this tab is in the background (admin grants,
   // another tab), so re-read the account whenever the player comes back.

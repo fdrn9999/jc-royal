@@ -189,7 +189,7 @@ export function MePage() {
       const body: Record<string, unknown> = {};
       if (nickname !== me!.nickname) body.nickname = nickname;
       if ((avatarUrl || null) !== me!.avatarUrl) body.avatarUrl = avatarUrl || null;
-      const updated = await api<MeDto>('/api/auth/me', { method: 'PATCH', body });
+      const updated = await api<MeDto>('/api/auth/me', { method: 'PATCH', body, member: me!.id });
       setMe(updated);
       setProfileMsg({ ok: true, text: t('me.saved') });
     } catch (x) {

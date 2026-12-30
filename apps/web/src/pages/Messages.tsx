@@ -73,7 +73,11 @@ export function MessagesPage() {
     }
     await load();
   }
-  const readAll = () => change('all', () => api('/api/messages/read-all', { body: {} }), (l) => l.map((x) => (x.readAt ? x : { ...x, readAt: Date.now() })));
+  const readAll = () => {
+    // One that arrives while this is under way may be too late for it: the list read again says.
+    const asked = new Set(list?.map((x) => x.id));
+    return change('all', () => api('/api/messages/read-all', { body: {} }), (l) => l.map((x) => (x.readAt || !asked.has(x.id) ? x : { ...x, readAt: Date.now() })));
+  };
   const remove = (id: string) => change(id, () => api(`/api/messages/${id}`, { method: 'DELETE' }), (l) => l.filter((x) => x.id !== id));
   const said = error && <p className="text-sm text-danger" role="alert">{error.text}</p>;
   return (
