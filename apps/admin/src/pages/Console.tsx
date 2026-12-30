@@ -1426,7 +1426,7 @@ export function TableDetailPage() {
   const { id = '' } = useParams();
   const { t, locale } = useT();
   const { api, me } = useAdmin();
-  const { data, error, reload } = useData<{ table: TableRow; live: LiveStatus | null; diagnosis?: Diagnosis | null; tournament?: { id: string; name: string; status: string } | null }>(`/api/admin/tables/${id}`);
+  const { data, error, reload, setData } = useData<{ table: TableRow; live: LiveStatus | null; diagnosis?: Diagnosis | null; tournament?: { id: string; name: string; status: string } | null }>(`/api/admin/tables/${id}`);
   const [note, setNote] = useState<Note>(null);
   const [purging, setPurging] = useState(false);
   // Once the table is deleted permanently there is nothing to read again: the page says so and links back to the list.
@@ -1460,8 +1460,8 @@ export function TableDetailPage() {
     try {
       await fn();
       setNote({ ok: true, text: t('saved') });
-      await reload();
       saved?.();
+      await reload();
     } catch (e) {
       if (!(e instanceof ApiError && e.code === 'reauth_cancelled')) setNote({ ok: false, text: errText(e, t) });
       // Saved, but not confirmed by the table: the page shows what was saved.
@@ -1538,8 +1538,11 @@ export function TableDetailPage() {
     const numbers = Object.fromEntries(Object.entries(sent).filter(([, v]) => Number(v)).map(([k, v]) => [k, Number(v)]));
     void act(
       () => api(`/api/admin/tables/${id}`, { method: 'PATCH', body: { ...numbers, ifUpdatedAt: tb.updatedAt } }),
-      // What was sent is the table's now; only what was typed meanwhile is still to be saved.
-      () => setEdit((now) => Object.fromEntries(Object.entries(now).filter(([k, v]) => sent[k as BlindsKey] !== v))),
+      // What was sent is the table's now, also if it cannot be read again; only what was typed meanwhile is still to be saved.
+      () => {
+        setData((d) => d && { ...d, table: { ...d.table, ...numbers } });
+        setEdit((now) => Object.fromEntries(Object.entries(now).filter(([k, v]) => sent[k as BlindsKey] !== v)));
+      },
     );
   };
   // A reason typed by hand fits either button; one picked from the list fits the action it was written for.

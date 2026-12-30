@@ -128,6 +128,37 @@ test('a number typed while a save is under way stays in the form and goes with t
   await expect.poll(async () => (await saved(page, id)).minBuyIn).toBe(300);
 });
 
+test('blinds that were saved stay in the form when the page could not be read again after the save', async ({ browser }) => {
+  test.setTimeout(120_000);
+  const id = table('e2e-ct-unread');
+  const { page } = await operator(browser);
+  await page.goto(`${ADMIN}/tables/${id}`);
+  const f = blinds(page);
+  await expect(f.max).toHaveValue('2000');
+  let refuse = false;
+  await page.route(
+    (u) => u.pathname === `/api/admin/tables/${id}`,
+    async (route) => {
+      if (refuse && route.request().method() === 'GET') return route.fulfill({ status: 503, contentType: 'application/json', body: '{"error":{"code":"unavailable","message":"unavailable"}}' });
+      if (route.request().method() === 'PATCH') refuse = true;
+      return route.continue();
+    },
+  );
+  await f.max.fill('1500');
+  await f.save();
+  await expect(page.getByText(SAVED)).toBeVisible();
+  await expect(page.getByTestId('retry')).toBeVisible();
+  const reader = await page.context().newPage();
+  await reader.goto(ADMIN);
+  expect((await saved(reader, id)).maxBuyIn).toBe(1500);
+  await expect(f.max).toHaveValue('1500');
+  // Read again: the table's own number, also when it was changed since.
+  sql(`UPDATE tables SET max_buy_in = 1700, updated_at = updated_at + 1 WHERE id = '${id}'`);
+  refuse = false;
+  await page.getByTestId('retry').click();
+  await expect(f.max).toHaveValue('1700');
+});
+
 test('a pause the table did not confirm can be sent again from its page, not only undone', async ({ browser }) => {
   test.setTimeout(120_000);
   const id = table('e2e-ct-pause');
