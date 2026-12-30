@@ -152,7 +152,8 @@ function Post({ id }: { id: string }) {
   const [failed, setFailed] = useState(false);
   const [comment, setComment] = useState('');
   const [replyTo, setReplyTo] = useState<string | null>(null);
-  const [error, setError] = useState<string | null>(null);
+  /** What failed, and at which comment (null: the form below them; the post's id: its own buttons). Shown right there. */
+  const [error, setError] = useState<{ text: string; at: string | null } | null>(null);
   const [busy, setBusy] = useState(false);
   const [picked, setPicked] = useState<PublicUserDto | null>(null);
   const [reporting, setReporting] = useState<ReportSubject | null>(null);
@@ -175,7 +176,7 @@ function Post({ id }: { id: string }) {
   // One action at a time, until the post is read again. The buttons are off meanwhile; the ref also stops a second press
   // that comes before they are drawn so.
   const running = useRef(false);
-  async function run(fn: () => Promise<unknown>) {
+  async function run(fn: () => Promise<unknown>, at: string | null = null) {
     if (running.current) return;
     running.current = true;
     setBusy(true);
@@ -184,7 +185,7 @@ function Post({ id }: { id: string }) {
       await fn();
       await load();
     } catch (e) {
-      setError(why(e));
+      setError({ text: why(e), at });
     } finally {
       running.current = false;
       setBusy(false);
@@ -212,7 +213,7 @@ function Post({ id }: { id: string }) {
                 ) : (
                   <Link to={`/board/${post.id}/edit`} state={{ from: `/board/${post.id}` }} className="text-gold-300 hover:underline" data-testid="post-edit">{t('board.edit')}</Link>
                 )}
-                <button className="text-[#f0a0a2] hover:underline disabled:cursor-not-allowed disabled:opacity-40" disabled={busy} onClick={() => confirm(t('board.deleteConfirm')) && run(async () => { await api(`/api/board/posts/${post.id}`, { method: 'DELETE' }); nav(back.to); })}>{t('board.delete')}</button>
+                <button className="text-[#f0a0a2] hover:underline disabled:cursor-not-allowed disabled:opacity-40" disabled={busy} onClick={() => confirm(t('board.deleteConfirm')) && run(async () => { await api(`/api/board/posts/${post.id}`, { method: 'DELETE' }); nav(back.to); }, post.id)}>{t('board.delete')}</button>
               </span>
             )}
             {!post.isMine && !post.isNotice && post.author.role !== 'super_admin' && (
@@ -221,6 +222,7 @@ function Post({ id }: { id: string }) {
               </button>
             )}
           </div>
+          {error?.at === post.id && <p className="mt-2 text-sm text-danger" role="alert">{error.text}</p>}
         </header>
         {/* Rendered as plain text: no HTML from users is ever interpreted. */}
         <div className="whitespace-pre-wrap break-words leading-relaxed text-ink-100">{post.body}</div>
@@ -231,11 +233,11 @@ function Post({ id }: { id: string }) {
         <ul className="divide-y divide-white/5">
           {post.comments.filter((c) => !c.parentId).map((root) => (
             <li key={root.id} className="py-3">
-              <CommentItem c={root} onRun={run} onReply={setReplyTo} replyTo={replyTo} postId={post.id} onPick={setPicked} onReport={setReporting} paused={!!paused} busy={busy} />
+              <CommentItem c={root} onRun={(fn) => run(fn, root.id)} error={error?.at === root.id ? error.text : null} onReply={setReplyTo} replyTo={replyTo} postId={post.id} onPick={setPicked} onReport={setReporting} paused={!!paused} busy={busy} />
               {post.comments.filter((r) => r.parentId === root.id).length > 0 && (
                 <ul className="mt-2 flex flex-col gap-2 border-l-2 border-gold-500/20 pl-3 sm:ml-4">
                   {post.comments.filter((r) => r.parentId === root.id).map((r) => (
-                    <li key={r.id}><CommentItem c={r} onRun={run} onReply={setReplyTo} replyTo={replyTo} postId={post.id} onPick={setPicked} onReport={setReporting} paused={!!paused} busy={busy} /></li>
+                    <li key={r.id}><CommentItem c={r} onRun={(fn) => run(fn, r.id)} error={error?.at === r.id ? error.text : null} onReply={setReplyTo} replyTo={replyTo} postId={post.id} onPick={setPicked} onReport={setReporting} paused={!!paused} busy={busy} /></li>
                   ))}
                 </ul>
               )}
@@ -247,7 +249,7 @@ function Post({ id }: { id: string }) {
           <Input value={comment} maxLength={1000} disabled={!!paused} onChange={(e) => setComment(e.target.value)} placeholder={t('board.commentPlaceholder')} aria-label={t('board.commentPlaceholder')} data-testid="comment-input" />
           <Button type="submit" disabled={!comment.trim() || !!paused || busy} data-testid="comment-submit">{t('board.addComment')}</Button>
         </form>
-        {error && <p className="mt-2 text-sm text-danger" role="alert">{error}</p>}
+        {error && error.at === null && <p className="mt-2 text-sm text-danger" role="alert">{error.text}</p>}
       </Panel>
       <PlayerCard user={picked} onClose={() => setPicked(null)} />
       <ReportModal subject={reporting} onClose={() => setReporting(null)} />
@@ -256,7 +258,7 @@ function Post({ id }: { id: string }) {
 }
 
 /** One comment or reply with author controls and an inline reply form. */
-function CommentItem({ c, onRun, onReply, replyTo, postId, onPick, onReport, paused, busy }: { c: CommentDto; onRun: (fn: () => Promise<unknown>) => Promise<void>; onReply: (id: string | null) => void; replyTo: string | null; postId: string; onPick: (a: AuthorDto) => void; onReport: (s: ReportSubject) => void; paused: boolean; busy: boolean }) {
+function CommentItem({ c, onRun, error, onReply, replyTo, postId, onPick, onReport, paused, busy }: { c: CommentDto; onRun: (fn: () => Promise<unknown>) => Promise<void>; error: string | null; onReply: (id: string | null) => void; replyTo: string | null; postId: string; onPick: (a: AuthorDto) => void; onReport: (s: ReportSubject) => void; paused: boolean; busy: boolean }) {
   const { t, locale } = useI18n();
   const [editing, setEditing] = useState<string | null>(null);
   const [reply, setReply] = useState('');
@@ -300,6 +302,7 @@ function CommentItem({ c, onRun, onReply, replyTo, postId, onPick, onReport, pau
           <Button type="submit" size="sm" disabled={!reply.trim() || paused || busy} data-testid="reply-submit">{t('board.reply')}</Button>
         </form>
       )}
+      {error && <p className="mt-2 text-sm text-danger" role="alert">{error}</p>}
     </div>
   );
 }
