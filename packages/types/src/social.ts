@@ -295,7 +295,8 @@ export interface ReportDto {
   createdAt: number;
   reporter: { id: string; nickname: string };
   /** `locale` is the language the member reads in: a suspension given from the report reaches them with its reason as written. */
-  target: { id: string; nickname: string; status: 'active' | 'suspended' | 'deleted'; locale: 'ko' | 'en'; role: 'user' | 'admin' | 'super_admin' };
+  /** `role`: absent from an API older than the field; the suspension itself checks it. */
+  target: { id: string; nickname: string; status: 'active' | 'suspended' | 'deleted'; locale: 'ko' | 'en'; role?: 'user' | 'admin' | 'super_admin' };
   context: ReportContext | null;
   /** Current visibility of the reported post or comment. */
   contentStatus: 'visible' | 'hidden' | 'deleted' | null;

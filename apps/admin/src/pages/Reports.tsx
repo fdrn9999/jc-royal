@@ -281,7 +281,7 @@ function ReportItem({ r, staff, onDone }: { r: ReportDto; staff: Staff[]; onDone
   const open = r.status === 'open';
   const canHide = r.targetType !== 'player' && r.contentStatus === 'visible';
   const canSuspend =
-    r.target.status === 'active' && hasGrant(me, 'sanctions') && me?.user.id !== r.target.id && (r.target.role === 'user' || canDo(me, 'admins.manage'));
+    r.target.status === 'active' && hasGrant(me, 'sanctions') && me?.user.id !== r.target.id && ((r.target.role ?? 'user') === 'user' || canDo(me, 'admins.manage'));
   const now = Date.now();
   // A former administrator stays visible as the assignee until someone changes it.
   const options = r.assignee && !staff.some((s) => s.id === r.assignee!.id) ? [...staff, { ...r.assignee, role: '' }] : staff;

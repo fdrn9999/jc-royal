@@ -278,6 +278,16 @@ test('another administrator’s page and a report on them offer nothing only a s
   await expect(suspendIn(page, memberId)).toBeVisible();
   await expect(suspendIn(page, bossId)).toHaveCount(0);
 
+  // An API from before the report said the member's role: the button is there as it was, and the server decides.
+  await page.route((u) => u.pathname === '/api/admin/reports', async (route) => {
+    const res = await route.fetch();
+    const body = (await res.json()) as { items: { target: { role?: string } }[] };
+    for (const r of body.items) delete r.target.role;
+    await route.fulfill({ response: res, json: body });
+  });
+  await listed(page);
+  await expect(suspendIn(page, memberId)).toBeVisible();
+
   // Reads reports, but may not suspend anyone.
   const reader = await operator(browser, ['dashboard', 'reports']);
   await listed(reader.page);
