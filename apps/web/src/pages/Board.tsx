@@ -382,7 +382,8 @@ function PostEditor({ id }: { id?: string }) {
     setBusy(true);
     setError(null);
     const post = { title, body, handIds };
-    // On its way: not unfinished, unless it fails (its page may be left by then).
+    // On its way: not unfinished, unless it fails (its page may be left by then). Cancelling an editor opened after that
+    // does not count: this post was not in it.
     kept.put(null);
     try {
       if (id) {
@@ -403,7 +404,8 @@ function PostEditor({ id }: { id?: string }) {
     // In a new tab: this page stays as it is.
     if (e.metaKey || e.ctrlKey || e.shiftKey || e.altKey) return;
     cancelled.current = true;
-    kept.put(null);
+    // Only what this editor shows is given up: a post sent from an earlier visit may have failed and been kept meanwhile.
+    if (changed) kept.put(null);
     back.onClick(e);
   };
   if (!loaded) return failed === 'post' ? <LoadFailed onRetry={() => setAttempt((n) => n + 1)} /> : <Loading />;

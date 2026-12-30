@@ -374,3 +374,33 @@ test('editor: left while its post was on its way, it opens with the post again o
     await page.unrouteAll();
   }
 });
+
+// Cancel gives up what its editor shows. A post sent from an earlier visit was never on it: gone without a word, if it fails.
+test('editor: cancelling an empty editor does not discard a post that was sent before and failed', async ({ browser }) => {
+  const { page } = await signUp(browser);
+  const title = page.getByLabel(/^(제목|Title)$/);
+  await page.goto('/board/write');
+  for (const failsFirst of [false, true]) {
+    await title.fill('E2E 올라가지 않은 글');
+    await page.locator('form textarea').fill('본문');
+    const held = await hold(page, (r) => r.method() === 'POST' && r.url().endsWith('/api/board/posts'));
+    await page.getByTestId('publish').click();
+    await expect.poll(() => held.asked.length).toBe(1);
+    await tapPush(page, '/friends');
+    await expect(page.getByTestId('friend-nickname')).toBeVisible();
+    await tapPush(page, '/board/write');
+    await expect(title).toHaveValue('');
+    const fail = async () => {
+      held.release(500);
+      await settle(page);
+    };
+    if (failsFirst) await fail();
+    await page.getByTestId('editor-cancel').click();
+    // The list is drawn, not only its address: the editor is really gone.
+    await expect(page.getByTestId('write-post').first()).toBeVisible();
+    if (!failsFirst) await fail();
+    await tapPush(page, '/board/write');
+    await expect(title, failsFirst ? 'failed, then cancelled' : 'cancelled, then failed').toHaveValue('E2E 올라가지 않은 글');
+    await page.unrouteAll();
+  }
+});
