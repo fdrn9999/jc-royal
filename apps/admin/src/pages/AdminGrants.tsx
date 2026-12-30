@@ -53,10 +53,10 @@ const GROUPS: [Key, string[]][] = [
   ['grantGroupOps', ['dashboard', 'stats', 'maintenance']],
 ];
 /**
- * Switches whose actions are reached from another feature's page: member actions from the member page (members), table
- * emergency control from the table page (tables). The server does not tie them together; the editor says so.
+ * Switches whose actions are reached from another feature's page: member actions, messages among them, from the member
+ * page (members), table emergency control from the table page (tables). The server does not tie them together; the editor says so.
  */
-const NEEDS: Record<string, string> = { sanctions: 'members', disconnect: 'members', chips: 'members', resetLinks: 'members', settings: 'members', vip: 'members', tableControl: 'tables' };
+const NEEDS: Record<string, string> = { sanctions: 'members', disconnect: 'members', chips: 'members', resetLinks: 'members', settings: 'members', vip: 'members', messages: 'members', tableControl: 'tables' };
 const PAGE = 20;
 const selectCls = 'h-11 rounded-lg border border-white/10 bg-ink-850 px-3 text-sm';
 const same = (a: readonly string[], b: readonly string[]) => a.length === b.length && a.every((g) => b.includes(g));

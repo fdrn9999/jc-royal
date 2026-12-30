@@ -2,7 +2,7 @@ import { Badge, Button, Empty, formatChips, formatDate, Panel, Stat } from '@jc/
 import { useCallback, useEffect, useRef, useState, type ReactNode } from 'react';
 import { Link } from 'react-router';
 import { useT, type Key } from '../i18n';
-import { useData } from '../lib';
+import { hasGrant, useAdmin, useData } from '../lib';
 import { Table } from './Console';
 
 type Metric = 'ws_retry' | 'ws_drop' | 'room_error' | 'api_error';
@@ -272,20 +272,25 @@ function OpsPanel({ d }: { d: Live }) {
 }
 
 function WarningsPanel({ d }: { d: Live }) {
+  const { me } = useAdmin();
   const { t, locale } = useT();
   const age = useAge();
   const w = d.warnings;
   const err5 = d.ops.last5m.room_error + d.ops.last5m.api_error;
   const items: { key: string; node: ReactNode }[] = [];
-  if (w.reconciliation.open > 0)
+  if (w.reconciliation.open > 0) {
+    const text = t('warnRecon', { n: w.reconciliation.open, age: age(w.reconciliation.oldest ?? d.server.at, d.server.at) });
     items.push({
       key: 'recon',
-      node: (
+      node: hasGrant(me, 'reconcile') ? (
         <Link className="text-gold-300 underline-offset-2 hover:underline" to="/reconcile">
-          {t('warnRecon', { n: w.reconciliation.open, age: age(w.reconciliation.oldest ?? d.server.at, d.server.at) })}
+          {text}
         </Link>
+      ) : (
+        text
       ),
     });
+  }
   for (const s of w.stuckClosing)
     items.push({
       key: `stuck-${s.id}`,
@@ -325,6 +330,7 @@ function WarningsPanel({ d }: { d: Live }) {
 }
 
 function ReportsPanel({ d }: { d: Live }) {
+  const { me } = useAdmin();
   const { t } = useT();
   const age = useAge();
   const r = d.reports;
@@ -332,9 +338,11 @@ function ReportsPanel({ d }: { d: Live }) {
     <Panel
       title={t('reportsPending')}
       actions={
-        <Link to="/reports" className="text-xs font-semibold text-gold-300 hover:underline">
-          {t('goReports')}
-        </Link>
+        hasGrant(me, 'reports') && (
+          <Link to="/reports" className="text-xs font-semibold text-gold-300 hover:underline">
+            {t('goReports')}
+          </Link>
+        )
       }
     >
       <div className="flex flex-wrap items-baseline gap-x-4 gap-y-2" data-testid="reports-pending">

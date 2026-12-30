@@ -1256,6 +1256,7 @@ function FocusPanel({
   onActed: (tb: { id: string; name: string }, code: CtlAction, outcome: CtlOutcome) => void;
 }) {
   const { t, locale } = useT();
+  const { me } = useAdmin();
   // The tick redraws the countdowns each second; the time is read at each drawing, so a room push that lands between
   // two ticks counts from now (a 30-second turn that just began reads 30, not 31).
   useNow(1000);
@@ -1393,7 +1394,7 @@ function FocusPanel({
                     <span className="text-ink-400">{t('ccEmptySeat')}</span>
                   ) : (
                     <>
-                      {s.userId && !s.bot ? (
+                      {s.userId && !s.bot && hasGrant(me, 'members') ? (
                         <Link to={`/users/${s.userId}`} className="max-w-[12rem] truncate font-semibold text-ivory hover:underline">
                           {s.nickname}
                         </Link>
@@ -1507,9 +1508,11 @@ function FocusPanel({
           <Row k={t('ccBotsAllowed')}>{tb.botsEnabled ? t('ccYes') : t('ccNo')}</Row>
           <Row k={t('ccKpiBots')}>{tb.bots}</Row>
         </dl>
-        <Link to="/bots" className="mt-2 inline-block text-xs font-semibold text-gold-300 hover:underline">
-          {t('ccBotsLink')}
-        </Link>
+        {hasGrant(me, 'bots') && (
+          <Link to="/bots" className="mt-2 inline-block text-xs font-semibold text-gold-300 hover:underline">
+            {t('ccBotsLink')}
+          </Link>
+        )}
       </Sec>
 
       {(tn || tb.roomType === 'tournament') && (
@@ -1527,9 +1530,11 @@ function FocusPanel({
                 </Row>
                 <Row k={t('ccPlayersLeft')}>{t('ccPlayersLeftN', { n: tn.playersLeft, total: tn.entrants })}</Row>
               </dl>
-              <Link to={`/tournaments/${tn.id}`} className="mt-2 inline-block text-xs font-semibold text-gold-300 hover:underline">
-                {t('ccTournamentLink')}
-              </Link>
+              {hasGrant(me, 'tournaments') && (
+                <Link to={`/tournaments/${tn.id}`} className="mt-2 inline-block text-xs font-semibold text-gold-300 hover:underline">
+                  {t('ccTournamentLink')}
+                </Link>
+              )}
             </>
           ) : (
             <p className="text-sm text-ink-400">{roomWord}</p>

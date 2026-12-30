@@ -621,7 +621,7 @@ export function TournamentDetailPage() {
       <Feedback note={note} testid="tn-detail-feedback" pin />
       {error && <LoadError error={error} onRetry={reload} />}
       <div className="grid grid-cols-2 gap-3 md:grid-cols-4" data-testid="tn-stats">
-        <Stat label={t('tnColPlayers')} value={<span className="break-keep font-sans text-lg">{r.status === 'running' || ended ? t('tnLeftOf', { n: r.playersLeft ?? 0, total: r.registered }) : t('tnRegisteredOf', { n: r.registered, cap: r.capacity })}</span>} sub={r.status === 'registering' || r.status === 'closed' ? t('tnMinPlayersN', { n: r.minPlayers }) : undefined} />
+        <Stat label={t('tnColPlayers')} value={<span className="break-keep font-sans text-lg">{r.status === 'running' || (ended && r.playersLeft !== null) ? t('tnLeftOf', { n: r.playersLeft ?? 0, total: r.registered }) : t('tnRegisteredOf', { n: r.registered, cap: r.capacity })}</span>} sub={r.status === 'registering' || r.status === 'closed' ? t('tnMinPlayersN', { n: r.minPlayers }) : undefined} />
         <Stat label={t('tnLevelN', { n: r.level + 1, total: r.levelCount })} value={<span className="font-mono">{formatChips(r.smallBlind)}/{formatChips(r.bigBlind)}</span>} />
         <Stat label={t('tnColClock')} value={<span className="break-keep font-sans text-base" data-testid="tn-clock">{clockLine(t, r, now)}</span>} sub={r.status === 'running' && r.clockStoppedAt !== null ? t('tnStoppedSince', { time: formatDate(r.clockStoppedAt, locale) }) : undefined} />
         <Stat label={t('colHands')} value={r.hands} sub={r.roomSeenAt ? t('tnRoomSeen', { time: formatDate(r.roomSeenAt, locale) }) : undefined} />

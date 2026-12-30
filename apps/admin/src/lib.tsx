@@ -195,6 +195,7 @@ interface AdminCtx {
   /** API call that asks for the admin password again when the server requires a fresh confirmation. */
   api: <T>(path: string, init?: { method?: string; body?: unknown }) => Promise<T>;
   reauthPrompt: { open: boolean; error: string | null; confirm: (password: string) => void; cancel: () => void };
+  /** Throws when the server did not confirm it: the administrator may still be signed in. */
   logout: () => Promise<void>;
   /** The browser reports no network; the last API request failed without an answer (cleared by the next answer). */
   net: { offline: boolean; unreachable: boolean };
@@ -301,7 +302,10 @@ export function AdminProvider({ children }: { children: ReactNode }) {
   );
 
   const logout = useCallback(async () => {
-    await rawApi('/api/admin/auth/logout', { body: {} }).catch(() => undefined);
+    // Already signed out is signed out; after any other failure the sign-in may still be there, so the console stays.
+    await rawApi('/api/admin/auth/logout', { body: {} }).catch((e: unknown) => {
+      if (!(e instanceof ApiError && e.status === 401)) throw e;
+    });
     setMe(null);
     setFailed(false);
   }, []);
