@@ -1,6 +1,6 @@
 # JC-ROYAL V4 기능표
 
-기준: main `af57354`, 운영 `332b860`, 2026-12-30 04:30(KST). V4 지시서 7.1–7.9의 기능 영역마다 무엇이 있고 무엇이 없는지 적는다. 다른 문서를 옮기지 않고 라우트, 화면, 시험 파일을 이 커밋에서 찾아 확인했다. 이 문서를 쓰면서 시험을 다시 돌리지는 않았다. "시험" 칸은 그 기능을 다루는 파일이고, 이번 작업에서 바꾼 기능의 실행 결과는 해당 PR에 있다.
+기준: main `77124bf`, 운영 `e55a54b`, 2026-12-30 09:45(KST) @@PENDING:기준 커밋@@. V4 지시서 7.1–7.9의 기능 영역마다 무엇이 있고 무엇이 없는지 적는다. 다른 문서를 옮기지 않고 라우트, 화면, 시험 파일을 이 커밋에서 찾아 확인했다. 이 문서를 쓰면서 시험을 다시 돌리지는 않았다. "시험" 칸은 그 기능을 다루는 파일이고, 이번 작업에서 바꾼 기능의 실행 결과는 해당 PR에 있다.
 
 ## 읽는 법
 
@@ -12,7 +12,7 @@
 | 일부 | 일부만 있거나, 있지만 운영에서 꺼져 있다 |
 | 없음 | main에 코드가 없다 |
 
-- **병합, 배포, 켜짐은 다르다.** 운영은 `332b860`이다(2026-12-30 04:24 배포). #78–#101, #103–#109, #111은 배포됐다. #110은 병합됐지만 아직 배포되지 않았다. 배포 결과: @@PENDING:#110@@
+- **병합, 배포, 켜짐은 다르다.** 운영은 `e55a54b`이다(2026-12-30 09:37 배포). #78–#115, #119, #121이 들어 있다. #116, #120, #123은 병합됐지만 아직 배포되지 않았다. @@PENDING:배포 상태@@
 - 라우트, 화면, 시험 파일은 `332b860`에서 찾아 확인했고, 그 뒤에 병합된 #110(03:43)은 따로 확인해 더했다.
 - `332b860`을 배포한 뒤 운영에서 확인한 것은 버전, 상태 점검 응답, 로그인 전 화면뿐이다. 로그인한 뒤의 화면은 운영에서 확인하지 않았다. 그래서 "운영에 있음"과 "배포됨"은 코드가 운영 버전에 들어 있다는 뜻이지, 운영에서 눌러 보았다는 뜻이 아니다.
 - 환경 변수로 된 기능 플래그는 둘이다: `MTT_ENABLED`, `TOURNAMENT_HANDS_ENABLED`. 값이 정확히 `1`일 때만 켜지고(`apps/api/src/lib/tournament.ts`), 운영에서는 둘 다 꺼져 있다. 봇, 소셜, 타임뱅크, 칩 리필, 추천은 환경 변수가 아니라 관리자 콘솔의 정책으로 조절한다.
@@ -28,12 +28,12 @@
 | 기간별 추이 | 있음 | `GET /api/me/stats/trend` | 플래그 없음, 운영에 있음 | 이전 #1 | `int/stats.test.ts` |
 | 손익 그래프 | 있음 | `web/components/PlayStats.tsx`의 `TrendChart`. 손익, 핸드 수, BB/100, VPIP, 쇼다운 지표 가운데 하나를 골라 본다 | 플래그 없음, 운영에 있음 | 이전 #1, #57 | `e2e/stats-mobile.spec.ts` |
 | 표본이 적을 때의 안내(30핸드 미만, BB/100은 1,000핸드 미만) | 있음 | `web/components/PlayStats.tsx` | 플래그 없음, 운영에 있음 | 이전 #57 | `e2e/stats.spec.ts` |
-| 통계를 게임 종류(일반 테이블·SNG·MTT)와 블라인드로 나누기 | 이번에 추가 | `GET /api/me/stats`와 `/api/me/stats/trend`의 `scope`, `bb`(`api/routes/me.ts`), `web/components/PlayStats.tsx`, `web/pages/Me.tsx` | 플래그 없음. 병합됨, 배포 전 @@PENDING:#110@@. 대회 핸드 기록이 운영에서 꺼져 있어 지금 표본은 일반 테이블뿐이다 | #110 | `api/routes/me.test.ts`, `apps/web/test/play-stats.test.ts`, `int/stats.test.ts`, `e2e/stats-filter.spec.ts`, `e2e/stats-mobile.spec.ts` |
+| 통계를 게임 종류(일반 테이블·SNG·MTT)와 블라인드로 나누기 | 이번에 추가 | `GET /api/me/stats`와 `/api/me/stats/trend`의 `scope`, `bb`(`api/routes/me.ts`), `web/components/PlayStats.tsx`, `web/pages/Me.tsx` | 플래그 없음, 배포됨(07:28). 대회 핸드 기록이 운영에서 꺼져 있어 지금 표본은 일반 테이블뿐이다 | #110 | `api/routes/me.test.ts`, `apps/web/test/play-stats.test.ts`, `int/stats.test.ts`, `e2e/stats-filter.spec.ts`, `e2e/stats-mobile.spec.ts` |
 | 헤즈업과 멀티웨이 나누기 | 없음 | – | – | – | – |
 | 핸드 목록과 필터(기간, 포지션, 결과, 팟 크기, 태그, 북마크) | 이번에 개선 | `/me/hands`, `web/pages/Hands.tsx`, `GET /api/me/hands` | 플래그 없음, 운영에 있음. 팟 크기는 실제로 겨룬 팟으로 거른다(#91) | 이전 #6, 이번 #91 | `int/hand-notes.test.ts`, `e2e/hand-review.spec.ts`, `e2e/hand-review-mobile.spec.ts` |
 | 핸드 메모, 태그, 북마크 | 있음 | `web/components/HandNotes.tsx`, `api/lib/handNotes.ts`, `PUT /api/me/hands/:id/note` | 플래그 없음, 운영에 있음 | 이전 #6 | 위와 같음, `api/lib/handNotes.test.ts` |
 | 핸드 기록 내보내기(CSV·JSON) | 이번에 추가 | `web/components/HandExport.tsx`, `api/lib/handExport.ts`, `GET /api/me/hands/export` | 플래그 없음. 배포됨 | #109 | `api/lib/handExport.test.ts`, `int/hand-export.test.ts`, `e2e/hand-export.spec.ts`, `e2e/hand-export-mobile.spec.ts` |
-| 세션 리포트 | 없음(구현함, PR 전) | main에 없음 | @@PENDING:session-report@@ | @@PENDING:session-report@@ | @@PENDING:session-report@@ |
+| 세션 리포트: 앉았다 일어난 한 번마다 결과, 손익 곡선, 포지션, 큰 팟 | 이번에 추가 | `/me/sessions`, `/me/sessions/:id`, `GET /api/me/play-sessions(/:id)`, `web/pages/PlaySessions.tsx`, `web/components/PlaySession.tsx`, `api/lib/playSessions.ts` | 플래그 없음, 배포됨(08:23). 이미 저장된 기록만으로 계산한다 | #119 | `int/play-sessions.test.ts`, `api/lib/playSessions.test.ts`, `apps/web/test/play-sessions.test.ts`, `e2e/play-sessions.spec.ts`, `e2e/play-sessions-mobile.spec.ts` |
 | 테이블 HUD(좌석을 누르면 열리는 카드 안의 통계) | 있음 | `web/game/SeatHud.tsx`, `GET /api/players/:id/hud` (`api/routes/players.ts`) | 플래그 없음, 운영에 있음. 대회 범위는 `TOURNAMENT_HANDS_ENABLED`가 꺼져 있어 운영에서는 표본이 없다 | 이전 #57 | `int/players.test.ts`, `e2e/hud.spec.ts`, `apps/web/test/seat-hud.test.ts` |
 
 ## 7.2 플레이어 메모
@@ -56,7 +56,7 @@
 | 입문 강의, 정해진 상황 연습, 복습, 진도 | 있음 | `/academy/*`, `web/academy/`, `/api/academy/progress` | 플래그 없음, 운영에 있음 | 이전 #1 | `e2e/academy.spec.ts`, `e2e/academy-mobile.spec.ts`, `int/academy.test.ts`, `apps/web/test/academy.test.ts` |
 | 봇과 하는 자유 연습 | 있음 | `/academy/practice/free`, `web/academy/practice/free.ts` | 플래그 없음, 운영에 있음. 브라우저 안에서만 돌고, 그 핸드는 서버의 핸드 기록과 통계에 들어가지 않는다 | 이전 #57 | `e2e/practice.spec.ts`, `apps/web/test/practice-review.test.ts` |
 | GTO 과정: 모듈 열 개, 퀴즈, 용어집, 복습 | 있음 | `/academy/gto/*`, `web/academy/gto/` | 플래그 없음, 운영에 있음 | 이전 #15 | `apps/web/test/gto.test.ts`, `apps/web/test/gto-sync.test.ts` |
-| 내 핸드로 하는 연습 | 없음(구현함, PR 전) | main에 없음 | @@PENDING:hand-trainer@@ | @@PENDING:hand-trainer@@ | @@PENDING:hand-trainer@@ |
+| 내 핸드로 하는 연습: 끝난 내 핸드의 결정 지점에서 다시 답하기 | 이번에 추가 | `/academy/gto/mine`, `/academy/gto/mine/:id`, `web/academy/gto/mine.tsx`, `web/academy/gto/own.ts` | 플래그 없음, 배포됨(07:28). 끝난 핸드만 쓴다. 솔버 결과가 아니다 | #115 | `apps/web/test/gto-own.test.ts`, `e2e/gto-mine.spec.ts`, `e2e/gto-mine-mobile.spec.ts` |
 
 ## 7.4 토너먼트
 
@@ -118,7 +118,7 @@ MTT를 켜기 전에 남은 시험과 기능은 [TOURNAMENT_MTT.md](TOURNAMENT_M
 | 회원 관리: 검색, 활동 흐름, 메모, 정지, 칩 조정 | 이번에 개선 | `/users`, `/users/:id`, `api/routes/admin.ts` | 플래그 없음, 배포됨. 긴 검색어(#79)와 100개가 넘는 목록(#80)도 처리한다 | 이전 #2, 이번 #79, #80 | `int/admin.test.ts`, `int/admin-lists.test.ts`, `int/admin-bulk.test.ts`, `int/search.test.ts`, `int/members.test.ts` |
 | 회원 목록 CSV | 있음 | `POST /users/export`, `api/lib/csv.ts` | 플래그 없음, 운영에 있음 | 이전 | `api/lib/csv.test.ts`, `int/admin.test.ts`, `e2e/admin.spec.ts` |
 | 칩 경제와 원장 대조 | 있음 | `/economy`, `/reconcile`, `/ledger`, `api/lib/economy.ts` | 플래그 없음, 운영에 있음 | 이전 #2 | `int/economy.test.ts`, `api/lib/economy.test.ts`, `e2e/economy.spec.ts` |
-| 원장 정합성 모니터(읽기 전용, 어긋나면 운영 경고) | 없음(구현함, PR 전) | main에 없음 | @@PENDING:ledger-consistency@@ | @@PENDING:ledger-consistency@@ | @@PENDING:ledger-consistency@@ |
+| 원장 정합성 모니터(돈 기록은 읽기만 하고, 어긋나면 운영 경고) | 이번에 추가 | `api/lib/ledger-watch.ts`, `api/lib/ops-watch.ts`, 마이그레이션 `0049_ledger_watch.sql`, 콘솔의 경고 목록 | 플래그 없음. 병합됨, 배포 전 @@PENDING:#116 배포@@ | #116 | `api/lib/ledger-watch.test.ts`, `api/lib/ops-watch.test.ts`, `int/ops-log.test.ts`, `e2e/ops-log.spec.ts`, `e2e/ops-log-mobile.spec.ts` |
 | 관리 이력 | 이번에 개선 | `/audit`, `api/lib/audit.ts` | 플래그 없음, 배포됨. 관리자 작업 32가지를 그 기록과 한 번에 저장한다(#93) | 이전 #2, 이번 #79, #93 | `api/routes/admin-records.test.ts`, `int/admin-permissions.test.ts`, `int/admin-bulk.test.ts` |
 | 관리자 권한과 세션 | 있음 | `/security`, `api/routes/admin-security.ts` | 플래그 없음, 운영에 있음 | 이전 #2 | `int/admin-permissions.test.ts`, `e2e/admin-grants-mobile.spec.ts` |
 | 콘솔 2단계 인증 | 없음 | 코드가 없다. 방식과 도입은 오너가 정한다 | – | – | – |
@@ -170,11 +170,11 @@ MTT를 켜기 전에 남은 시험과 기능은 [TOURNAMENT_MTT.md](TOURNAMENT_M
 | 후보 | 영역 | 가치 | 가능성 | 완성도 | 유지 | 안정 | 합 | 근거 | 지금 상태 |
 |---|---|---:|---:|---:|---:|---:|---:|---|---|
 | 플레이어 개인 메모 | 7.2 | 26 | 18 | 17 | 13 | 13 | 87 | 테이블에서 바로 쓴다. 메모는 쓴 계정만 봐야 한다 | 구현함, PR 전 @@PENDING:player-notes@@ |
-| 세션 리포트 | 7.1 | 25 | 18 | 17 | 13 | 13 | 86 | 이미 저장된 기록만으로 계산된다 | 구현함, PR 전 @@PENDING:session-report@@ |
-| 내 핸드로 하는 연습 | 7.3 | 23 | 18 | 16 | 13 | 14 | 84 | 서버와 DB를 바꾸지 않는다. 끝난 핸드만 쓴다 | 구현함, PR 전 @@PENDING:hand-trainer@@ |
-| 원장 정합성 모니터 | 7.7 | 17 | 18 | 19 | 13 | 14 | 81 | 읽기 전용이다. 회원에게는 보이지 않는다 | 구현함, PR 전 @@PENDING:ledger-consistency@@ |
+| 세션 리포트 | 7.1 | 25 | 18 | 17 | 13 | 13 | 86 | 이미 저장된 기록만으로 계산된다 | #119로 병합, 배포됨 |
+| 내 핸드로 하는 연습 | 7.3 | 23 | 18 | 16 | 13 | 14 | 84 | 서버와 DB를 바꾸지 않는다. 끝난 핸드만 쓴다 | #115로 병합, 배포됨 |
+| 원장 정합성 모니터 | 7.7 | 17 | 18 | 19 | 13 | 14 | 81 | 읽기 전용이다. 회원에게는 보이지 않는다 | #116으로 병합, 배포 전 @@PENDING:#116 배포@@ |
 | 핸드·세션 내보내기(CSV·JSON) | 7.1 | 18 | 19 | 14 | 14 | 13 | 78 | CSV 코드가 이미 있다. 내 기록만 담고, 다른 플레이어의 카드는 담지 않는다 | 핸드는 #109로 배포됐다. 세션 내보내기는 없다 |
-| 통계 범위 나누기(게임 종류, 블라인드) | 7.1 | 20 | 15 | 17 | 12 | 12 | 76 | 대회 핸드 기록이 운영에서 꺼져 있어 지금 표본은 일반 테이블뿐이다 | #110으로 병합(03:43), 배포 전 @@PENDING:#110@@ |
+| 통계 범위 나누기(게임 종류, 블라인드) | 7.1 | 20 | 15 | 17 | 12 | 12 | 76 | 대회 핸드 기록이 운영에서 꺼져 있어 지금 표본은 일반 테이블뿐이다 | #110으로 병합, 배포됨 |
 | 헤즈업·멀티웨이 나누기 | 7.1 | 16 | 15 | 14 | 12 | 12 | 69 | 핸드마다 플랍을 본 인원을 계산해야 한다 | 만들지 않음 |
 | 휴식·앤티·BB 앤티 | 7.4 | 20 | 11 | 17 | 10 | 10 | 68 | 엔진, 화면, 봇, 기록이 모두 바뀐다 | 만들지 않음 |
 | 서비스 상태 페이지 | 7.7 | 14 | 16 | 14 | 12 | 12 | 68 | 장애 때도 열려야 쓸모가 있다 | 만들지 않음 |
