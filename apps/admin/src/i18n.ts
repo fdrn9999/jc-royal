@@ -1264,6 +1264,7 @@ const ko = {
   errBotProfileConflict: '그사이 다른 관리자가 이 봇의 설정을 바꿨습니다. 목록을 다시 불러왔으니 확인한 뒤 다시 변경하세요.',
   errBotProfileNoChange: '현재 설정과 달라진 값이 없습니다.',
   botsAcctTitle: '봇 계정 ({n})',
+  botsAcctName: '봇 계정',
   botsAcctHint:
     '봇 계정마다 난이도와 스타일을 따로 정할 수 있습니다. 정하지 않은 값은 앉은 테이블의 설정을 따르고, 계정의 설정은 테이블을 옮겨도 그대로입니다. 바꾼 설정은 앉은 테이블의 다음 핸드부터 적용되며 진행 중인 핸드는 원래 설정으로 끝까지 둡니다. 핸드·VPIP·PFR·기간 손익은 최근 {days}일 기록이고(VPIP·PFR 괄호는 통계를 계산한 핸드 수), AF는 그중 최근 {af}핸드에서 플랍 이후 베팅·레이즈 수 ÷ 콜 수입니다. 누적 결과는 지갑 + 앉은 테이블로 가져간 칩 − 기금에서 나간 칩(발행 − 반환)입니다. 기록이 없으면 값을 표시하지 않습니다.',
   botsAcctEmpty: '봇 계정이 아직 없습니다. 봇이 처음 앉을 때 만들어집니다.',
@@ -3857,6 +3858,7 @@ const en: Dict = {
   errBotProfileConflict: "Another admin changed this bot's settings meanwhile. The list was reloaded; check it and change it again.",
   errBotProfileNoChange: 'Nothing differs from the current settings.',
   botsAcctTitle: 'Bot accounts ({n})',
+  botsAcctName: 'Bot accounts',
   botsAcctHint:
     'Each bot account can have its own level and style. What is not set follows the table it sits at, and the account keeps its settings from table to table. A change applies from the next hand at its table; a hand under way is played out as it was dealt. Hands, VPIP, PFR and net cover the last {days} days (VPIP and PFR in brackets: hands whose statistics were worked out); AF is postflop bets and raises ÷ calls over the latest {af} of those hands. All-time result = wallet + chips taken to the table it sits at − fund out (issued less given back). With no record, no value is shown.',
   botsAcctEmpty: 'No bot accounts yet. One is made when a bot first sits down.',

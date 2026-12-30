@@ -15,7 +15,7 @@ import { REASONS } from '../adminTemplates';
 import { BOT_EXPECT, BOT_EXPECT_SOURCE, judge, TENDENCIES, TENDENCY_AF_SHARE, TENDENCY_MIN, TENDENCY_PP, TENDENCY_Z, type Judged, type Tendency } from '../botExpect';
 import { useT, type Key } from '../i18n';
 import { botEventCodeLabel, botEventKindLabel, botLevelLabel, botStyleLabel, userStatusLabel } from '../labels';
-import { ApiError, errText, useAdmin, useData } from '../lib';
+import { ApiError, errText, useAdmin, useData, useReloadOn } from '../lib';
 import { AdminReasonField } from '../templateFields';
 import { Feedback, ListState, LoadError, Modal, PageState, Pager, type Note } from '../ui';
 import { Table } from './Console';
@@ -133,18 +133,21 @@ export function BotsPage() {
   const overview = useData<Overview>(`/api/admin/bots?days=${days}`);
   const [note, setNote] = useState<Note>(null);
   const superAdmin = me?.user.role === 'super_admin';
-  // Every change reloads the policy and the lists under it.
+  // Every change, and the refresh button, reloads the policy and the lists under it (which keep their filters and page).
   const [rev, setRev] = useState(0);
-  const changed = async (n: Note) => {
-    setNote(n);
+  const refresh = async () => {
     setRev((x) => x + 1);
     await overview.reload();
+  };
+  const changed = async (n: Note) => {
+    setNote(n);
+    await refresh();
   };
   const header = (
     <div className="flex flex-wrap items-center gap-3">
       <h1 className="text-xl font-extrabold">{t('botsTitle')}</h1>
       <Link to="/tables" className="text-sm text-gold-300 hover:underline">{t('tables')} →</Link>
-      <Button className="ml-auto" size="sm" variant="subtle" onClick={() => void overview.reload()} loading={overview.loading} data-testid="bots-reload">{t('refresh')}</Button>
+      <Button className="ml-auto" size="sm" variant="subtle" onClick={() => void refresh()} loading={overview.loading} data-testid="bots-reload">{t('refresh')}</Button>
     </div>
   );
   if (!overview.data) return <div className="flex flex-col gap-4">{header}<PageState error={overview.error} onRetry={overview.reload} /></div>;
@@ -171,11 +174,11 @@ export function BotsPage() {
       <FundPanel o={o} />
       <TablesPanel o={o} />
       <PlayPanel o={o} days={days} setDays={setDays} loading={overview.loading} />
-      <AccountsPanel days={days} onNote={setNote} />
+      <AccountsPanel rev={rev} days={days} onNote={setNote} />
       <Panel title={t('refillVersions')}>
         <VersionTable rows={o.versions} />
       </Panel>
-      <EventList key={`e${rev}`} tables={o.tables} />
+      <EventList rev={rev} tables={o.tables} />
       <IntegrityPanel />
     </div>
   );
@@ -446,7 +449,7 @@ function PlayPanel({ o, days, setDays, loading }: { o: Overview; days: number; s
   const eventsTotal = Object.values(o.events).reduce((s, n) => s + n, 0);
   return (
     <Panel
-      title={t('botsPlayTitle', { n: days })}
+      title={t('botsPlayTitle', { n: o.days })}
       actions={
         <div className="flex flex-wrap gap-1" role="group" aria-label={t('econPeriod')}>
           {PERIODS.map((n) => (
@@ -687,7 +690,7 @@ function VersionTable({ rows }: { rows: Version[] }) {
 }
 
 /** The bots' operations log; a table page links here with `?table=` to show that table's lines. */
-function EventList({ tables }: { tables: BotTable[] }) {
+function EventList({ rev, tables }: { rev: number; tables: BotTable[] }) {
   const { t, locale } = useT();
   const [params] = useSearchParams();
   const [table, setTable] = useState(params.get('table') ?? '');
@@ -697,6 +700,7 @@ function EventList({ tables }: { tables: BotTable[] }) {
   if (table) q.set('table', table);
   if (kind) q.set('kind', kind);
   const { data, error, loading, reload } = useData<{ items: BotEvent[]; hasMore: boolean }>(`/api/admin/bots/events?${q}`);
+  useReloadOn(rev, reload);
   const rows = data?.items ?? [];
   const filter = <V,>(set: (v: V) => void) => (v: V) => {
     set(v);
@@ -717,7 +721,7 @@ function EventList({ tables }: { tables: BotTable[] }) {
         </select>
       </div>
       {error && <LoadError error={error} onRetry={reload} />}
-      <ListState loading={loading} empty={rows.length === 0} />
+      {(data || !error) && <ListState loading={loading} empty={rows.length === 0} />}
       {rows.length > 0 && (
         <div data-testid="bots-events">
           <Table head={[t('time'), t('tables'), t('botsBot'), t('colKind'), t('botsCode')]}>
@@ -868,10 +872,11 @@ function Af({ af }: { af: BotAccount['play']['af'] }) {
 }
 
 /** Each bot account: its own level and style over the table's, where it sits, and how it played over the period. */
-function AccountsPanel({ days, onNote }: { days: number; onNote: (n: Note) => void }) {
+function AccountsPanel({ rev, days, onNote }: { rev: number; days: number; onNote: (n: Note) => void }) {
   const { t, locale } = useT();
   const [offset, setOffset] = useState(0);
   const { data, error, loading, reload } = useData<BotAccounts>(`/api/admin/bots/accounts?days=${days}&limit=${PAGE}&offset=${offset}`);
+  useReloadOn(rev, reload);
   const [edit, setEdit] = useState<BotAccount | null>(null);
   const rows = data?.items ?? [];
   const total = data?.total ?? 0;
@@ -897,10 +902,10 @@ function AccountsPanel({ days, onNote }: { days: number; onNote: (n: Note) => vo
       <span className="text-ink-400">{t('botsFollowTable')}</span>
     );
   return (
-    <Panel title={t('botsAcctTitle', { n: total })} className={loading ? 'opacity-70 transition-opacity' : 'transition-opacity'}>
-      <p className="mb-3 text-xs text-ink-400">{t('botsAcctHint', { days, af: data?.afHands ?? 500 })}</p>
+    <Panel title={data ? t('botsAcctTitle', { n: total }) : t('botsAcctName')} className={loading ? 'opacity-70 transition-opacity' : 'transition-opacity'}>
+      <p className="mb-3 text-xs text-ink-400">{t('botsAcctHint', { days: data?.days ?? days, af: data?.afHands ?? 500 })}</p>
       {error && <LoadError error={error} onRetry={reload} />}
-      {data && total === 0 ? <Empty>{t('botsAcctEmpty')}</Empty> : <ListState loading={loading} empty={rows.length === 0} />}
+      {data && total === 0 ? <Empty>{t('botsAcctEmpty')}</Empty> : (data || !error) && <ListState loading={loading} empty={rows.length === 0} />}
       {rows.length > 0 && (
         <div data-testid="bots-accounts">
           <Table
