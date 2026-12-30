@@ -16,7 +16,8 @@ import { saveFile } from '../lib/download';
 import { useI18n, type MsgKey } from '../lib/i18n';
 import { lazyPart } from '../lib/lazyPart';
 import { usePrefs } from '../lib/prefs';
-import { buildReplay, REPLAY_PHASES, replayParts, replayPhase, wonLessReturned, type ReplayInput, type ReplayLinePart, type ReplayPhase } from './replay';
+import { buildReplay, REPLAY_PHASES, replayParts, replayPhase, wonLessReturned, type ReplayInput, type ReplayLinePart, type ReplayPhase, type ReplayStep } from './replay';
+import { potsLine } from './pots';
 import { ReplayCapture } from './ReplayCapture';
 import { SHARE_DEFAULTS, shareFileName, shareSnap, type ShareOptions, type SnapAt } from './shareSnap';
 import { TableScene, useBoxSize, useTableLayout } from './TableScene';
@@ -152,10 +153,6 @@ export function HandReplay({ hand, heroSeat, review = false }: { hand: ReplayInp
   const step = steps[Math.min(i, last)]!;
   const parts = useMemo(() => replayParts(steps), [steps]);
   const phase = replayPhase(step);
-  const pots = step.view.hand?.pots ?? [];
-  // A line for the pots under the step's pot when the hand ever splits into side pots, kept for every step so the
-  // table does not move from one step to the next.
-  const sideLine = useMemo(() => steps.some((s) => (s.view.hand?.pots.length ?? 0) > 1), [steps]);
   // The longest amounts this hand shows, so its bets and pot get room enough.
   const chars = useMemo(() => {
     const c = { stack: 1, bet: 1, pot: 1 };
@@ -320,9 +317,10 @@ export function HandReplay({ hand, heroSeat, review = false }: { hand: ReplayInp
     </Suspense>
   );
 
-  const potLine = (p: { amount: number }, k: number) => `${k === 0 ? t('replay.mainPot') : t('table.sidePot', { n: k })} ${a.fmt(p.amount)}`;
-  // Every side-pot line the hand shows, laid over one another unseen, so the line is as tall as its tallest throughout.
-  const sideLines = [...new Set(steps.map((s) => s.view.hand?.pots ?? []).filter((x) => x.length > 1).map((x) => x.map(potLine).join(' · ')))];
+  const potLine = (s: ReplayStep) => potsLine(s.view, t, (n) => a.fmt(n));
+  // Every side-pot line the hand shows, laid over one another unseen: a hand that has side pots keeps the line for every
+  // step, as tall as its tallest, so stepping through it moves nothing below.
+  const sideLines = [...new Set(steps.map(potLine).filter((x) => x !== null))];
   // The status line's step count and pot as wide as their widest (in a fixed-width face), so it breaks the same way throughout.
   const indexCh = String(steps.length).length * 2 + 1;
   const potCh = Math.max(...steps.map((s) => a.fmt(s.view.hand?.potTotal ?? 0).length));
@@ -423,10 +421,10 @@ export function HandReplay({ hand, heroSeat, review = false }: { hand: ReplayInp
               </span>
             </span>
           </div>
-          {sideLine && (
+          {sideLines.length > 0 && (
             <div className="grid text-[11px] leading-4 text-ink-300">
               <p className="min-h-4 [grid-area:1/1]" data-testid="replay-side-pots">
-                {pots.length > 1 ? pots.map(potLine).join(' · ') : ''}
+                {potLine(step)}
               </p>
               {sideLines.map((x) => (
                 <p key={x} className="invisible [grid-area:1/1]" aria-hidden="true">
