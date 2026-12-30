@@ -314,9 +314,6 @@ export function TablePage() {
     document.addEventListener('gesturestart', block);
     return () => document.removeEventListener('gesturestart', block);
   }, []);
-  useEffect(() => {
-    document.documentElement.dataset.fourColor = prefs.fourColor ? '1' : '';
-  }, [prefs.fourColor]);
 
   // Server errors that are not tied to a request → transient toast.
   useEffect(() => {
