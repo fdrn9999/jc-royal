@@ -18,7 +18,6 @@ import {
   type OpsEventsResponse,
   type OpsHandling,
   type OpsIncidentResponse,
-  type OpsWatchDto,
 } from '@jc/types';
 import { Badge, Button, cx, Empty, formatDate, Panel, XIcon } from '@jc/ui';
 import { useCallback, useEffect, useState } from 'react';
@@ -28,10 +27,10 @@ import { useT, type Key } from '../i18n';
 import type { Tr } from '../labels';
 import { errText, hasGrant, useAdmin, useData } from '../lib';
 import { applyRooms, freshnessOf, levelOf, problemsOf, type RoomEntry } from '../monitor';
-import { HANDLING_KEY, metricLabel, opsAlertText, opsEventText, sevLevel, tournamentOf } from '../opsText';
+import { HANDLING_KEY, metricLabel, opsAlertText, opsEventText, sevLevel, tournamentOf, watchState, WATCH_KEY } from '../opsText';
 import { dayStart, Feedback, LoadError, Pager, PageState, type Note } from '../ui';
 import { Table } from './Console';
-import { ControlSection, LEVEL_KEY, LevelChip, TableHealth, TournamentLink, useNow } from './ControlCenter';
+import { ControlSection, LEVEL_KEY, LevelChip, TableHealth, TournamentLink, useNow, useReadAt, useReread, useWatching } from './ControlCenter';
 
 type Cursor = { at: number; id: string };
 const PAGE = 50;
@@ -58,21 +57,18 @@ function SevChip({ s }: { s: OpsAlertDto['severity'] }) {
   return <LevelChip level={l} word={t(LEVEL_KEY[l])} />;
 }
 
-/** The minute check's last run: how long ago, and how much it could see. */
-function WatchLine({ watch, now }: { watch: OpsWatchDto | null; now: number }) {
+/** The minute check's last run: how long ago, and how much it could see. Nothing until an answer says so. */
+function WatchLine({ data }: { data: Pick<OpsAlertsResponse, 'watch' | 'at'> | null }) {
   const { t, locale } = useT();
-  const late = !watch || now - watch.checkedAt > 3 * 60_000;
+  const { state, minutes } = watchState(data, useReadAt(data), Date.now());
+  if (state === 'unread') return null;
+  const late = state === 'late' || state === 'never';
+  const watch = data?.watch;
   return (
     <p className={cx('text-xs', late ? 'font-semibold text-warning' : 'text-ink-400')} data-testid="ops-watch" data-late={late ? '1' : '0'}>
       {!watch
         ? t('opsWatchNever')
-        : t(late ? 'opsWatchLate' : 'opsWatchLine', {
-            time: formatDate(watch.checkedAt, locale),
-            rooms: watch.rooms,
-            unanswered: watch.unanswered,
-            skipped: watch.skipped,
-            m: Math.floor((now - watch.checkedAt) / 60_000),
-          })}
+        : t(WATCH_KEY[state], { time: formatDate(watch.checkedAt, locale), rooms: watch.rooms, unanswered: watch.unanswered, skipped: watch.skipped, m: minutes })}
     </p>
   );
 }
@@ -122,7 +118,7 @@ export function OpsPage() {
   const shown = tab === 'alerts' ? alerts : events;
   // The watch line is the alerts list's; the log tab reads it too, from the open list (small).
   const watchData = useData<OpsAlertsResponse>(tab === 'events' ? '/api/admin/monitor/alerts?state=open' : null);
-  const watch = (tab === 'alerts' ? alerts.data?.watch : watchData.data?.watch) ?? null;
+  const watch = tab === 'alerts' ? alerts : watchData;
 
   // A change the check or another administrator made is heard on the control center's socket; the page reads again.
   const reloadAlerts = alerts.reload;
@@ -150,6 +146,8 @@ export function OpsPage() {
     for (const k of keys) next.delete(k);
     setParams(next);
   };
+  // The minute check announces itself only when an alert changed, so its last run is read again here.
+  useReread(watch.reload, useWatching());
   const filtered = keys.some((k) => params.get(k));
   const table = params.get('table');
   const items = (tab === 'alerts' ? alerts.data?.items : events.data?.items) ?? [];
@@ -157,9 +155,8 @@ export function OpsPage() {
     ? ((tab === 'alerts' ? alerts.data?.items.find((a) => a.tableId === table)?.table?.name : events.data?.items.find((e) => e.tableId === table)?.tableName) ?? table)
     : null;
   const next = tab === 'alerts' ? alerts.data : events.data;
-  // Drawn again every 30 s, so a check that stopped shows as late on a page left open.
+  // Drawn again every 30 s, so the age of what is shown stays true on a page left open.
   useNow(30_000);
-  const now = Date.now();
 
   return (
     <div className="flex flex-col gap-4" data-testid="ops-page">
@@ -170,7 +167,7 @@ export function OpsPage() {
         </Link>
       </div>
       <p className="text-xs text-ink-400">{t('opsIntro')}</p>
-      <WatchLine watch={watch} now={now} />
+      <WatchLine data={watch.data} />
       <div role="tablist" className="flex gap-1 border-b border-white/10">
         {TABS.map((k) => (
           <button
@@ -251,7 +248,11 @@ export function OpsPage() {
         )}
       </div>
 
-      {shown.error && <LoadError error={shown.error} onRetry={shown.reload} />}
+      {shown.error ? (
+        <LoadError error={shown.error} onRetry={shown.reload} />
+      ) : (
+        watch.error && <LoadError error={watch.error} onRetry={watch.reload} />
+      )}
       <Panel className={shown.loading ? 'opacity-70 transition-opacity' : 'transition-opacity'}>
         {shown.data && items.length === 0 ? (
           <Empty>{tab === 'alerts' && state === 'open' && !filtered ? t('opsNoOpen') : t('opsEmpty')}</Empty>
@@ -359,6 +360,8 @@ export function OpsIncidentPage() {
   useAdminChanges(true, (e: AdminMonitorEvent) => {
     if (e.type === 'admin.monitor.changed' && e.kind === 'ops') void reload();
   });
+  // As on the list: nothing announces that the server's check stopped.
+  useReread(reload, useWatching());
 
   if (!data) return <PageState error={error} onRetry={reload} />;
   const a = data.alert;
@@ -446,7 +449,7 @@ export function OpsIncidentPage() {
         <p className="mt-2 text-xs text-ink-400">{t('opsHandlingNote')}</p>
         <Feedback note={note} />
         <div className="mt-2">
-          <WatchLine watch={data.watch} now={now} />
+          <WatchLine data={data} />
         </div>
       </Panel>
 

@@ -123,7 +123,7 @@ import {
   type TimelineEntry,
 } from '../monitor';
 import { useMonitorSocket } from '../monitorSocket';
-import { HANDLING_KEY as OPS_HANDLING_KEY, healthOf, opsAlertText, sevLevel, type HealthItem, type HealthKey, type HealthState } from '../opsText';
+import { HANDLING_KEY as OPS_HANDLING_KEY, healthOf, opsAlertText, sevLevel, watchState, WATCH_KEY, type HealthItem, type HealthKey, type HealthState } from '../opsText';
 import { AdminReasonField } from '../templateFields';
 import { Feedback, Modal, type Note } from '../ui';
 import { IDLE_AFTER_MS } from './Dashboard';
@@ -219,8 +219,37 @@ export function useNow(every: number): number {
   return now;
 }
 
+/** How often an answer about the minute check is read again while the page is used (the check itself runs every minute). */
+const REREAD_MS = 60_000;
+
+/**
+ * Reads again every minute while the page is watched, and at once when it is watched again: a check that stopped is
+ * announced by nothing. Not while nobody is there, as a read keeps the administrator's sign-in alive.
+ */
+export function useReread(reload: () => unknown, watching: boolean): void {
+  const last = useRef(0);
+  useEffect(() => {
+    if (!last.current) last.current = Date.now(); // the page's own first read
+    if (!watching) return;
+    const read = () => {
+      last.current = Date.now();
+      void reload();
+    };
+    if (Date.now() - last.current >= REREAD_MS) read();
+    const id = setInterval(read, REREAD_MS);
+    return () => clearInterval(id);
+  }, [reload, watching]);
+}
+
+/** When the answer held came, by this computer's clock: to tell how old it is, never compared with the server's. */
+export function useReadAt(data: unknown): number {
+  const [held, setHeld] = useState(() => ({ data, at: Date.now() }));
+  if (held.data !== data) setHeld({ data, at: Date.now() });
+  return held.at;
+}
+
 /** In view and used within IDLE_AFTER_MS (as the dashboard): room reads and polling stop otherwise; the socket stays. */
-function useWatching(): boolean {
+export function useWatching(): boolean {
   const [on, setOn] = useState(() => document.visibilityState === 'visible');
   useEffect(() => {
     let last = Date.now();
@@ -266,7 +295,8 @@ function KstClock({ skew }: { skew: number }) {
   );
 }
 
-type Meta = Pick<MonitorTablesResponse, 'truncated' | 'seatedOnClosed' | 'memberTables' | 'at' | 'd1Ms'>;
+/** `partial`: the list read leaves tables out, so a table missing from it says nothing of that table. */
+type Meta = Pick<MonitorTablesResponse, 'truncated' | 'seatedOnClosed' | 'memberTables' | 'at' | 'd1Ms'> & { partial: boolean };
 type Cached = Judged & { entry: RoomEntry | undefined; link: LinkState; overdue: boolean };
 
 // ------------------------------------------------------------------ the page
@@ -373,7 +403,7 @@ export function ControlCenterPage() {
       }
       running = true;
       setReading(true);
-      const { listPath: path, scope: sc } = latest.current;
+      const { listPath: path, scope: sc, eventScope: es } = latest.current;
       const sent = Date.now();
       try {
         const r = await latest.current.api<MonitorTablesResponse>(path);
@@ -383,7 +413,7 @@ export function ControlCenterPage() {
           rtt.current = got - sent;
           // A table that just closed stays a while on the open list, shown closed, though the read no longer lists it.
           putTables(applySnapshot(tablesRef.current, r.items, sc === 'active' ? (x) => x.status === 'closed' && lingers(x, 'active', r.at) : undefined));
-          setMeta({ truncated: r.truncated, seatedOnClosed: r.seatedOnClosed, memberTables: r.memberTables, at: r.at, d1Ms: r.d1Ms });
+          setMeta({ truncated: r.truncated, seatedOnClosed: r.seatedOnClosed, memberTables: r.memberTables, at: r.at, d1Ms: r.d1Ms, partial: es !== 'active' || r.truncated });
           setLastReadAt(got);
           setListError(null);
         } else queued = true;
@@ -465,13 +495,15 @@ export function ControlCenterPage() {
   );
 
   // The persistent alerts (the api's minute check, kept in D1): read on each hello and when the hub says they changed;
-  // every five minutes too, in case the socket is down.
+  // every minute while the page is watched, and every five minutes otherwise, in case the socket is down.
   const ops = useData<OpsAlertsResponse>('/api/admin/monitor/alerts?state=open');
   const reloadOps = ops.reload;
   useEffect(() => {
+    if (watching) return;
     const id = setInterval(() => void reloadOps(), 5 * 60_000);
     return () => clearInterval(id);
-  }, [reloadOps]);
+  }, [reloadOps, watching]);
+  useReread(reloadOps, watching);
 
   const socket = useMonitorSocket({
     watch: view.focus,
@@ -636,6 +668,9 @@ export function ControlCenterPage() {
   const grid = useMemo(() => all.filter((j) => keeps(j, view, pinSet)).sort(compare(view.sort, locale)), [all, view, pinSet, locale]);
   const tabCounts = useMemo(() => Object.fromEntries(CC_TABS.map((tab) => [tab, all.filter((j) => keeps(j, { ...view, tab }, pinSet)).length])) as Record<CcTab, number>, [all, view, pinSet]);
   const totals = useMemo(() => totalsOf(all), [all]);
+  // Until the first list has come, how many there are is not known: no figure, rather than a zero.
+  const fig = (n: number) => (meta ? String(n) : '–');
+  const figSub = (sub: ReactNode) => (meta ? sub : undefined);
   useEffect(() => {
     latest.current.sortedIds = grid.map((j) => j.table.id);
   }, [grid]);
@@ -648,6 +683,7 @@ export function ControlCenterPage() {
       prev,
       all.map((j) => ({ table: j.table, problems: j.problems, roomAt: j.entry && 'room' in j.entry ? j.entry.at : null })),
       at,
+      meta.partial,
     );
     const seen = readBefore.current;
     if (next !== prev) {
@@ -796,15 +832,15 @@ export function ControlCenterPage() {
       )}
 
       <section aria-label={t('ccKpis')} className="grid grid-cols-2 gap-3 sm:grid-cols-3 xl:grid-cols-6">
-        <Stat label={t('ccKpiTables')} value={String(totals.tables)} sub={t('ccKpiTablesSub', { closing: totals.closing, blocked: totals.blocked })} />
-        <Stat label={t('ccKpiPlaying')} value={String(totals.playing)} sub={t('ccKpiPlayingSub', { paused: totals.paused })} />
-        <Stat label={t('ccKpiMembers')} value={String(totals.members)} sub={t('ccKpiMembersSub', { n: totals.connections })} />
-        <Stat label={t('ccKpiBots')} value={String(totals.bots)} />
-        <Stat label={t('ccKpiSpectators')} value={String(totals.spectators)} sub={t('ccKpiSpectatorsSub', { n: totals.waitlist })} />
+        <Stat label={t('ccKpiTables')} value={fig(totals.tables)} sub={figSub(t('ccKpiTablesSub', { closing: totals.closing, blocked: totals.blocked }))} />
+        <Stat label={t('ccKpiPlaying')} value={fig(totals.playing)} sub={figSub(t('ccKpiPlayingSub', { paused: totals.paused }))} />
+        <Stat label={t('ccKpiMembers')} value={fig(totals.members)} sub={figSub(t('ccKpiMembersSub', { n: totals.connections }))} />
+        <Stat label={t('ccKpiBots')} value={fig(totals.bots)} />
+        <Stat label={t('ccKpiSpectators')} value={fig(totals.spectators)} sub={figSub(t('ccKpiSpectatorsSub', { n: totals.waitlist }))} />
         <Stat
           label={t('ccKpiProblems')}
-          value={String(totals.problems)}
-          sub={<span className={cx(totals.urgent > 0 && 'font-semibold text-[#f0a0a2]')}>{t('ccKpiProblemsSub', { n: totals.urgent })}</span>}
+          value={fig(totals.problems)}
+          sub={figSub(<span className={cx(totals.urgent > 0 && 'font-semibold text-[#f0a0a2]')}>{t('ccKpiProblemsSub', { n: totals.urgent })}</span>)}
         />
       </section>
 
@@ -898,7 +934,7 @@ export function ControlCenterPage() {
                 {x === 'pinned' && <PinIcon className="size-3.5" />}
                 {x === 'problems' && <TriangleAlertIcon className="size-3.5" />}
                 {t(TAB_KEY[x])}
-                <span className="font-mono text-xs tabular-nums text-ink-400">{tabCounts[x]}</span>
+                <span className="font-mono text-xs tabular-nums text-ink-400">{meta ? tabCounts[x] : '–'}</span>
               </button>
             ))}
           </div>
@@ -972,7 +1008,7 @@ export function ControlCenterPage() {
                     j={activeJudged}
                     entry={rooms.get(active)}
                     skew={skew.current}
-                    opsAlerts={ops.data?.items.filter((a) => a.tableId === active) ?? []}
+                    opsAlerts={ops.data ? ops.data.items.filter((a) => a.tableId === active) : null}
                     onClose={() => (view.focus.length > 1 ? closeOne(active) : closePanel())}
                     onActed={onActed}
                   />
@@ -1251,7 +1287,8 @@ function FocusPanel({
   j: Judged;
   entry: RoomEntry | undefined;
   skew: number;
-  opsAlerts: OpsAlertDto[];
+  /** The table's open persistent alerts; null: not read. */
+  opsAlerts: OpsAlertDto[] | null;
   onClose: () => void;
   onActed: (tb: { id: string; name: string }, code: CtlAction, outcome: CtlOutcome) => void;
 }) {
@@ -1826,7 +1863,7 @@ function AlertsPanel({ alerts, ready, onOpen, onHandle }: { alerts: Alert[]; rea
           {t('ccAlerts')}
         </h2>
         <span className="text-xs text-ink-400 tabular-nums" data-testid="cc-alerts-count">
-          {t('ccAlertsActive', { n: active.length - info })}
+          {ready ? t('ccAlertsActive', { n: active.length - info }) : '–'}
         </span>
         {info > 0 && (
           <button
@@ -1976,7 +2013,7 @@ function healthValue(t: Tr, h: HealthItem, now: number, locale: string): string 
  * One table's ten readings at a glance (docs/CONTROL_CENTER.md '테이블 상태 요약'). What the room has not told this page
  * is shown as unknown (dashed), never as fine.
  */
-export function TableHealth(props: { table: MonitorTable; entry: RoomEntry | undefined; fresh: Freshness | null; alerts: readonly OpsAlertDto[]; now: number }) {
+export function TableHealth(props: { table: MonitorTable; entry: RoomEntry | undefined; fresh: Freshness | null; alerts: readonly OpsAlertDto[] | null; now: number }) {
   const { t, locale } = useT();
   const items = healthOf(props);
   return (
@@ -2008,7 +2045,6 @@ export function TournamentLink({ id, className }: { id: string; className?: stri
 }
 
 /** The check runs every minute; past this, its silence says nothing. */
-const WATCH_LATE_MS = 3 * 60_000;
 const SERVER_ALERTS_SHOWN = 5;
 
 /**
@@ -2023,7 +2059,8 @@ export function ServerAlerts({ data, error, skew, onOpen }: { data: OpsAlertsRes
   const items = data?.items ?? [];
   const counts = [4, 3, 2, 1].map((l) => [l as Severity, items.filter((a) => sevLevel(a.severity) === l).length] as const).filter(([, n]) => n > 0);
   const w = data?.watch ?? null;
-  const late = w !== null && now - w.checkedAt > WATCH_LATE_MS;
+  const { state: seen, minutes } = watchState(data, useReadAt(data), Date.now());
+  const late = seen === 'late' || seen === 'never';
   return (
     <section aria-labelledby="cc-ops-h" data-testid="cc-ops" className="flex min-w-0 flex-col gap-2 rounded-xl border border-white/10 bg-ink-900 p-3 xl:shrink-0">
       <div className="flex flex-wrap items-center gap-x-2 gap-y-1">
@@ -2031,7 +2068,7 @@ export function ServerAlerts({ data, error, skew, onOpen }: { data: OpsAlertsRes
           {t('opsServerAlerts')}
         </h2>
         <span className="text-xs text-ink-400 tabular-nums" data-testid="cc-ops-count">
-          {t('ccAlertsActive', { n: items.length })}
+          {data ? t('ccAlertsActive', { n: items.length }) : '–'}
         </span>
         <span className="flex flex-wrap gap-1">
           {counts.map(([l, n]) => (
@@ -2042,13 +2079,18 @@ export function ServerAlerts({ data, error, skew, onOpen }: { data: OpsAlertsRes
           {t('opsLogLink')}
         </Link>
       </div>
-      <p className={cx('text-[11px]', late || !w ? 'font-semibold text-warning' : 'text-ink-400')} data-testid="cc-ops-watch" data-late={late || !w ? '1' : '0'}>
-        {!data ? '' : !w ? t('opsWatchNever') : t(late ? 'opsWatchLate' : 'opsWatchLine', { time: timeOf(w.checkedAt, locale), rooms: w.rooms, unanswered: w.unanswered, skipped: w.skipped, m: Math.floor((now - w.checkedAt) / 60_000) })}
-      </p>
-      {error ? (
-        <p className="text-xs text-[#f0a0a2]">{error}</p>
-      ) : !data ? (
-        <Spinner />
+      {seen !== 'unread' && (
+        <p className={cx('text-[11px]', late ? 'font-semibold text-warning' : 'text-ink-400')} data-testid="cc-ops-watch" data-late={late ? '1' : '0'}>
+          {!w ? t('opsWatchNever') : t(WATCH_KEY[seen], { time: timeOf(w.checkedAt, locale), rooms: w.rooms, unanswered: w.unanswered, skipped: w.skipped, m: minutes })}
+        </p>
+      )}
+      {error && (
+        <p className="text-xs text-[#f0a0a2]" data-testid="cc-ops-error">
+          {data ? t('refreshFailedStale', { msg: error }) : error}
+        </p>
+      )}
+      {!data ? (
+        !error && <Spinner />
       ) : items.length === 0 ? (
         <p className="text-sm text-ink-400" data-testid="cc-ops-none">
           {t('opsNoOpen')}

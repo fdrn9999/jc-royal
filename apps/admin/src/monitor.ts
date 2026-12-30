@@ -622,9 +622,10 @@ export const RESOLVED_MAX = 50;
  * table and problem, its last-seen time and count kept current, a worse level shown as new again. A problem the readings
  * stop showing resolves after RESOLVE_AFTER_MS; a room's problem only counts as gone when a newer answer of the room
  * lacks it (a room that stopped answering hides its issues, it does not fix them). A table no longer listed resolves its
- * alerts as gone. Returns `prev` itself when nothing changed.
+ * alerts as gone, unless the list is only a part (`partial`: a search, the closed tables, or cut at the cap), which says
+ * nothing of the tables left out. Returns `prev` itself when nothing changed.
  */
-export function trackAlerts(prev: readonly Alert[], readings: Iterable<Reading>, now: number): Alert[] {
+export function trackAlerts(prev: readonly Alert[], readings: Iterable<Reading>, now: number, partial = false): Alert[] {
   const byTable = new Map<string, Reading>();
   for (const r of readings) byTable.set(r.table.id, r);
   const out: Alert[] = [];
@@ -636,6 +637,11 @@ export function trackAlerts(prev: readonly Alert[], readings: Iterable<Reading>,
       continue;
     }
     const r = byTable.get(a.tableId);
+    if (!r && partial) {
+      out.push(a);
+      active.add(a.key);
+      continue;
+    }
     if (!r) {
       out.push({ ...a, clearSince: null, resolvedAt: now, resolvedBy: 'gone' });
       changed = true;

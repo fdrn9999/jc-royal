@@ -490,6 +490,19 @@ describe('alerts', () => {
     expect(a[0]).toMatchObject({ handling: 'dismissed', resolvedAt: null });
   });
 
+  it('a table left out by a search keeps its alert and the note on it; one missing from the whole list is gone', () => {
+    let a = trackAlerts([], [read(off)], 10_000);
+    a = handleAlert(a, a[0]!.id, 'ack');
+    // The list holds only what the search found: nothing was read about this table.
+    const narrowed = trackAlerts(a, [read(table({ id: 't2', seated: 3, connections: 3 }))], 40_000, true);
+    expect(narrowed).toBe(a);
+    // The whole list again: the same alert, the same note, the same first time.
+    const back = trackAlerts(narrowed, [read(off)], 50_000);
+    expect(back).toHaveLength(1);
+    expect(back[0]).toMatchObject({ id: a[0]!.id, handling: 'ack', firstSeen: 10_000, lastSeen: 50_000, resolvedAt: null });
+    expect(trackAlerts(back, [], 60_000)[0]).toMatchObject({ resolvedAt: 60_000, resolvedBy: 'gone' });
+  });
+
   it('a problem gone for less than the window is the same alert when it comes back; gone for the window, it resolves from when it went', () => {
     const fine = table({ seated: 3, connections: 3 });
     let a = trackAlerts([], [read(off)], 10_000);
