@@ -1,5 +1,5 @@
 import type { AuthorDto, CommentDto, HandSummaryDto, PostDetailDto, PostListItemDto, PostPageDto, PublicUserDto } from '@jc/types';
-import { Badge, Button, buttonClass, Empty, Field, formatDate, inHoleOrder, Input, Modal, Panel, PinIcon, PlayingCard } from '@jc/ui';
+import { Badge, Button, buttonClass, createTranslator, Empty, Field, formatDate, inHoleOrder, Input, Modal, Panel, PinIcon, PlayingCard } from '@jc/ui';
 import { useCallback, useEffect, useRef, useState, type FormEvent } from 'react';
 import { Link, useLocation, useParams, useSearchParams } from 'react-router';
 import { HandReview } from '../components/HandReview';
@@ -10,6 +10,7 @@ import { PlayerCard, ReportModal, type ReportSubject } from '../components/Socia
 import { api, ApiError } from '../lib/api';
 import { useAuth } from '../lib/auth';
 import { useBack, useNavHere } from '../lib/back';
+import { useKeptDraft } from '../lib/drafts';
 import { useI18n } from '../lib/i18n';
 import { useMemberVip, withHeardVip } from '../lib/memberVip';
 import { useMaintenance, when } from '../lib/service';
@@ -303,6 +304,17 @@ function CommentItem({ c, onRun, onReply, replyTo, postId, onPick, onReport, pau
   );
 }
 
+const translate = createTranslator({
+  ko: { left: '저장하지 않고 나갔던 내용을 이어서 씁니다. 취소하면 지워집니다.' },
+  en: { left: 'This is what you left here unsaved. Cancel discards it.' },
+});
+
+interface PostDraft {
+  title: string;
+  body: string;
+  handIds: string[];
+}
+
 // Another post to edit, or a new one, starts the form anew: nothing typed for the post before is published as it.
 export function PostEditorPage() {
   const { id } = useParams();
@@ -315,9 +327,13 @@ function PostEditor({ id }: { id?: string }) {
   const paused = useMaintenance().posting;
   const nav = useNavHere();
   const back = useBack(/^\/(me|board(\/[^/?#]+)?)(\?|$)/, id ? `/board/${id}` : '/board');
-  const [title, setTitle] = useState('');
-  const [body, setBody] = useState('');
-  const [handIds, setHandIds] = useState<string[]>([]);
+  // What was typed here before and neither published nor cancelled.
+  const kept = useKeptDraft<PostDraft>(`post ${id ?? ''}`);
+  const [left] = useState(() => kept.get());
+  const [saved, setSaved] = useState<PostDraft>({ title: '', body: '', handIds: [] });
+  const [title, setTitle] = useState(left?.title ?? '');
+  const [body, setBody] = useState(left?.body ?? '');
+  const [handIds, setHandIds] = useState(left?.handIds ?? []);
   const [picker, setPicker] = useState(false);
   const [myHands, setMyHands] = useState<HandSummaryDto[] | null>(null);
   const [error, setError] = useState<string | null>(null);
@@ -332,14 +348,22 @@ function PostEditor({ id }: { id?: string }) {
     setFailed(null);
     void api<PostDetailDto>(`/api/board/posts/${id}`).then(
       (p) => {
-        setTitle(p.title);
-        setBody(p.body);
-        setHandIds(p.hands.map((h) => h.id));
+        const post = { title: p.title, body: p.body, handIds: p.hands.map((h) => h.id) };
+        setSaved(post);
+        if (!left) {
+          setTitle(post.title);
+          setBody(post.body);
+          setHandIds(post.handIds);
+        }
         setLoaded(true);
       },
       () => setFailed('post'),
     );
-  }, [id, attempt]);
+  }, [id, attempt, left]);
+  const changed = title !== saved.title || body !== saved.body || handIds.join() !== saved.handIds.join();
+  useEffect(() => {
+    if (loaded && !busy) kept.put(changed ? { title, body, handIds } : null);
+  }, [kept, loaded, busy, changed, title, body, handIds]);
   useEffect(() => {
     if (!picker || myHands) return;
     setFailed(null);
@@ -354,15 +378,19 @@ function PostEditor({ id }: { id?: string }) {
     sending.current = true;
     setBusy(true);
     setError(null);
+    const post = { title, body, handIds };
+    // On its way: not unfinished, unless it fails (its page may be left by then).
+    kept.put(null);
     try {
       if (id) {
-        await api(`/api/board/posts/${id}`, { method: 'PATCH', body: { title, body, handIds } });
+        await api(`/api/board/posts/${id}`, { method: 'PATCH', body: post });
         nav(`/board/${id}`);
       } else {
-        const r = await api<{ id: string }>('/api/board/posts', { body: { title, body, handIds } });
+        const r = await api<{ id: string }>('/api/board/posts', { body: post });
         nav(`/board/${r.id}`);
       }
     } catch (x) {
+      if (!kept.get()) kept.put(post);
       setError(why(x));
       sending.current = false;
       setBusy(false);
@@ -374,6 +402,7 @@ function PostEditor({ id }: { id?: string }) {
     <div className="mx-auto flex w-full max-w-3xl flex-col gap-5">
       <h1 className="text-xl font-extrabold">{id ? t('board.edit') : t('board.write')}</h1>
       <form className="jc-panel flex flex-col gap-4 p-5" onSubmit={submit}>
+        {left && changed && <p className="text-sm text-ink-300" role="status" data-testid="editor-left">{translate(locale)('left')}</p>}
         <Field label={t('board.postTitle')}>{(fid) => <Input id={fid} required minLength={2} maxLength={100} value={title} onChange={(e) => setTitle(e.target.value)} />}</Field>
         <Field label={t('board.postBody')}>
           {(fid) => <textarea id={fid} required maxLength={10000} rows={10} value={body} onChange={(e) => setBody(e.target.value)} className="w-full rounded-lg border border-white/10 bg-ink-850 p-3 text-ivory focus:border-gold-500/70 focus:outline-none" />}
@@ -388,7 +417,7 @@ function PostEditor({ id }: { id?: string }) {
         {error && <p className="text-sm text-danger" role="alert">{error}</p>}
         {paused && <MaintenanceNote m={paused} what="posting" />}
         <div className="flex justify-end gap-2">
-          <Link to={back.to} onClick={back.onClick} className={buttonClass('ghost')} data-testid="editor-cancel">{t('common.cancel')}</Link>
+          <Link to={back.to} onClick={(e) => { kept.put(null); back.onClick(e); }} className={buttonClass('ghost')} data-testid="editor-cancel">{t('common.cancel')}</Link>
           <Button type="submit" loading={busy} disabled={!!paused} data-testid="publish">{t('board.publish')}</Button>
         </div>
       </form>
