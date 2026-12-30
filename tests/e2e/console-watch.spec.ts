@@ -169,10 +169,12 @@ test('a list that could not be read shows no figures instead of zeros', async ({
   await expect(page.getByRole('alert').filter({ hasText: /불러오지 못|load/i }).first()).toBeVisible();
   await expect(figures).toContainText('–');
   await expect(figures).not.toContainText(/\d/);
+  await expect(page.getByTestId('cc-alerts-count')).toHaveText('–');
   await page.screenshot({ path: 'test-results/console-watch-figures.png' });
   await page.unroute('**/api/admin/monitor/tables*');
   await page.getByRole('button', { name: /^(새로 고침|Refresh)$/ }).first().click();
   await expect(figures).toContainText(/[1-9]/);
+  await expect(page.getByTestId('cc-alerts-count')).toContainText(/\d/);
 });
 
 test('the control center connects once the network is back, also when it was gone as the page opened', async ({ browser }) => {

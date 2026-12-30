@@ -1858,7 +1858,7 @@ function AlertsPanel({ alerts, ready, onOpen, onHandle }: { alerts: Alert[]; rea
           {t('ccAlerts')}
         </h2>
         <span className="text-xs text-ink-400 tabular-nums" data-testid="cc-alerts-count">
-          {t('ccAlertsActive', { n: active.length - info })}
+          {ready ? t('ccAlertsActive', { n: active.length - info }) : '–'}
         </span>
         {info > 0 && (
           <button
