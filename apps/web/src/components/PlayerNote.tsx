@@ -9,7 +9,7 @@ import { useEffect, useId, useLayoutEffect, useRef, useState } from 'react';
 import { ApiError } from '../lib/api';
 import { useI18n } from '../lib/i18n';
 import { conflictFound, discardDraft, keptDraft, memoSaved, noteHeard, openNote, overSeen, takeSaved, typed, unsaved, type NoteEdit } from '../lib/noteEdit';
-import { draftOf, inTurn, keepDraft, noteChanged, notesApi, onNoteChanged } from '../lib/playerNotes';
+import { draftOf, inTurn, keepDraft, noteChanged, notesApi, onNoteChanged, readInTurn } from '../lib/playerNotes';
 import { colorName, NoteMark } from './NoteMark';
 
 const ko = {
@@ -80,7 +80,7 @@ export function PlayerNote({ initial, as: Heading = 'h3', ...of }: Of & { initia
     const { signal } = card;
     setNote(null);
     setFailed(false);
-    inTurn(me, id, () => notesApi<PlayerNoteDto>(me, `/${encodeURIComponent(id)}`, { signal })).then(
+    readInTurn(me, id, () => notesApi<PlayerNoteDto>(me, `/${encodeURIComponent(id)}`, { signal })).then(
       (n) => {
         // What a closed card had asked for may be older than what was saved since.
         if (signal.aborted) return;

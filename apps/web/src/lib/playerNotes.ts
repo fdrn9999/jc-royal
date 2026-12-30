@@ -112,35 +112,83 @@ export function keepDraft(me: string, userId: string, draft: MemoDraft | null) {
   else drafts.delete(draftKey(me, userId));
 }
 
-/** Per member, the last request about each note that is not answered yet. */
-const turns = new Map<string, Map<string, Promise<unknown>>>();
-/** How many such requests that member made. */
-const made = new Map<string, number>();
-/** Requests about one note go out one after the other: none arrives before the one the member made earlier. */
-export function inTurn<T>(me: string, userId: string, ask: () => Promise<T>): Promise<T> {
-  const of = turns.get(me) ?? new Map<string, Promise<unknown>>();
+/** How long a read waits for a request that has no answer yet: a save may stay without one (lib/api gives a write no limit). */
+const WAIT_MS = 5_000;
+
+/** The requests about the notes of one member. */
+interface Turns {
+  /** Per note, until every request about it is answered: what the next save of it waits for, however long it takes. */
+  unanswered: Map<string, Promise<unknown>>;
+  /** What a read waits for: `over` once the request is answered, or WAIT_MS after it was made. */
+  awaited: Set<{ userId: string; over: Promise<void> }>;
+  /** Per note, how many answers came. */
+  answers: Map<string, number>;
+  /** How many requests were made and how many answers came, about any note. */
+  moves: number;
+}
+const turns = new Map<string, Turns>();
+function turnsOf(me: string): Turns {
+  const of = turns.get(me) ?? { unanswered: new Map(), awaited: new Set(), answers: new Map(), moves: 0 };
   turns.set(me, of);
-  made.set(me, (made.get(me) ?? 0) + 1);
-  const before = of.get(userId);
-  const mine = before ? before.then(ask, ask) : ask();
-  of.set(userId, mine);
-  const over = () => {
-    if (of.get(userId) === mine) of.delete(userId);
-  };
-  mine.then(over, over);
-  return mine;
+  return of;
 }
 
-/**
- * Reads several notes at once while no request about one of them is under way, and reads them again when one went out
- * meanwhile. Nothing in two answers that crossed tells which is newer (a note emptied has no time, and the server's
- * clock may be set back); this way the one that arrives last is.
- */
+function made<T>(of: Turns, userId: string, request: Promise<T>): Promise<T> {
+  of.moves++;
+  const all = Promise.allSettled([of.unanswered.get(userId), request]);
+  of.unanswered.set(userId, all);
+  void all.then(() => {
+    if (of.unanswered.get(userId) === all) of.unanswered.delete(userId);
+  });
+  const over = new Promise<void>((go) => {
+    const timer = setTimeout(go, WAIT_MS);
+    const answered = () => {
+      of.moves++;
+      of.answers.set(userId, (of.answers.get(userId) ?? 0) + 1);
+      clearTimeout(timer);
+      go();
+    };
+    request.then(answered, answered);
+  });
+  const one = { userId, over };
+  of.awaited.add(one);
+  void over.then(() => of.awaited.delete(one));
+  return request;
+}
+
+/** Requests about one note go out one after the other: none arrives before the one the member made earlier. */
+export function inTurn<T>(me: string, userId: string, ask: () => Promise<T>): Promise<T> {
+  const of = turnsOf(me);
+  const earlier = of.unanswered.get(userId);
+  return made(of, userId, earlier ? earlier.then(ask) : ask());
+}
+
+/** Reads one note in its turn, too, but waits no longer than WAIT_MS for a request without an answer, and reads again when
+ * that answer comes on the way after all. One that comes later still is told to the open editor (noteChanged). */
+export function readInTurn<T>(me: string, userId: string, read: () => Promise<T>): Promise<T> {
+  const of = turnsOf(me);
+  const earlier = [...of.awaited].filter((r) => r.userId === userId).map((r) => r.over);
+  const ask = async () => {
+    if (earlier.length) await Promise.all(earlier);
+    for (;;) {
+      const before = of.answers.get(userId);
+      const answer = await read();
+      if (of.answers.get(userId) === before) return answer;
+    }
+  };
+  return made(of, userId, ask());
+}
+
+/** Reads several notes at once while no request about one of them is under way, and reads them again when one went out or
+ * was answered meanwhile. Nothing in two answers that crossed tells which is newer (a note emptied has no time, and the
+ * server's clock may be set back); this way the one that arrives last is. A request without an answer is waited for
+ * WAIT_MS at most: when its answer comes after all, it is told on top of what was read (noteChanged). */
 export async function readSettled<T>(me: string, read: () => Promise<T>): Promise<T> {
+  const of = turnsOf(me);
   for (;;) {
-    for (let of = turns.get(me); of?.size; ) await Promise.allSettled(of.values());
-    const before = made.get(me);
+    while (of.awaited.size) await Promise.all([...of.awaited].map((r) => r.over));
+    const before = of.moves;
     const answer = await read();
-    if (made.get(me) === before) return answer;
+    if (of.moves === before) return answer;
   }
 }

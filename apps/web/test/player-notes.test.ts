@@ -3,7 +3,7 @@
 import { MEMBER_HEADER, NOTE_COLORS } from '@jc/types';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { setAccountListener } from '../src/lib/api';
-import { draftOf, inTurn, keepDraft, loadMarks, marksOf, noteChanged, notesApi, onNoteChanged, readSettled } from '../src/lib/playerNotes';
+import { draftOf, inTurn, keepDraft, loadMarks, marksOf, noteChanged, notesApi, onNoteChanged, readInTurn, readSettled } from '../src/lib/playerNotes';
 import { NOTE_SHAPES } from '../src/lib/noteShapes';
 
 /** Answers of the marks endpoint, given by hand and in any order. */
@@ -31,6 +31,17 @@ function request(me: string, id: string, to: ReturnType<typeof note>) {
   return { done, answer: () => (go(), done) };
 }
 const save = (me: string, id: string, to: ReturnType<typeof note>) => request(me, id, to).answer();
+
+/** Requests answered by hand, and what went out so far. */
+const asks = () => {
+  const sent: string[] = [];
+  const answers = new Map<string, { resolve: (v: string) => void; reject: (e: Error) => void }>();
+  const ask = (name: string) => () => {
+    sent.push(name);
+    return new Promise<string>((resolve, reject) => answers.set(name, { resolve, reject }));
+  };
+  return { sent, ask, answers };
+};
 
 describe('the marks on the seats', () => {
   it('shows what the server has, for the member who asked only', async () => {
@@ -179,16 +190,6 @@ describe('a request about notes', () => {
 });
 
 describe('requests about one note', () => {
-  /** A request that is answered by hand. */
-  const asks = () => {
-    const sent: string[] = [];
-    const answers = new Map<string, { resolve: (v: string) => void; reject: (e: Error) => void }>();
-    const ask = (name: string) => () => {
-      sent.push(name);
-      return new Promise<string>((resolve, reject) => answers.set(name, { resolve, reject }));
-    };
-    return { sent, ask, answers };
-  };
   const settled = () => new Promise((go) => setTimeout(go));
 
   it('go out one after the other, in the order they were asked, also after a refused one', async () => {
@@ -211,6 +212,18 @@ describe('requests about one note', () => {
     await settled();
     void inTurn(me, 'ann', ask('next'));
     expect(sent.at(-1)).toBe('next'); // nothing is waited for any more
+  });
+
+  it('that changes it waits for the card being read: an older answer would undo it on the page', async () => {
+    const me = member();
+    const { sent, ask, answers } = asks();
+    const card = readInTurn(me, 'ann', ask('card'));
+    void inTurn(me, 'ann', ask('save'));
+    expect(sent).toEqual(['card']); // at once
+    answers.get('card')!.resolve('as it was');
+    expect(await card).toBe('as it was');
+    await settled();
+    expect(sent).toEqual(['card', 'save']);
   });
 
   it('do not wait for another player’s note, or another member’s', () => {
@@ -300,6 +313,116 @@ describe('a list of notes being read', () => {
 
   it('ends with the request that fails', async () => {
     await expect(readSettled(member(), () => Promise.reject(new Error('offline')))).rejects.toThrow('offline');
+  });
+});
+
+describe('a request that stays without an answer', () => {
+  beforeEach(() => void vi.useFakeTimers());
+  afterEach(() => void vi.useRealTimers());
+  const pass = (ms: number) => vi.advanceTimersByTimeAsync(ms);
+
+  it('holds a list up for five seconds, and the next one not again', async () => {
+    const me = member();
+    const { sent, ask, answers } = asks();
+    void request(me, 'ann', note('red', null));
+    const list = readSettled(me, ask('list'));
+    await pass(4_999);
+    expect(sent).toEqual([]);
+    await pass(1);
+    expect(sent).toEqual(['list']);
+    answers.get('list')!.resolve('page one');
+    expect(await list).toBe('page one');
+    const more = readSettled(me, ask('more'));
+    await pass(0);
+    expect(sent).toEqual(['list', 'more']);
+    answers.get('more')!.resolve('page two');
+    expect(await more).toBe('page two');
+  });
+
+  it('has the list read again when it is answered on the way after all', async () => {
+    const me = member();
+    const { sent, ask, answers } = asks();
+    const late = request(me, 'ann', note('red', null));
+    const list = readSettled(me, ask('list'));
+    await pass(5_000);
+    await late.answer();
+    answers.get('list')!.resolve('from before or after it');
+    await pass(0);
+    expect(sent).toEqual(['list', 'list']);
+    answers.get('list')!.resolve('from after it');
+    expect(await list).toBe('from after it');
+  });
+
+  it('does not keep the marks from the seats, and marks its own once it is answered', async () => {
+    const me = member();
+    const late = request(me, 'ann', note('red', null));
+    const load = loadMarks(me);
+    await pass(5_000);
+    expect(asked).toHaveLength(1);
+    asked[0]!.resolve([{ id: 'bob', color: 'blue' }]);
+    await load;
+    expect([...marksOf(me)]).toEqual([['bob', 'blue']]);
+    await late.answer();
+    expect([...marksOf(me)]).toEqual([['bob', 'blue'], ['ann', 'red']]);
+  });
+
+  it('holds a card of the same player up for five seconds', async () => {
+    const me = member();
+    const { sent, ask, answers } = asks();
+    void inTurn(me, 'ann', ask('save'));
+    const card = readInTurn(me, 'ann', ask('card'));
+    await pass(4_999);
+    expect(sent).toEqual(['save']);
+    await pass(1);
+    expect(sent).toEqual(['save', 'card']);
+    answers.get('card')!.resolve('as it was');
+    expect(await card).toBe('as it was');
+  });
+
+  it('is not waited for again by a card opened later, nor by a list opened after that card', async () => {
+    const me = member();
+    const { sent, ask, answers } = asks();
+    void inTurn(me, 'ann', ask('save'));
+    await pass(20_000);
+    const card = readInTurn(me, 'ann', ask('card'));
+    await pass(0);
+    expect(sent).toEqual(['save', 'card']);
+    answers.get('card')!.resolve('as it was');
+    expect(await card).toBe('as it was');
+    void readSettled(me, ask('list'));
+    await pass(0);
+    expect(sent).toEqual(['save', 'card', 'list']);
+  });
+
+  it('has the card read again when it is answered on the way after all', async () => {
+    const me = member();
+    const { sent, ask, answers } = asks();
+    void inTurn(me, 'ann', ask('save'));
+    const card = readInTurn(me, 'ann', ask('card'));
+    await pass(5_000);
+    answers.get('save')!.resolve('saved');
+    await pass(0);
+    answers.get('card')!.resolve('from before or after it');
+    await pass(0);
+    expect(sent).toEqual(['save', 'card', 'card']);
+    answers.get('card')!.resolve('from after it');
+    expect(await card).toBe('from after it');
+  });
+
+  it('is waited for by the next save however long it takes: the two may not change places', async () => {
+    const me = member();
+    const { sent, ask, answers } = asks();
+    void inTurn(me, 'ann', ask('save'));
+    const card = readInTurn(me, 'ann', ask('card'));
+    void inTurn(me, 'ann', ask('next save'));
+    await pass(5_000);
+    answers.get('card')!.resolve('as it was');
+    await card;
+    await pass(60_000);
+    expect(sent).toEqual(['save', 'card']);
+    answers.get('save')!.resolve('saved');
+    await pass(0);
+    expect(sent).toEqual(['save', 'card', 'next save']);
   });
 });
 

@@ -368,6 +368,28 @@ test('메모: 저장하는 동안 더 쓴 글이 남고, 다른 기기의 글이
   await expect(page.getByTestId('notes-empty')).toBeVisible();
 });
 
+test('메모: 저장의 답이 오지 않아도 목록과 그 플레이어의 메모는 열리고, 뒤늦게 저장된 색이 그 자리에 보인다', async ({ browser }) => {
+  const a = await signUp(browser);
+  const { page } = await signUp(browser);
+  const id = await idOf(a.page);
+  await elsewhere(page, id, { memo: 'calls light', color: 'blue' });
+  await page.goto('/me/players');
+  const row = page.getByTestId('note-row').filter({ hasText: a.nickname });
+  await row.getByRole('link').click();
+  await expect(page.getByTestId('note-memo')).toHaveText('calls light');
+  const go = await hold(page, `**/api/me/player-notes/${id}`);
+  await page.getByTestId('note-color-red').click();
+  // Back within the app: the page is not loaded anew, so the save is still on its way.
+  await page.goBack();
+  await expect(row).toContainText('calls light', { timeout: 15_000 });
+  await row.getByRole('link').click();
+  await expect(page.getByTestId('note-memo')).toHaveText('calls light', { timeout: 15_000 });
+  await expect(page.getByTestId('note-color-blue')).toHaveAttribute('aria-pressed', 'true');
+  go();
+  await expect(page.getByTestId('note-color-red')).toHaveAttribute('aria-pressed', 'true');
+  await expect(page.getByTestId('note-memo')).toHaveText('calls light');
+});
+
 test('메모: 색을 저장하는 동안에는 메모 저장이 눌리지 않는 상태로 보이고, 끝나면 눌러서 저장된다', async ({ browser }) => {
   const a = await signUp(browser);
   const { page } = await signUp(browser);
