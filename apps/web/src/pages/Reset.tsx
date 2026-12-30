@@ -5,10 +5,12 @@ import { Link, useLocation, useNavigate, useSearchParams } from 'react-router';
 import { AuthLayout } from '../components/AppShell';
 import { PasswordInput, PasswordMatch, PasswordRules } from '../components/PasswordFields';
 import { api, ApiError } from '../lib/api';
+import { useAuth } from '../lib/auth';
 import { useI18n } from '../lib/i18n';
 
 export function ResetPage() {
   const { t, err } = useI18n();
+  const { refresh } = useAuth();
   const [params] = useSearchParams();
   const token = params.get('token');
   const nav = useNavigate();
@@ -41,7 +43,10 @@ export function ResetPage() {
     setError(null);
     try {
       await api('/api/auth/password-reset/confirm', { body: { token, newPassword: password } });
-      nav('/login', { replace: true, state: { ...state, notice: t('auth.resetDone') } });
+      // The reset ended the member's sign-ins, one in this browser too: known before the sign-in page, which sends
+      // whoever is signed in on to the lobby.
+      await refresh().catch(() => {});
+      nav('/login', { replace: true, state: { ...state, reset: true } });
     } catch (x) {
       setError(err(x instanceof ApiError ? x.code : null));
     } finally {

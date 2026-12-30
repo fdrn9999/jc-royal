@@ -1,6 +1,7 @@
 import { handLabelKey, NICKNAME_RE, passwordOk, type HandDetailDto, type HandSummaryDto, type LedgerEntryDto, type MeDto, type MyCommentDto, type PostListItemDto, type StatsDto } from '@jc/types';
 import { Badge, Button, buttonClass, Empty, Field, Figure, formatChips, formatDate, inHoleOrder, Input, MedalIcon, Modal, Panel, PencilIcon, PlayingCard, Stat, Tabs, UserIcon, type ThemeId } from '@jc/ui';
-import { useCallback, useEffect, useMemo, useState, type FormEvent, type ReactNode } from 'react';
+import { useCallback, useContext, useEffect, useMemo, useState, type FormEvent, type ReactNode } from 'react';
+import { flushSync } from 'react-dom';
 import { Link, useLocation, useNavigate, useParams, useSearchParams } from 'react-router';
 import { BadgeShelf } from '../academy/Badges';
 import { l, useTr } from '../academy/content';
@@ -15,12 +16,12 @@ import { NotificationSettings } from '../components/NotificationSettings';
 import { PresenceLabel, PresenceModePicker } from '../components/Presence';
 import { ReferralCard } from '../components/Referral';
 import { RefillCard } from '../components/Refill';
-import { ReportModal, type ReportSubject } from '../components/Social';
+import { ReportModal, ResultLine, type ReportSubject, type Result } from '../components/Social';
 import { HandReplay } from '../game/HandReplay';
 import { oddsRatio, potOddsFor } from '../game/potOdds';
 import { spokenAmounts } from '../game/replay';
 import { api, ApiError } from '../lib/api';
-import { useAuth } from '../lib/auth';
+import { ShellSignOut, useAuth } from '../lib/auth';
 import { useAmounts } from '../lib/amount';
 import { useI18n, type MsgKey } from '../lib/i18n';
 import { useMyPresence } from '../lib/presence';
@@ -156,9 +157,11 @@ export function MePage() {
   const sessions = useLoad<{ id: string; createdAt: number; lastSeenAt: number; userAgent: string | null; current: boolean }[]>('/api/auth/me/sessions');
   const [nickname, setNickname] = useState(me?.nickname ?? '');
   const [avatarUrl, setAvatarUrl] = useState(me?.avatarUrl ?? '');
-  const [profileMsg, setProfileMsg] = useState<string | null>(null);
+  const [profileMsg, setProfileMsg] = useState<Result | null>(null);
   const [pw, setPw] = useState({ current: '', next: '', confirm: '' });
-  const [pwMsg, setPwMsg] = useState<string | null>(null);
+  const [pwMsg, setPwMsg] = useState<Result | null>(null);
+  const [revokeErr, setRevokeErr] = useState<string | null>(null);
+  const out = useContext(ShellSignOut)!;
   const [deleting, setDeleting] = useState(false);
   const [delPw, setDelPw] = useState('');
   const [delErr, setDelErr] = useState<string | null>(null);
@@ -189,11 +192,11 @@ export function MePage() {
       const body: Record<string, unknown> = {};
       if (nickname !== me!.nickname) body.nickname = nickname;
       if ((avatarUrl || null) !== me!.avatarUrl) body.avatarUrl = avatarUrl || null;
-      const updated = await api<MeDto>('/api/auth/me', { method: 'PATCH', body });
+      const updated = await api<MeDto>('/api/auth/me', { method: 'PATCH', body, member: me!.id });
       setMe(updated);
-      setProfileMsg(t('me.saved'));
+      setProfileMsg({ ok: true, text: t('me.saved') });
     } catch (x) {
-      setProfileMsg(err(x instanceof ApiError ? x.code : null));
+      setProfileMsg({ ok: false, text: err(x instanceof ApiError ? x.code : null) });
     }
   }
   async function changePassword(e: FormEvent) {
@@ -202,17 +205,28 @@ export function MePage() {
     try {
       await api('/api/auth/me/password', { body: { currentPassword: pw.current, newPassword: pw.next } });
       setPw({ current: '', next: '', confirm: '' });
-      setPwMsg(t('me.saved'));
+      setPwMsg({ ok: true, text: t('me.saved') });
       void sessions.reload();
     } catch (x) {
-      setPwMsg(err(x instanceof ApiError ? x.code : null));
+      setPwMsg({ ok: false, text: err(x instanceof ApiError ? x.code : null) });
     }
+  }
+  async function revoke(id: string) {
+    setRevokeErr(null);
+    try {
+      await api(`/api/auth/me/sessions/${id}`, { method: 'DELETE' });
+      sessions.set((l) => l && l.filter((x) => x.id !== id));
+    } catch (x) {
+      setRevokeErr(t('me.revokeFailed', { reason: err(x instanceof ApiError ? x.code : null) }));
+    }
+    void sessions.reload();
   }
   async function deleteAccount() {
     setDelErr(null);
     try {
       await api('/api/auth/me/delete', { body: { password: delPw } });
-      await logout().catch(() => undefined);
+      // Whatever the sign-out answers: the account is gone, and this page with it.
+      await logout().catch(() => flushSync(() => setMe(null)));
       nav('/login', { replace: true });
     } catch (x) {
       setDelErr(err(x instanceof ApiError ? x.code : null));
@@ -419,7 +433,7 @@ export function MePage() {
                 {(id) => <Input id={id} value={nickname} maxLength={16} onChange={(e) => setNickname(e.target.value.trim())} />}
               </Field>
               <Field label={t('me.avatarUrl')}>{(id) => <Input id={id} value={avatarUrl} placeholder="https://" onChange={(e) => setAvatarUrl(e.target.value.trim())} />}</Field>
-              {profileMsg && <p className="text-sm text-gold-300">{profileMsg}</p>}
+              <ResultLine result={profileMsg} />
               <Button type="submit" disabled={!NICKNAME_RE.test(nickname)}>
                 {t('common.save')}
               </Button>
@@ -434,7 +448,7 @@ export function MePage() {
               <PasswordRules id="me-new-password-rules" value={pw.next} />
               <PasswordInput id="me-confirm-password" placeholder={t('auth.passwordConfirm')} aria-label={t('auth.passwordConfirm')} autoComplete="new-password" maxLength={128} value={pw.confirm} onChange={(e) => setPw({ ...pw, confirm: e.target.value })} aria-describedby="me-confirm-password-match" />
               <PasswordMatch id="me-confirm-password-match" password={pw.next} confirm={pw.confirm} />
-              {pwMsg && <p className="text-sm text-gold-300">{pwMsg}</p>}
+              <ResultLine result={pwMsg} />
               <Button type="submit" variant="outline" disabled={!pw.current || !passwordOk(pw.next) || pw.confirm !== pw.next}>
                 {t('me.changePassword')}
               </Button>
@@ -455,25 +469,17 @@ export function MePage() {
                     <div className="mt-0.5 text-ink-400">{formatDate(ss.lastSeenAt, locale)}</div>
                   </div>
                   {!ss.current && (
-                    <button className="jc-tap -my-2 inline-flex min-h-10 shrink-0 items-center px-1 text-gold-300 hover:underline" onClick={async () => { await api(`/api/auth/me/sessions/${ss.id}`, { method: 'DELETE' }); void sessions.reload(); }}>
+                    <button className="jc-tap -my-2 inline-flex min-h-10 shrink-0 items-center px-1 text-gold-300 hover:underline" onClick={() => void revoke(ss.id)}>
                       {t('me.revoke')}
                     </button>
                   )}
                 </li>
               ))}
             </ul>
+            {revokeErr && <p className="mt-2 text-sm text-danger" role="alert">{revokeErr}</p>}
             <div className="jc-divider my-5" />
             <div className="flex flex-wrap gap-2">
-              <Button
-                variant="outline"
-                size="sm"
-                className="min-h-10"
-                onClick={async () => {
-                  await logout();
-                  nav('/login', { replace: true });
-                }}
-                data-testid="me-logout"
-              >
+              <Button variant="outline" size="sm" className="min-h-10" onClick={() => void out.signOut()} loading={out.busy} data-testid="me-logout">
                 {t('nav.logout')}
               </Button>
               <Button variant="danger" size="sm" className="min-h-10" onClick={() => setDeleting(true)}>
@@ -505,7 +511,7 @@ export function MePage() {
       >
         <p className="mb-3 text-sm text-ink-200">{t('me.deleteConfirm')}</p>
         <PasswordInput value={delPw} onChange={(e) => setDelPw(e.target.value)} autoComplete="current-password" aria-label={t('auth.password')} />
-        {delErr && <p className="mt-2 text-sm text-danger">{delErr}</p>}
+        {delErr && <p className="mt-2 text-sm text-danger" role="alert">{delErr}</p>}
       </Modal>
     </div>
   );

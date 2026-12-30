@@ -23,7 +23,7 @@
 | POST | `/login` | `{email,password,remember?}` → MeDto + 세션. `remember:true`(자동 로그인)면 30일 쿠키와 30일 슬라이딩 만료, 기본값 `false`면 브라우저 세션 쿠키와 1일 슬라이딩 만료. 401 `invalid_credentials`, 403 `suspended`. 15분마다 IP당 30회, 이메일·IP당 10회, 이메일당 100회이고, 넘으면 맞는 비밀번호도 429(`docs/ADMIN_SECURITY.md` "로그인 시도 제한") |
 | POST | `/logout` | 세션 폐기 |
 | GET | `/me` | 현재 사용자(MeDto). 세션 만료를 연장하고 쿠키를 다시 발급 |
-| PATCH | `/me` | `{nickname?, avatarUrl?(https), locale?}` |
+| PATCH | `/me` | `{nickname?, avatarUrl?(https), locale?}`. 웹은 요청을 만든 화면의 회원 id를 `x-jc-member` 헤더로 보낸다(`packages/types/src/member-header.ts`). 지금 로그인한 회원과 다르면 바꾸지 않고 409 `account_changed`. 헤더가 없으면 전과 같다 |
 | GET | `/nickname-available?nickname=` | `{available}` |
 | POST | `/me/password` | `{currentPassword,newPassword}`(가입과 같은 비밀번호 규칙) → 다른 기기 세션과 남은 재설정 링크 폐기. 확인한 비밀번호가 그 사이 바뀌었으면 400 `invalid_credentials` |
 | GET | `/me/sessions` · DELETE `/me/sessions/:id` | 로그인 세션 목록과 폐기 |

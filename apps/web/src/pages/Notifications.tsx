@@ -8,7 +8,7 @@ import { useCallback, useEffect, useRef, useState } from 'react';
 import { InboxEntry, useInboxText, useOpenInboxItem } from '../components/Inbox';
 import { LoadFailed, Loading } from '../components/Loading';
 import { useAuth } from '../lib/auth';
-import { fetchInbox, markInboxRead } from '../lib/inbox';
+import { fetchInbox, readAllInbox } from '../lib/inbox';
 import { useMinuteNow } from '../lib/lastOnline';
 import { useUnread } from '../lib/unread';
 
@@ -25,6 +25,9 @@ export function NotificationsPage() {
   const [next, setNext] = useState<string | null>(null);
   const [failed, setFailed] = useState(false);
   const [more, setMore] = useState(false);
+  // The next page did not load; marking all as read did not work.
+  const [moreFailed, setMoreFailed] = useState(false);
+  const [readFailed, setReadFailed] = useState(false);
   const now = useMinuteNow();
   const asks = useRef(0);
   const filter = tab === 'all' ? undefined : tab;
@@ -41,6 +44,7 @@ export function NotificationsPage() {
       setItems(r.items);
       setNext(r.next);
       setFailed(false);
+      setMoreFailed(false);
     } catch {
       if (ask === asks.current) setFailed(true);
     } finally {
@@ -55,34 +59,41 @@ export function NotificationsPage() {
     if (!next) return;
     const ask = ++asks.current;
     setMore(true);
+    setMoreFailed(false);
     try {
       const r = await fetchInbox({ filter, unread: unreadOnly, before: next });
       if (ask !== asks.current) return;
       setItems((l) => [...(l ?? []), ...r.items.filter((i) => !l?.some((x) => x.id === i.id))]);
       setNext(r.next);
     } catch {
-      if (ask === asks.current) setFailed(true);
+      if (ask === asks.current) setMoreFailed(true);
     } finally {
       if (ask === asks.current) setMore(false);
     }
   }
 
-  // The page as it is when an answer comes: a tab changed meanwhile is read, not the one the button was pressed on.
+  // The page as it is when an answer comes: a tab changed meanwhile is read, not the one the button was pressed on, and
+  // a failure is said only on the one it was pressed on.
   const latestLoad = useRef(load);
   latestLoad.current = load;
   async function readAll() {
-    setItems((l) => l?.map((i) => (i.readAt ? i : { ...i, readAt: Date.now() })) ?? null);
-    await markInboxRead(filter ? { all: true, filter } : { all: true }).catch(() => undefined);
+    setReadFailed(false);
+    const done = await readAllInbox(setItems, filter);
+    if (!done && latestLoad.current === load) setReadFailed(true);
     void latestLoad.current();
   }
 
-  // Another tab or the toggle: the list and its cursor go with it (more of the old list would be appended to the new).
+  // Another tab or the toggle: the list and its cursor go with it (more of the old list would be appended to the new),
+  // and so does what failed there.
   function choose(nextTab: Tab, nextUnread: boolean) {
     if (nextTab === tab && nextUnread === unreadOnly) return;
     setTab(nextTab);
     setUnreadOnly(nextUnread);
     setItems(null);
     setNext(null);
+    setFailed(false);
+    setMoreFailed(false);
+    setReadFailed(false);
   }
 
   const open = useOpenInboxItem();
@@ -102,6 +113,7 @@ export function NotificationsPage() {
           {tr('readAll')}
         </Button>
       </div>
+      {readFailed && <p className="text-sm text-danger" role="alert">{t('common.error')}</p>}
       <div className="flex flex-wrap items-center gap-2">
         {/* A phone gives the scrolling chips a line of their own, edge to edge, and the checkbox the next one: beside it, the
             row's bleed into the page margin ran under the checkbox and cut a chip there. */}
@@ -131,9 +143,10 @@ export function NotificationsPage() {
             ))}
           </ul>
           {next && (
-            <div className="text-center">
+            <div className="flex flex-col items-center gap-2">
+              {moreFailed && <p className="text-sm text-danger" role="alert">{t('common.loadFailed')}</p>}
               <Button size="sm" variant="ghost" onClick={() => void loadMore()} disabled={more} data-testid="inbox-more">
-                {tr('more')}
+                {moreFailed ? t('common.retry') : tr('more')}
               </Button>
             </div>
           )}

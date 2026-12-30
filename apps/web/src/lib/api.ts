@@ -1,3 +1,5 @@
+import { MEMBER_HEADER } from '@jc/types';
+
 export class ApiError extends Error {
   constructor(
     public status: number,
@@ -13,6 +15,12 @@ let onMaintenance: (() => void) | null = null;
 /** Called when a request is refused for maintenance, so the banner shows it without waiting for the next poll. */
 export function setMaintenanceListener(f: () => void) {
   onMaintenance = f;
+}
+
+let onAccountChanged: (() => void) | null = null;
+/** Called when a request made for one member (`member`) is refused because another is signed in by now (in another tab). */
+export function setAccountListener(f: () => void) {
+  onAccountChanged = f;
 }
 
 /**
@@ -59,8 +67,9 @@ function listen(caller?: AbortSignal) {
 /**
  * Same-origin JSON client; the session lives in an HttpOnly cookie. A read that is never answered fails like a lost
  * connection (`listen`). A write has no limit: it may have reached the server, so the page does not call it failed.
+ * `member`: whose page asks, for a route that refuses when that is no longer who is signed in (409 account_changed).
  */
-export async function api<T>(path: string, init: { method?: string; body?: unknown; signal?: AbortSignal } = {}): Promise<T> {
+export async function api<T>(path: string, init: { method?: string; body?: unknown; signal?: AbortSignal; member?: string } = {}): Promise<T> {
   const method = init.method ?? (init.body !== undefined ? 'POST' : 'GET');
   const read = method === 'GET' ? listen(init.signal) : null;
   let res: Response;
@@ -70,7 +79,10 @@ export async function api<T>(path: string, init: { method?: string; body?: unkno
       method,
       credentials: 'same-origin',
       signal: read?.signal ?? init.signal,
-      headers: init.body !== undefined ? { 'Content-Type': 'application/json' } : undefined,
+      headers: {
+        ...(init.body !== undefined && { 'Content-Type': 'application/json' }),
+        ...(init.member !== undefined && { [MEMBER_HEADER]: init.member }),
+      },
       body: init.body !== undefined ? JSON.stringify(init.body) : undefined,
     });
     text = await (read ?? res).text(res);
@@ -81,6 +93,7 @@ export async function api<T>(path: string, init: { method?: string; body?: unkno
   if (!res.ok) {
     const e = (data as { error?: { code?: string; message?: string; details?: unknown } } | null)?.error;
     if (e?.code === 'maintenance') onMaintenance?.();
+    if (e?.code === 'account_changed') onAccountChanged?.();
     throw new ApiError(res.status, e?.code ?? 'internal', e?.message ?? res.statusText, e?.details);
   }
   return data as T;
