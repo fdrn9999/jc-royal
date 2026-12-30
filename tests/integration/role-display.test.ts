@@ -28,13 +28,16 @@ async function socket(client: Parameters<typeof TableSocket.open>[0]) {
 }
 
 const lastChat = new WeakMap<TableSocket, number>();
-/** Sends a chat line from `from` and resolves with the line as `to` received it. A connection may chat once a second. */
+/**
+ * Sends a chat line from `from` and resolves with the line as `to` received it. A connection may chat once a second,
+ * counted from when the room took the line before: its answer tells when, not the sending, which a busy room takes later.
+ */
 async function chat(from: TableSocket, to: TableSocket, text: string, extra: Record<string, unknown> = {}) {
   const wait = (lastChat.get(from) ?? 0) + 1_100 - Date.now();
   if (wait > 0) await new Promise((r) => setTimeout(r, wait));
-  lastChat.set(from, Date.now());
   const got = to.waitNext((m) => m.t === 'chat' && m.message.text === text, 5_000, `chat ${text}`);
   const ack = await from.request({ t: 'chat', text, ...extra });
+  lastChat.set(from, Date.now());
   expect(ack, JSON.stringify(ack)).toMatchObject({ t: 'ack' });
   return (got as Promise<Extract<ServerMessage, { t: 'chat' }>>).then((m) => m.message);
 }

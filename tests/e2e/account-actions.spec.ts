@@ -1,7 +1,7 @@
 import { expect, type Locator, type Page, type Route } from '@playwright/test';
 import { promoteSql } from '../support/grants';
 import { adminLogin, sql } from './analytics-helpers';
-import { PASSWORD, signUp, test, uid, widerThanDevice } from './helpers';
+import { PASSWORD, signUp, switchMember, test, uid, widerThanDevice } from './helpers';
 
 /** Same-origin JSON call with the page's session. */
 async function call<T = any>(page: Page, path: string, body?: unknown): Promise<T> {
@@ -599,8 +599,8 @@ test('the language: a choice still waiting when another member signs in in this 
   await expect(html).toHaveAttribute('lang', 'en');
 
   // As another tab would sign in, before this one hears of it.
+  await switchMember(page, theirs);
   const look = await hold(page, 'GET', '/api/auth/me');
-  await page.context().addCookies(theirs);
   first.go();
   await expect.poll(() => saves).toBe(2);
   expect((await call<{ locale: string }>(next.page, '/api/auth/me')).locale).toBe('ko');
@@ -654,7 +654,7 @@ test('My Page: a nickname saved after another member signed in in this browser i
   await field.fill(uid('n'));
 
   // As another tab would sign in, before this one hears of it.
-  await page.context().addCookies(await next.page.context().cookies());
+  await switchMember(page, await next.page.context().cookies());
   const answer = page.waitForResponse((r) => r.request().method() === 'PATCH' && r.url().endsWith('/api/auth/me'));
   await page.locator('form', { has: field }).getByRole('button', { name: '저장', exact: true }).click();
   await answer;
