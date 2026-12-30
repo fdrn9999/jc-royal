@@ -4,7 +4,7 @@ import type { MonitorRoom, MonitorSeat, MonitorTable, OpsAlertDto } from '@jc/ty
 import { describe, expect, it } from 'vitest';
 import type { Key } from '../src/i18n';
 import type { RoomEntry } from '../src/monitor';
-import { healthOf, metricLabel, opsAlertText, opsEventText, type HealthItem } from '../src/opsText';
+import { healthOf, metricLabel, opsAlertText, opsEventText, watchState, type HealthItem } from '../src/opsText';
 
 // The words are the key and its values: what is said, not how.
 const t = (k: Key, v?: Record<string, string | number>) => (v ? `${k}${JSON.stringify(v)}` : k);
@@ -135,6 +135,16 @@ describe("one table's health", () => {
     expect(byKey(healthOf({ table: table(), entry: undefined, fresh: 'live', alerts: [alert({ code: 'table_stale', severity: 'error' })], now: NOW })).errors).toMatchObject({ state: 'bad', code: 'table_stale' });
   });
 
+  it('alerts that were not read are unknown, not none; what the room itself reports still shows', () => {
+    const h = byKey(healthOf({ table: table(), entry: answered(room()), fresh: 'live', alerts: null, now: NOW }));
+    expect(h.errors!.state).toBe('unknown');
+    expect(h.settlement!.state).toBe('unknown');
+    expect(h.members).toMatchObject({ state: 'warn', n: 2, of: 3 });
+    const bad = byKey(healthOf({ table: table(), entry: answered(room({ issues: ['unrecorded_hands'] })), fresh: 'live', alerts: null, now: NOW }));
+    expect(bad.errors).toMatchObject({ state: 'bad', n: 1, code: 'unrecorded_hands' });
+    expect(bad.settlement).toMatchObject({ state: 'bad', code: 'unrecorded_hands' });
+  });
+
   it('a lost link or a room that could not be reached is a sync problem, not a guess', () => {
     expect(byKey(healthOf({ table: table(), entry: answered(room()), fresh: 'stale', alerts: [], now: NOW })).sync).toMatchObject({ state: 'bad', code: 'stale' });
     const h = byKey(healthOf({ table: table(), entry: { error: 'room_unavailable', at: NOW }, fresh: 'unknown', alerts: [], now: NOW }));
@@ -191,5 +201,26 @@ describe('alerts and log lines in words', () => {
     expect(opsEventText(t, { kind: 'alert_opened', code: 'room_issue', summary: 'room reports turn_overdue' })).toBe('opsEvOpened{"what":"opsCode_room_issue: issueTurnOverdue"}');
     expect(opsEventText(t, { kind: 'alert_resolved', code: 'room_issue', summary: 'room reports turn_overdue: no longer seen' })).toBe('opsEvResolved{"what":"opsCode_room_issue: issueTurnOverdue"}');
     expect(opsEventText(t, { kind: 'alert_handled', code: 'table_stale', summary: 'handling new -> investigating' })).toBe('opsEvHandled{"what":"opsCode_table_stale","to":"opsHandlingInvestigating"}');
+  });
+});
+
+describe('the last minute check', () => {
+  const MIN = 60_000;
+  const watch = (checkedAt: number) => ({ checkedAt, tookMs: 40, rooms: 3, unanswered: 0, skipped: 0 });
+
+  it('says nothing of the check before an answer is here, and "never" only when the server says so', () => {
+    expect(watchState(null, 0, NOW)).toEqual({ state: 'unread', minutes: 0 });
+    expect(watchState({ watch: null, at: NOW }, NOW, NOW)).toEqual({ state: 'never', minutes: 0 });
+  });
+
+  it("is late by the server's own clock, whatever this computer's says", () => {
+    const wrong = NOW + 20 * MIN;
+    expect(watchState({ watch: watch(NOW - MIN), at: NOW }, wrong, wrong)).toEqual({ state: 'ok', minutes: 1 });
+    expect(watchState({ watch: watch(NOW - 4 * MIN), at: NOW }, wrong, wrong + MIN)).toEqual({ state: 'late', minutes: 5 });
+  });
+
+  it('an answer read long ago tells how old it is, not that the check stopped', () => {
+    expect(watchState({ watch: watch(NOW - MIN), at: NOW }, NOW, NOW + 3 * MIN)).toEqual({ state: 'ok', minutes: 4 });
+    expect(watchState({ watch: watch(NOW - MIN), at: NOW }, NOW, NOW + 9 * MIN)).toEqual({ state: 'old', minutes: 9 });
   });
 });

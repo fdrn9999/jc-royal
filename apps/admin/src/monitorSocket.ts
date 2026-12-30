@@ -48,6 +48,8 @@ export function useMonitorSocket(opts: MonitorSocketOptions) {
     let attempt = 0;
     let stopped = false;
     let parked = false;
+    // Not connected because the browser said there was no network: no retry is set, the network's return is waited for.
+    let offline = false;
     let retry: ReturnType<typeof setTimeout> | undefined;
     let ping: ReturnType<typeof setInterval> | undefined;
     let pongWait: ReturnType<typeof setTimeout> | undefined;
@@ -67,9 +69,11 @@ export function useMonitorSocket(opts: MonitorSocketOptions) {
       clearTimeout(retry);
       if (stopped) return;
       if (typeof navigator !== 'undefined' && navigator.onLine === false) {
+        offline = true;
         setStatus('down');
         return;
       }
+      offline = false;
       const my = ++gen;
       parked = false;
       opened = false;
@@ -141,7 +145,7 @@ export function useMonitorSocket(opts: MonitorSocketOptions) {
     /** Back in view, back online or used again: a socket that is down (or gave way to another page) connects now. */
     const wake = () => {
       if (stopped || document.visibilityState !== 'visible') return;
-      if (ws || (!parked && retry === undefined)) return;
+      if (ws || (!parked && !offline && retry === undefined)) return;
       attempt = 0;
       connect();
     };
