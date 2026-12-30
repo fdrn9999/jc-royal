@@ -318,6 +318,16 @@ export function useAdmin() {
 
 export { rawApi };
 
+/** Reads a list again when `rev` changes, in place: its filters, its page and an open row stay as they are. */
+export function useReloadOn(rev: number, reload: () => Promise<boolean>) {
+  const seen = useRef(rev);
+  useEffect(() => {
+    if (seen.current === rev) return;
+    seen.current = rev;
+    void reload();
+  }, [rev, reload]);
+}
+
 export function useData<T>(path: string | null) {
   const { api } = useAdmin();
   const { t } = useT();

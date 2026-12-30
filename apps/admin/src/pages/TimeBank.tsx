@@ -295,7 +295,7 @@ function Usage({ o, days, setDays, loading }: { o: Overview; days: number; setDa
   const max = Math.max(1, ...o.series.map((s) => s.tb_use ?? 0));
   return (
     <Panel
-      title={t('tbUsageTitle', { n: days })}
+      title={t('tbUsageTitle', { n: o.days })}
       actions={
         <div className="flex flex-wrap gap-1" role="group" aria-label={t('econPeriod')}>
           {PERIODS.map((n) => (
