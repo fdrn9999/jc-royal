@@ -226,8 +226,10 @@ export function applyInitialTheme() {
   applyLook();
 }
 
-/** The table theme and the colour vision mode, on <html> (styles.css reads both). */
+/** The table theme, the colour vision mode and the four-colour deck, on <html> (styles.css reads them). */
 function applyLook() {
-  document.documentElement.dataset.theme = view.prefs.theme;
-  document.documentElement.dataset.cv = view.prefs.colorVision;
+  const look = document.documentElement.dataset;
+  look.theme = view.prefs.theme;
+  look.cv = view.prefs.colorVision;
+  look.fourColor = view.prefs.fourColor ? '1' : '';
 }
