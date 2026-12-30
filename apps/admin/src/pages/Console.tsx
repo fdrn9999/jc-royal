@@ -546,8 +546,8 @@ export function UserDetailPage() {
   const askChips = () => {
     const n = Number(amount);
     const ref = chipRef?.id ?? null;
-    // One key per adjustment: the same one again only for the same member (this page stays mounted from one member to the
-    // next), amount, memo and linked transaction, which the server takes as a repeat of it.
+    // One key per adjustment: the same one again only for the same member, amount, memo and linked transaction, which the
+    // server takes as a repeat of it.
     const key = chipKey && chipKey.user === id && chipKey.amount === n && chipKey.memo === memo && chipKey.ref === ref ? chipKey.key : newKey();
     setChipKey({ key, user: id, amount: n, memo, ref });
     ask({ kind: 'chips', amount: n, memo, key, ref: chipRef });
