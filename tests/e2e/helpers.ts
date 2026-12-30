@@ -134,6 +134,16 @@ export async function standUp(page: Page) {
   if (asked && !(await fold.click({ timeout: 2_000 }).then(() => true, () => false))) await leave.click();
 }
 
+/**
+ * Opens a table the player still sits at and stands up. Until the table's first state is here the page does not know of
+ * the seat: the same button only leads to the lobby then, and the seat stays taken for the next test.
+ */
+export async function returnAndStandUp(page: Page, tableId: string) {
+  await page.goto(`/table/${tableId}`);
+  await expect(page.getByTestId('leave')).toHaveAccessibleName(/^(일어서기|Stand up)$/);
+  await standUp(page);
+}
+
 /** Moves a range input the way a drag does (React only sees an input event from the native value setter). */
 export async function setRange(range: Locator, value: number) {
   await range.evaluate((el, v) => {

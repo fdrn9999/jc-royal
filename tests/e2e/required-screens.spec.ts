@@ -1,5 +1,5 @@
 import { expect, type Browser, type Page } from '@playwright/test';
-import { checkOrCall, signUp, sitWith, standUp, test, widerThanDevice } from './helpers';
+import { checkOrCall, returnAndStandUp, signUp, sitWith, standUp, test, widerThanDevice } from './helpers';
 import { measureTable, smallTargets } from './table-layout';
 
 /**
@@ -240,8 +240,7 @@ async function walk(browser: Browser, table: string, screens: Screen[]) {
   }
 
   for (const p of others) await standUp(p);
-  await a.page.goto(`/table/${table}`);
-  await standUp(a.page);
+  await returnAndStandUp(a.page, table);
   expect(found).toEqual([]);
 }
 
@@ -320,8 +319,7 @@ for (const { table, seats, screens } of SIDES) {
       await ctx.close();
     }
     for (const w of writers) await standUp(w.page);
-    await me.goto(`/table/${table}`);
-    await standUp(me);
+    await returnAndStandUp(me, table);
     expect(past).toEqual([]);
   });
 }
