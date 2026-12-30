@@ -167,6 +167,30 @@ describe('service notices', () => {
     expect(JSON.parse(made[0]!.detail!)).toMatchObject({ titleKo: '한 번만 올릴 공지', postId: first.postId, batchId: first.batchId, sent: first.sent });
   });
 
+  it('a create sent again answers what the first one did, also after a member it was sent to has left', async () => {
+    const leaver = await newUser();
+    const body = { id: crypto.randomUUID(), kind: 'general', titleKo: '떠난 회원도 받은 공지', titleEn: 'Sent to a member who left', sendInbox: true };
+    const first = await notice(body);
+    expect((await leaver.client.post('/api/auth/me/delete', { password: PASSWORD })).status).toBe(200);
+    expect((await d1<{ n: number }>(`SELECT COUNT(*) AS n FROM messages WHERE batch_id = '${body.id}'`))[0]!.n).toBe(first.sent - 1);
+
+    const again = await admin.post(N, body);
+    expect(again.status, JSON.stringify(again.body)).toBe(201);
+    expect(again.body).toEqual(first);
+  });
+
+  it('a create sent again after the notice has run out is still that notice; a new one may not end in the past', async () => {
+    const body = { id: crypto.randomUUID(), kind: 'general', titleKo: '곧 끝날 공지', titleEn: 'Over in a moment', endsAt: Date.now() + 2000 };
+    const first = await notice(body);
+    await pause(body.endsAt - Date.now() + 100);
+
+    const again = await admin.post(N, body);
+    expect(again.status, JSON.stringify(again.body)).toBe(201);
+    expect(again.body).toEqual(first);
+    expect((await admin.post(N, { ...body, id: crypto.randomUUID() })).status).toBe(400);
+    expect(await audits('service.notice.create', body.id)).toHaveLength(1);
+  });
+
   it('an edit saved after the notice was taken down does not put it back', async () => {
     const reader = await newUser();
     const n = await notice({ kind: 'general', titleKo: '내릴 공지', titleEn: 'Notice to take down', postToBoard: true });

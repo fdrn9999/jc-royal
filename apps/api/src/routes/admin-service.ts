@@ -106,8 +106,9 @@ function checkMaintenanceWindow(startsAt: number, endsAt: number, now: number) {
   if (startsAt - now > MAX_LEAD_MS) fail(400, 'bad_request', 'maintenance can be planned at most 90 days ahead');
 }
 
-/** A notice as it was written, and how many messages went out with it. */
+/** A notice as it stands, with what its creation recorded: the board post, the send and how many messages went out. */
 interface StoredNotice {
+  id: string;
   kind: string;
   title_ko: string;
   title_en: string;
@@ -115,11 +116,29 @@ interface StoredNotice {
   body_en: string | null;
   starts_at: number;
   ends_at: number | null;
-  post_id: string | null;
   created_at: number;
   deleted_at: number | null;
+  post_id: string | null;
+  batch_id: string | null;
   sent: number;
 }
+
+/**
+ * What the create did is read from its audit row, written in the same batch: the messages themselves go with the
+ * members who leave, so counting them later would give another answer than the first one.
+ */
+const storedNotice = (db: D1Database, id: string) =>
+  db
+    .prepare(
+      `SELECT n.id, n.kind, n.title_ko, n.title_en, n.body_ko, n.body_en, n.starts_at, n.ends_at, n.created_at, n.deleted_at,
+              json_extract(a.detail, '$.postId') AS post_id, json_extract(a.detail, '$.batchId') AS batch_id,
+              COALESCE(json_extract(a.detail, '$.sent'), 0) AS sent
+       FROM service_notices n
+       LEFT JOIN admin_audit_log a ON a.target_type = 'notice' AND a.target_id = n.id AND a.action = 'service.notice.create' AND a.outcome = 'ok'
+       WHERE n.id = ?1`,
+    )
+    .bind(id)
+    .first<StoredNotice>();
 
 /** Whether the notice is still what this create asked for: then the create only came a second time. */
 const isSameNotice = (n: StoredNotice, body: z.infer<typeof NoticeCreateSchema>) =>
@@ -132,7 +151,10 @@ const isSameNotice = (n: StoredNotice, body: z.infer<typeof NoticeCreateSchema>)
   n.starts_at === Math.max(body.startsAt ?? n.created_at, n.created_at) &&
   n.ends_at === (body.endsAt ?? null) &&
   !!n.post_id === !!body.postToBoard &&
-  n.sent > 0 === !!body.sendInbox;
+  !!n.batch_id === !!body.sendInbox;
+
+/** The answer to a create, the same however often it comes. */
+const createdNotice = (n: StoredNotice) => ({ id: n.id, postId: n.post_id, batchId: n.sent ? n.batch_id : null, sent: n.sent });
 
 /**
  * A notice or a maintenance window changes: `change`, the one statement that changes it, in a batch with what tells every
@@ -202,12 +224,18 @@ export const adminServiceRoutes = new Hono<AppEnv>()
   })
   .post('/service/notices', async (c) => {
     const body = await parseBody(c, NoticeCreateSchema);
+    const db = c.env.DB;
+    // A create sent again is answered before its times are judged by the clock: the notice may have run out since.
+    const posted = body.id ? await storedNotice(db, body.id) : null;
+    if (posted) {
+      if (!isSameNotice(posted, body)) fail(409, 'conflict', 'this notice was already posted');
+      return c.json(createdNotice(posted), 201);
+    }
     const now = Date.now();
     const startsAt = Math.max(body.startsAt ?? now, now);
     checkNoticeWindow(startsAt, body.endsAt, now);
     const me = c.var.user!.id;
     const id = body.id ?? crypto.randomUUID();
-    const db = c.env.DB;
     // Everything is written in one batch, or nothing: the board post and the messages first, only while there is no
     // notice with this id, so a create sent again writes none of it a second time.
     const before: D1PreparedStatement[] = [];
@@ -259,20 +287,13 @@ export const adminServiceRoutes = new Hono<AppEnv>()
       },
       before,
     );
-    const n = (await db
-      .prepare(
-        `SELECT kind, title_ko, title_en, body_ko, body_en, starts_at, ends_at, post_id, created_at, deleted_at,
-                (SELECT COUNT(*) FROM messages WHERE batch_id = ?1) AS sent
-         FROM service_notices WHERE id = ?1`,
-      )
-      .bind(id)
-      .first<StoredNotice>())!;
+    const n = (await storedNotice(db, id))!;
     if (made.meta.changes) {
       if (told && n.sent) realtimeOutboxSend(c, [told]);
     } else if (!isSameNotice(n, body)) {
       fail(409, 'conflict', 'this notice was already posted');
     }
-    return c.json({ id, postId: n.post_id, batchId: n.sent ? id : null, sent: n.sent }, 201);
+    return c.json(createdNotice(n), 201);
   })
   .patch('/service/notices/:id', async (c) => {
     const id = c.req.param('id');
