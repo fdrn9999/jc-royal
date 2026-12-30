@@ -13,6 +13,8 @@ import { BOT_LEVEL_LABEL, MemberName, RoleBadge, VipBadge, vipOf } from './Membe
 
 // A seat's HUD, opened with the card at a table only; its figures and their text load then (game/SeatHud.tsx).
 const SeatHud = lazyPart(() => import('../game/SeatHud').then((m) => m.SeatHud));
+// My private note about the player, with the card (its editor and text load then).
+const PlayerNote = lazyPart(() => import('./PlayerNote').then((m) => m.PlayerNote));
 
 export function Avatar({ user, size = 'size-10' }: { user: Pick<PublicUserDto, 'nickname' | 'avatarUrl'>; size?: string }) {
   return (
@@ -317,6 +319,11 @@ export function PlayerCard({ user, onClose, onReport, newTab, chatMute, hud }: {
             </Suspense>
           )}
           {hud && self && <p className="text-xs text-ink-400" data-testid="hud-self-note">{t('hud.selfNote')}</p>}
+          {!self && me && (
+            <Suspense fallback={<div className="h-32" />}>
+              <PlayerNote key={`${me.id} ${user.id}`} me={me.id} player={user} />
+            </Suspense>
+          )}
           {confirmBlock && <BlockConfirm name={user.nickname} busy={busy} onConfirm={block} onCancel={() => setConfirmBlock(false)} />}
           {unknown && <LoadFailed className="py-2" testId="relation-failed" onRetry={() => setAttempt((n) => n + 1)} />}
           {/* Under the question: a block that failed is said by the button to press again. */}
