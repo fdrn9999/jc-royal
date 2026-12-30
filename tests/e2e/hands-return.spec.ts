@@ -208,6 +208,27 @@ test('hand list: a page that fails after the filter changed says nothing about t
   await expect(rows).toHaveCount(6);
 });
 
+test('hand list: a retry asked for under one filter never replaces the list of the next filter', async ({ browser }) => {
+  const a = await signUp(browser);
+  const b = await signUp(browser);
+  const page = a.page;
+  const bb = seedMany(await idOf(page), await idOf(b.page), 30).filter((h) => h.pos === 'BB').map((h) => h.id);
+  const rows = page.getByTestId('hand-row');
+  await page.route(/\/api\/me\/hands\?.*position=BTN/, (r) => r.fulfill({ status: 503, contentType: 'application/json', body: '{"error":{"code":"internal","message":"down"}}' }), { times: 1 });
+  await page.goto('/me/hands?position=BTN');
+  await expect(page.getByTestId('hands-error')).toBeVisible();
+
+  const held = await hold(page, (r) => /\/api\/me\/hands\?.*position=BTN/.test(r.url()));
+  await page.getByTestId('hands-error').getByRole('button').click();
+  await expect.poll(() => held.asked.length).toBe(1);
+  await page.getByTestId('hands-position').selectOption('BB');
+  await expect(rows).toHaveCount(bb.length);
+  held.release();
+  await settle(page);
+  expect(await rows.evaluateAll((all) => all.map((x) => x.getAttribute('data-hand')))).toEqual(bb);
+  await expect(page.getByTestId('hands-more')).toHaveCount(0);
+});
+
 test('hand list: "more" of the new filter works while the old one’s page is still out, and stays its own', async ({ browser }) => {
   const { page, hands, rows, held, shownIds } = await buttonPageHeld(browser);
   const more = page.getByTestId('hands-more');

@@ -15,15 +15,17 @@ import {
   type StatRatio,
 } from '@jc/types';
 import { ArrowLeftIcon, ChevronLeftIcon, ChevronRightIcon, createTranslator, cx, Empty, LockIcon, MedalIcon, Panel, SettingsIcon } from '@jc/ui';
-import { useEffect, useState } from 'react';
-import { Link, useNavigate, useParams } from 'react-router';
+import { useEffect, useState, type MouseEvent } from 'react';
+import { Link, useParams } from 'react-router';
 import { isGone, LoadFailed, Loading } from '../components/Loading';
 import { MemberName } from '../components/MemberName';
 import { Avatar } from '../components/Social';
 import { api } from '../lib/api';
+import { useBack } from '../lib/back';
 import { useI18n } from '../lib/i18n';
 
 const ko = {
+  back: '뒤로',
   card: '프로필',
   joined: '{date} 가입',
   selfNote: '다른 회원에게 보이는 내 카드입니다. 업적과 통계를 보일지는 공개 범위에서 정합니다.',
@@ -76,6 +78,7 @@ const ko = {
   rankedOf: '순위에 오른 회원 {n}명',
 };
 const en: typeof ko = {
+  back: 'Back',
   card: 'Profile',
   joined: 'Joined {date}',
   selfNote: 'This is your card as other members see it. Whether achievements and stats show is up to your privacy settings.',
@@ -136,17 +139,12 @@ function useText() {
 
 const pct = (r: StatRatio) => (r.of > 0 ? `${Math.round((r.n / r.of) * 1000) / 10}%` : null);
 
-function Back({ to, label }: { to: string | number; label: string }) {
-  const navigate = useNavigate();
+function Back({ to, onClick }: { to: string; onClick?: (e: MouseEvent) => void }) {
+  const { tr } = useText();
   return (
-    <button
-      type="button"
-      onClick={() => (typeof to === 'number' ? navigate(to) : navigate(to))}
-      className="grid size-10 place-items-center rounded-full text-gold-300 hover:bg-white/5"
-      aria-label={label}
-    >
+    <Link to={to} onClick={onClick} className="grid size-11 place-items-center rounded-full text-gold-300 hover:bg-white/5" aria-label={tr('back')} data-testid="page-back">
       <ArrowLeftIcon className="size-5" />
-    </button>
+    </Link>
   );
 }
 
@@ -163,6 +161,7 @@ function OnlyMe({ text }: { text: string }) {
 export function PlayerCardPage() {
   const { id = '' } = useParams();
   const { tr, locale } = useText();
+  const back = useBack(/^\/(me|leaderboard|friends(\/[^/?#]+)?)(\?|$)/, '/leaderboard');
   const [card, setCard] = useState<PlayerCardDto | null>(null);
   const [failed, setFailed] = useState<'gone' | 'error' | null>(null);
   const [attempt, setAttempt] = useState(0);
@@ -188,7 +187,7 @@ export function PlayerCardPage() {
   return (
     <div className="mx-auto flex w-full max-w-3xl flex-col gap-5" data-testid="player-card">
       <header className="flex items-center gap-2">
-        <Back to={-1} label={tr('card')} />
+        <Back to={back.to} onClick={back.onClick} />
         <h1 className="text-xl font-bold text-ivory">{tr('card')}</h1>
       </header>
       {!card ? (
@@ -315,7 +314,7 @@ export function LeaderboardPage() {
   return (
     <div className="mx-auto flex w-full max-w-3xl flex-col gap-5" data-testid="leaderboard">
       <header className="flex items-center gap-2">
-        <Back to="/tournaments" label={tr('board')} />
+        <Back to="/tournaments" />
         <h1 className="text-xl font-bold text-ivory">{tr('board')}</h1>
       </header>
       <div className="flex items-center justify-center gap-2">
@@ -371,7 +370,7 @@ export function LeaderboardPage() {
 
 function BoardRow({ row, score, tr, mine }: { row: LeaderboardRowDto; score: (n: number) => string; tr: ReturnType<typeof translate>; mine?: boolean }) {
   return (
-    <Link to={`/players/${row.user.id}`} className={cx('flex items-center gap-3 rounded-lg py-2.5 hover:bg-white/[0.03]', mine ? '' : 'px-2')} data-testid="board-row">
+    <Link to={`/players/${row.user.id}`} state={{ from: '/leaderboard' }} className={cx('flex items-center gap-3 rounded-lg py-2.5 hover:bg-white/[0.03]', mine ? '' : 'px-2')} data-testid="board-row">
       <span className={cx('w-8 shrink-0 text-center text-sm font-extrabold tabular-nums', row.rank && row.rank <= 3 ? 'text-gold-300' : 'text-ink-300')}>{row.rank ?? '–'}</span>
       <Avatar user={row.user} size="size-9" />
       <span className="min-w-0 flex-1">
