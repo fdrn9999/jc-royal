@@ -321,6 +321,12 @@ test('a hand’s memo typed and not saved is still there after another page was 
   await expect(memo).toHaveValue('이 창에서 쓰던 메모');
   await expect(page.getByTestId('hand-memo-conflict')).toContainText('다른 창에서 쓴 메모');
 
+  // Written back to what it was before both: still not what is saved now, so still unsaved.
+  await memo.fill('나가기 전에 쓴 메모');
+  await away();
+  await expect(memo).toHaveValue('나가기 전에 쓴 메모');
+  await expect(page.getByTestId('hand-memo-conflict')).toContainText('다른 창에서 쓴 메모');
+
   // The other player of the hand signs in in the same tab, without a reload: the memo is not theirs to see.
   await page.getByTestId('hand-back').click();
   await expect(page).toHaveURL(/\/me(\?|$)/);
@@ -332,4 +338,44 @@ test('a hand’s memo typed and not saved is still there after another page was 
   await expect(page).toHaveURL('/');
   await tapPush(page, `/me/hands/${hand}`);
   await expect(memo).toHaveValue('');
+});
+
+test('a hand’s memo: an answer that comes late to an earlier save does not take the draft written since', async ({ browser }) => {
+  const a = await signUp(browser);
+  const b = await signUp(browser);
+  const page = a.page;
+  const hand = seedHands(await idOf(page), await idOf(b.page)).A;
+  const memo = page.getByTestId('hand-memo');
+  const save = page.getByTestId('hand-memo-save');
+  const leave = async () => {
+    await page.getByTestId('hand-back').click();
+    await expect(page).toHaveURL(/\/me(\?|$)/);
+    await expect(memo).toHaveCount(0);
+  };
+  const back = async () => {
+    await page.goBack();
+    await expect(page).toHaveURL(`/me/hands/${hand}`);
+  };
+
+  await page.goto(`/me/hands/${hand}`);
+  const first = await hold(page, (r) => r.method() !== 'GET' && r.url().endsWith(`/me/hands/${hand}/note`) && r.postDataJSON().memo === '처음 메모');
+  await memo.fill('처음 메모');
+  await save.click();
+  await expect.poll(() => first.asked.length).toBe(1);
+  await leave();
+  // Saved on the server; only its answer is still on the way.
+  await expect.poll(() => page.evaluate(async (id) => (await fetch(`/api/me/hands/${id}`)).text(), hand)).toContain('처음 메모');
+
+  await back();
+  await expect(memo).toHaveValue('처음 메모');
+  await memo.fill('바꾼 메모');
+  await save.click();
+  await expect(page.getByTestId('hand-memo-status')).toHaveText('저장되었습니다.');
+  await memo.fill('처음 메모');
+  await leave();
+  first.release();
+  await settle(page);
+  await back();
+  await expect(memo).toHaveValue('처음 메모');
+  await expect(save).toBeEnabled();
 });
