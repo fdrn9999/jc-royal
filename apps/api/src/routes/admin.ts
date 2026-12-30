@@ -1447,8 +1447,10 @@ const admin = new Hono<AppEnv>()
     await audit(c, 'reconcile.run', undefined, { mismatches: mismatches.length, created, acknowledged });
     return c.json({ mismatches, created, acknowledged, tables: tableReports });
   })
+  /** Open ones first, each part newest first: one still to be dealt with is never pushed out by those closed since. */
   .get('/reconcile', async (c) => {
-    const rows = await c.var.db.select().from(schema.reconciliationEvents).orderBy(desc(schema.reconciliationEvents.createdAt)).limit(200);
+    const ev = schema.reconciliationEvents;
+    const rows = await c.var.db.select().from(ev).orderBy(sql`${ev.resolvedAt} IS NOT NULL`, desc(ev.createdAt)).limit(200);
     return c.json(rows);
   })
   /**

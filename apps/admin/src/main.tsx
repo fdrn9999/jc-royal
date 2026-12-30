@@ -193,7 +193,20 @@ function Shell({ children }: { children: ReactNode }) {
   const { t, locale } = useT();
   const { me, logout } = useAdmin();
   // The control center fills a wide screen (its grid and the table opened beside it); every other page keeps the column.
-  const wide = useLocation().pathname === '/control-center' ? 'max-w-[1920px]' : 'max-w-7xl';
+  const { pathname } = useLocation();
+  const wide = pathname === '/control-center' ? 'max-w-[1920px]' : 'max-w-7xl';
+  // `failed`: said until the next try or page.
+  const [leaving, setLeaving] = useState<'busy' | 'failed' | null>(null);
+  useEffect(() => setLeaving((s) => (s === 'failed' ? null : s)), [pathname]);
+  const signOut = async () => {
+    setLeaving('busy');
+    try {
+      await logout();
+      setLeaving(null);
+    } catch {
+      setLeaving('failed');
+    }
+  };
   // The header's height (its menu wraps, the connection banner comes and goes) as --shell-h: a pinned result and a
   // jump link's panel stop under it.
   const header = useRef<HTMLElement>(null);
@@ -217,8 +230,11 @@ function Shell({ children }: { children: ReactNode }) {
           <span className="rounded bg-danger/20 px-1.5 py-0.5 text-[10px] font-bold text-[#f0a0a2]">ADMIN</span>
           <span className="ml-auto truncate text-xs text-ink-300">{me?.user.nickname} · {roleLabel(t, me?.user.role)}</span>
           <button className="shrink-0 whitespace-nowrap text-xs text-ink-300" onClick={() => setLocale(locale === 'ko' ? 'en' : 'ko')}>{locale === 'ko' ? 'EN' : '한국어'}</button>
-          <Button size="sm" variant="ghost" onClick={logout}>{t('logout')}</Button>
+          <Button size="sm" variant="ghost" onClick={signOut} disabled={leaving === 'busy'}>{t('logout')}</Button>
         </div>
+        {leaving === 'failed' && (
+          <p className={`mx-auto ${wide} px-4 pb-2 text-right text-xs text-[#f0a0a2]`} role="alert" data-testid="logout-failed">{t('logoutFailed')}</p>
+        )}
         <nav className={`mx-auto flex ${wide} gap-1 overflow-x-auto px-4 pb-2 md:flex-wrap`}>
           {NAV.filter(([, , g]) => g.length === 0 || g.some((x) => hasGrant(me, x))).map(([to, k]) => (
             <NavLink key={to} to={to} end={to === '/'} className={({ isActive }) => `shrink-0 rounded-full px-3 py-1 text-sm font-semibold ${isActive ? 'bg-gold-500/15 text-gold-300' : 'text-ink-300 hover:text-ivory'}`}>
