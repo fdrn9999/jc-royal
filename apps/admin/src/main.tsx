@@ -1,7 +1,7 @@
 import { Button, Logo, PasswordInput, Spinner } from '@jc/ui';
 import { lazy, StrictMode, Suspense, useEffect, useRef, useState, type ComponentType, type ReactNode } from 'react';
 import { createRoot } from 'react-dom/client';
-import { createBrowserRouter, NavLink, Outlet, RouterProvider, useLocation } from 'react-router';
+import { createBrowserRouter, NavLink, Outlet, RouterProvider, useLocation, useParams } from 'react-router';
 import { setLocale, useT, type Key } from './i18n';
 import './index.css';
 import { roleLabel } from './labels';
@@ -95,6 +95,15 @@ const TableDetailPage = page(loadConsole, 'TableDetailPage');
 const TablesPage = page(loadConsole, 'TablesPage');
 const UserDetailPage = page(loadConsole, 'UserDetailPage');
 const UsersPage = page(loadConsole, 'UsersPage');
+
+/**
+ * A page about one record, by the id in its address. Another id is another page: nothing that was shown, typed or
+ * still on its way for the record before stays on it.
+ */
+function PerId({ page: Page }: { page: ComponentType }) {
+  const { id } = useParams();
+  return <Page key={id} />;
+}
 
 /** Menu entries with the feature switches whose pages they open (any one; none: every administrator). */
 const NAV: [string, Key, string[]][] = [
@@ -267,21 +276,21 @@ const router = createBrowserRouter([
           { path: '/', element: <Home /> },
           { path: '/control-center', element: <ControlCenterPage /> },
           { path: '/ops', element: <OpsPage /> },
-          { path: '/ops/alerts/:id', element: <OpsIncidentPage /> },
+          { path: '/ops/alerts/:id', element: <PerId page={OpsIncidentPage} /> },
           { path: '/stats', element: <StatsPage /> },
           { path: '/users', element: <UsersPage /> },
-          { path: '/users/:id', element: <UserDetailPage /> },
+          { path: '/users/:id', element: <PerId page={UserDetailPage} /> },
           { path: '/tables', element: <TablesPage /> },
           { path: '/tables/time-bank', element: <TimeBankPage /> },
           { path: '/tables/social', element: <SocialPage /> },
-          { path: '/tables/:id', element: <TableDetailPage /> },
+          { path: '/tables/:id', element: <PerId page={TableDetailPage} /> },
           { path: '/bots', element: <BotsPage /> },
           { path: '/tournaments', element: <TournamentsPage /> },
           { path: '/tournaments/templates', element: <TournamentTemplatesPage /> },
-          { path: '/tournaments/:id', element: <TournamentDetailPage /> },
+          { path: '/tournaments/:id', element: <PerId page={TournamentDetailPage} /> },
           { path: '/referrals', element: <ReferralsPage /> },
           { path: '/hands', element: <HandsPage /> },
-          { path: '/hands/:id', element: <HandDetailPage /> },
+          { path: '/hands/:id', element: <PerId page={HandDetailPage} /> },
           { path: '/ledger', element: <LedgerPage /> },
           { path: '/economy', element: <EconomyPage /> },
           { path: '/economy/refill', element: <RefillPage /> },

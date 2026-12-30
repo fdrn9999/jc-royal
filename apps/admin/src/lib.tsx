@@ -327,8 +327,12 @@ export function useData<T>(path: string | null) {
   // Only the newest request may change what is shown: an answer for an earlier path (a filter since changed) that
   // arrives late is dropped instead of replacing the newer list.
   const seq = useRef(0);
+  // The path chosen now. An action that ends after the filter was changed still holds the reload of the earlier
+  // filter: it reads the list chosen now, not the one it was started from.
+  const now = useRef(path);
   // true when this request's answer is what is shown now (not when it failed or a newer request took over).
   const reload = useCallback(async (): Promise<boolean> => {
+    const path = now.current;
     if (!path) {
       setLoading(false);
       return false;
@@ -347,12 +351,16 @@ export function useData<T>(path: string | null) {
     } finally {
       if (mine === seq.current) setLoading(false);
     }
-  }, [api, path]);
+  }, [api]);
   useEffect(() => {
+    now.current = path;
     void reload();
     // Leaving the page (or a null path) also drops whatever is still on its way.
-    return () => void ++seq.current;
-  }, [reload]);
+    return () => {
+      now.current = null;
+      ++seq.current;
+    };
+  }, [reload, path]);
   // Worded at render time, so it follows a language switch.
   // loading is true while a request is out (the previous data stays shown meanwhile).
   return { data, error: error == null ? null : errText(error, t), reload, setData, loading };
