@@ -71,6 +71,30 @@ test('a page left open reads the last server check again by itself: a check that
   }
 });
 
+test('an alert\'s own page, left open, finds a check that stopped as the list does', async ({ browser }) => {
+  test.setTimeout(120_000);
+  const table = newTable('E2E Watch Alert');
+  const alert = uid('al');
+  const now = Date.now();
+  sql(
+    `INSERT INTO ops_alerts (id, dedupe_key, code, severity, table_id, summary, first_seen_at, confirmed_at, last_seen_at, seen)
+     VALUES ('${alert}', '${alert}', 'close_overdue', 'error', '${table}', 'close_overdue ${table}', ${now - 60_000}, ${now - 60_000}, ${now}, 1)`,
+  );
+  const page = await operator(browser);
+  await check();
+  await page.clock.install();
+  await page.goto(`${ADMIN}/ops/alerts/${alert}`);
+  const line = page.getByTestId('ops-watch');
+  await expect(line).toHaveAttribute('data-late', '0');
+  try {
+    sql(`UPDATE ops_watch SET checked_at = ${Date.now() - 10 * 60_000}`);
+    await page.clock.fastForward('01:05');
+    await expect(line).toHaveAttribute('data-late', '1');
+  } finally {
+    await check();
+  }
+});
+
 test('a screen nobody touches stops reading, so it does not keep the sign-in alive, and reads at once when it is used again', async ({ browser }) => {
   test.setTimeout(120_000);
   const page = await operator(browser);
@@ -130,7 +154,7 @@ test('alerts that could not be read are not shown as no check, no alerts or a ta
   await page.reload();
   await expect(page.getByTestId('cc-ops-none').or(page.getByTestId('cc-ops-alert').first())).toBeVisible();
   await page.route(ALERTS, (r) => r.fulfill(refuse));
-  await page.clock.fastForward('05:05');
+  await page.clock.fastForward('01:05');
   await expect(page.getByTestId('cc-ops-error')).toBeVisible();
   await expect(page.getByTestId('cc-ops-none').or(page.getByTestId('cc-ops-alert').first())).toBeVisible();
 });

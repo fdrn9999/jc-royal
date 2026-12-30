@@ -360,6 +360,8 @@ export function OpsIncidentPage() {
   useAdminChanges(true, (e: AdminMonitorEvent) => {
     if (e.type === 'admin.monitor.changed' && e.kind === 'ops') void reload();
   });
+  // As on the list: nothing announces that the server's check stopped.
+  useReread(reload, useWatching());
 
   if (!data) return <PageState error={error} onRetry={reload} />;
   const a = data.alert;
