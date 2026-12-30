@@ -16,7 +16,7 @@ import {
 } from '@jc/types';
 import { ArrowLeftIcon, ChevronLeftIcon, ChevronRightIcon, createTranslator, cx, Empty, LockIcon, MedalIcon, Panel, SettingsIcon } from '@jc/ui';
 import { useEffect, useState, type MouseEvent } from 'react';
-import { Link, useParams } from 'react-router';
+import { Link, useLocation, useParams, useSearchParams } from 'react-router';
 import { isGone, LoadFailed, Loading } from '../components/Loading';
 import { MemberName } from '../components/MemberName';
 import { PlayerNote } from '../components/PlayerNote';
@@ -297,11 +297,14 @@ function Stat({ label, value, sub }: { label: string; value: string; sub?: strin
   );
 }
 
-/** The season leaderboard: this month by default, earlier months with the arrows. */
+/** The season leaderboard: this month by default, earlier months with the arrows. The address says which (`?season=`), so back and a reload return to it. */
 export function LeaderboardPage() {
   const { tr } = useText();
   const current = seasonOf(Date.now());
-  const [season, setSeason] = useState(current);
+  const [params, setParams] = useSearchParams();
+  const asked = params.get('season') ?? '';
+  const season = /^\d{4}-(0[1-9]|1[0-2])$/.test(asked) && asked < current ? asked : current;
+  const setSeason = (s: string) => setParams(s === current ? {} : { season: s }, { replace: true });
   const [board, setBoard] = useState<LeaderboardDto | null>(null);
   const [failed, setFailed] = useState(false);
   const [attempt, setAttempt] = useState(0);
@@ -378,8 +381,9 @@ export function LeaderboardPage() {
 }
 
 function BoardRow({ row, score, tr, mine }: { row: LeaderboardRowDto; score: (n: number) => string; tr: ReturnType<typeof translate>; mine?: boolean }) {
+  const here = useLocation();
   return (
-    <Link to={`/players/${row.user.id}`} state={{ from: '/leaderboard' }} className={cx('flex items-center gap-3 rounded-lg py-2.5 hover:bg-white/[0.03]', mine ? '' : 'px-2')} data-testid="board-row">
+    <Link to={`/players/${row.user.id}`} state={{ from: here.pathname + here.search }} className={cx('flex items-center gap-3 rounded-lg py-2.5 hover:bg-white/[0.03]', mine ? '' : 'px-2')} data-testid="board-row">
       <span className={cx('w-8 shrink-0 text-center text-sm font-extrabold tabular-nums', row.rank && row.rank <= 3 ? 'text-gold-300' : 'text-ink-300')}>{row.rank ?? '–'}</span>
       <Avatar user={row.user} size="size-9" />
       <span className="min-w-0 flex-1">

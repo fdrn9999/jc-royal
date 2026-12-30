@@ -1,7 +1,7 @@
 import type { AuthorDto, CommentDto, HandSummaryDto, PostDetailDto, PostListItemDto, PostPageDto, PublicUserDto } from '@jc/types';
 import { Badge, Button, buttonClass, Empty, Field, formatDate, inHoleOrder, Input, Modal, Panel, PinIcon, PlayingCard } from '@jc/ui';
 import { useCallback, useEffect, useRef, useState, type FormEvent } from 'react';
-import { Link, useLocation, useNavigate, useParams, useSearchParams } from 'react-router';
+import { Link, useLocation, useParams, useSearchParams } from 'react-router';
 import { HandReview } from '../components/HandReview';
 import { isGone, LoadFailed, Loading } from '../components/Loading';
 import { MemberName, RoleBadge, VipBadge, vipOf } from '../components/MemberName';
@@ -9,7 +9,7 @@ import { MaintenanceNote } from '../components/MaintenanceNote';
 import { PlayerCard, ReportModal, type ReportSubject } from '../components/Social';
 import { api, ApiError } from '../lib/api';
 import { useAuth } from '../lib/auth';
-import { useBack } from '../lib/back';
+import { useBack, useNavHere } from '../lib/back';
 import { useI18n } from '../lib/i18n';
 import { useMemberVip, withHeardVip } from '../lib/memberVip';
 import { useMaintenance, when } from '../lib/service';
@@ -48,9 +48,10 @@ function AuthorName({ a, onPick }: { a: PostListItemDto['author']; onPick?: (a: 
 
 function PostRow({ p, notice }: { p: PostListItemDto; notice?: boolean }) {
   const { t, locale } = useI18n();
+  const here = useLocation();
   return (
     <li>
-      <Link to={`/board/${p.id}`} className={`flex flex-col gap-1 px-3 py-3 transition hover:bg-white/[0.03] sm:flex-row sm:items-center sm:gap-4 ${notice ? 'bg-gold-500/[0.06]' : ''}`} data-testid={notice ? 'notice-row' : 'post-row'}>
+      <Link to={`/board/${p.id}`} state={{ from: here.pathname + here.search }} className={`flex flex-col gap-1 px-3 py-3 transition hover:bg-white/[0.03] sm:flex-row sm:items-center sm:gap-4 ${notice ? 'bg-gold-500/[0.06]' : ''}`} data-testid={notice ? 'notice-row' : 'post-row'}>
         <span className="flex min-w-0 flex-1 items-center gap-2">
           {notice && <Badge tone="gold"><PinIcon className="size-3" />{t('board.notice')}</Badge>}
           <span className={`truncate ${notice ? 'font-extrabold text-gold-300' : 'font-medium text-ivory'}`}>{p.title}</span>
@@ -143,7 +144,8 @@ function Post({ id }: { id: string }) {
   const { t, locale } = useI18n();
   const why = useWhy();
   const paused = useMaintenance().posting;
-  const nav = useNavigate();
+  const nav = useNavHere();
+  const back = useBack(/^\/board(\?|$)/, '/board');
   const [post, setPost] = useState<PostDetailDto | null>(null);
   const [missing, setMissing] = useState(false);
   const [failed, setFailed] = useState(false);
@@ -191,7 +193,7 @@ function Post({ id }: { id: string }) {
   if (!post) return failed ? <LoadFailed onRetry={() => void load()} /> : <Loading />;
   return (
     <div className="flex flex-col gap-5">
-      <Link to="/board" className="jc-tap -my-2.5 inline-flex min-h-10 items-center self-start text-sm text-gold-300 hover:underline">← {t('board.title')}</Link>
+      <Link to={back.to} onClick={back.onClick} className="jc-tap -my-2.5 inline-flex min-h-10 items-center self-start text-sm text-gold-300 hover:underline">← {t('board.title')}</Link>
       <article className="jc-panel p-5 sm:p-6">
         <header className="mb-4 border-b border-white/5 pb-4">
           <h1 className={`text-xl sm:text-2xl ${post.isNotice ? 'font-extrabold text-gold-300' : 'font-bold'}`} data-testid="post-title">
@@ -209,7 +211,7 @@ function Post({ id }: { id: string }) {
                 ) : (
                   <Link to={`/board/${post.id}/edit`} state={{ from: `/board/${post.id}` }} className="text-gold-300 hover:underline" data-testid="post-edit">{t('board.edit')}</Link>
                 )}
-                <button className="text-[#f0a0a2] hover:underline disabled:cursor-not-allowed disabled:opacity-40" disabled={busy} onClick={() => confirm(t('board.deleteConfirm')) && run(async () => { await api(`/api/board/posts/${post.id}`, { method: 'DELETE' }); nav('/board'); })}>{t('board.delete')}</button>
+                <button className="text-[#f0a0a2] hover:underline disabled:cursor-not-allowed disabled:opacity-40" disabled={busy} onClick={() => confirm(t('board.deleteConfirm')) && run(async () => { await api(`/api/board/posts/${post.id}`, { method: 'DELETE' }); nav(back.to); })}>{t('board.delete')}</button>
               </span>
             )}
             {!post.isMine && !post.isNotice && post.author.role !== 'super_admin' && (
@@ -311,7 +313,7 @@ function PostEditor({ id }: { id?: string }) {
   const { t, locale } = useI18n();
   const why = useWhy();
   const paused = useMaintenance().posting;
-  const nav = useNavigate();
+  const nav = useNavHere();
   const back = useBack(/^\/(me|board(\/[^/?#]+)?)(\?|$)/, id ? `/board/${id}` : '/board');
   const [title, setTitle] = useState('');
   const [body, setBody] = useState('');

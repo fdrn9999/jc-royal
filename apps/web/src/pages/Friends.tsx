@@ -22,6 +22,7 @@ import { PresenceCorner, PresenceLabel } from '../components/Presence';
 import { Avatar, BlockConfirm, ReportModal, type ReportSubject } from '../components/Social';
 import { api, ApiError } from '../lib/api';
 import { useAuth } from '../lib/auth';
+import { useNavHere } from '../lib/back';
 import { useI18n } from '../lib/i18n';
 import { entryOf, RESUME, RESUME_WAIT } from '../lib/lobby';
 import { useMemberVip, withHeardVip } from '../lib/memberVip';
@@ -500,7 +501,7 @@ const dayKey = (ms: number) => new Date(ms).toDateString();
  */
 function InviteCard({ m }: { m: DirectMessageDto }) {
   const { t, err } = useI18n();
-  const nav = useNavigate();
+  const nav = useNavHere();
   const [state, setState] = useState<{ kind: 'idle' } | { kind: 'checking' } | { kind: 'seated' } | { kind: 'waiting'; position: number } | { kind: 'closed' } | { kind: 'full'; spectate: boolean } | { kind: 'error'; text: string }>({ kind: 'idle' });
   const [codeFor, setCodeFor] = useState<LobbyTableDto | null>(null);
   const expired = Date.now() - m.at > INVITE_FRESH_MS;
