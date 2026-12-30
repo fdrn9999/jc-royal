@@ -57,7 +57,7 @@ const en: Record<keyof typeof ko, string> = {
   wtsd: 'WTSD',
   wsd: 'W$SD',
   small: 'Gold: under {n} hands behind it, indicative',
-  counted: '3Bet, CBet and AF count the {n} hands recorded since they were added.',
+  counted: '3Bet, CBet and AF count only hands recorded since they were added: {n}.',
   window: 'Counts up to the latest {max} hands of the last {days} days. Never chips, results or cards.',
   windowPractice: 'Counts this practice’s hands only. Practice is never recorded.',
   hidden: 'This member keeps their statistics private.',

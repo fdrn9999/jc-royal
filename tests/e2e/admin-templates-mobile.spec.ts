@@ -1,5 +1,5 @@
 import { expect, type Locator, type Page } from '@playwright/test';
-import { ADMIN, adminLogin, sql } from './analytics-helpers';
+import { ADMIN, adminLogin, openMember, sql } from './analytics-helpers';
 import { signUp, test, widerThanDevice } from './helpers';
 import { promoteSql } from '../support/grants';
 
@@ -66,9 +66,7 @@ test('on a phone: the template list, the values it asks for, the replace questio
 
   // A chip memo: the list beside the detail, and what will be recorded, at full length.
   await page.goto(`${ADMIN}/users`);
-  await page.getByPlaceholder(/검색|Search/).fill(member.nickname);
-  await page.getByPlaceholder(/검색|Search/).press('Enter');
-  await page.getByRole('link', { name: /상세|Details/ }).first().click();
+  await openMember(page, member.nickname);
   await page.getByTestId('chip-amount').fill('-500');
   await page.getByTestId('chip-memo-template').selectOption({ label: '중복 지급분 회수' });
   await page.getByTestId('chip-memo').fill('10월 출석 이벤트 보상이 두 번 지급된 몫');

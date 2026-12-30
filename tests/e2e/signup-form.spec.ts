@@ -18,7 +18,7 @@ test('sign-up form: email code, live password rules, eye toggle, birth date, con
   const code = ((await page.getByTestId('dev-code').textContent()) ?? '').match(/\d{6}/)![0];
   await page.getByLabel(/^(인증번호|Verification code)$/).fill(code === '000000' ? '111111' : '000000');
   await page.getByRole('button', { name: /^(확인|Verify)$/ }).click();
-  await expect(page.getByRole('alert').filter({ hasText: /남은 시도 4회|4 tries left/ })).toBeVisible();
+  await expect(page.getByRole('alert').filter({ hasText: /남은 시도 4회|Tries left: 4/ })).toBeVisible();
   await page.screenshot({ path: 'test-results/signup-code-sent.png', fullPage: true });
   await page.getByLabel(/^(인증번호|Verification code)$/).fill(code);
   await page.getByLabel(/^(인증번호|Verification code)$/).press('Enter');
