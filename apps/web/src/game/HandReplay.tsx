@@ -217,7 +217,8 @@ export function HandReplay({ hand, heroSeat, review = false }: { hand: ReplayInp
     setMore((m) => (m.up === up && m.down === down ? m : { up, down }));
   };
   // Who acted, showed or won, or the board; the viewer's own seat on the deal (the blinds' otherwise): scrolled into the
-  // window when outside it, its top first when it is taller than the window. A finger's own scrolling stays until the next step.
+  // window when outside it, with as much air round it as the window has left, its top first when it is taller than the
+  // window. A finger's own scrolling stays until the next step.
   useLayoutEffect(() => {
     const f = frameRef.current;
     if (windowH !== null && f) {
@@ -227,8 +228,11 @@ export function HandReplay({ hand, heroSeat, review = false }: { hand: ReplayInp
       const boxes = sel.flatMap((q) => Array.from(f.querySelectorAll(q), (e) => e.getBoundingClientRect())).filter((r) => r.height > 0);
       if (boxes.length > 0) {
         const at = f.getBoundingClientRect().top + f.clientTop - f.scrollTop;
-        const top = Math.min(...boxes.map((r) => r.top)) - at - AIR;
-        const bottom = Math.max(...boxes.map((r) => r.bottom)) - at + AIR;
+        const first = Math.min(...boxes.map((r) => r.top));
+        const last = Math.max(...boxes.map((r) => r.bottom));
+        const air = Math.max(0, Math.min(AIR, (f.clientHeight - (last - first)) / 2));
+        const top = first - at - air;
+        const bottom = last - at + air;
         const to = top < f.scrollTop ? top : bottom > f.scrollTop + f.clientHeight ? Math.min(top, bottom - f.clientHeight) : f.scrollTop;
         if (Math.abs(to - f.scrollTop) > 1) f.scrollTo({ top: to, behavior: reducedMotion ? 'auto' : 'smooth' });
       }
