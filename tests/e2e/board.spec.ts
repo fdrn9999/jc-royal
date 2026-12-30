@@ -308,3 +308,99 @@ test('board: deleting, editing or publishing a post answered after its page was 
     await page.unrouteAll({ behavior: 'wait' });
   }
 });
+
+test('editor: a post being written is still there after another page was opened; cancelled or published, it is not', async ({ browser }) => {
+  const { page } = await signUp(browser);
+  const id = await newPost(page, 'E2E 고칠 글');
+  const title = page.getByLabel(/^(제목|Title)$/);
+  const text = page.locator('form textarea');
+
+  for (const [at, start] of [
+    ['/board/write', ['', '']],
+    [`/board/${id}/edit`, ['E2E 고칠 글', '본문']],
+  ] as const) {
+    await page.goto(at);
+    await expect(title).toHaveValue(start[0]);
+    await title.fill('E2E 쓰다 만 글');
+    await text.fill('쓰다 만 본문');
+    await tapPush(page, '/friends');
+    await expect(page.getByTestId('friend-nickname')).toBeVisible();
+    await page.goBack();
+    await expect(title, at).toHaveValue('E2E 쓰다 만 글');
+    await expect(text, at).toHaveValue('쓰다 만 본문');
+
+    await page.getByTestId('editor-cancel').click();
+    await expect(title).toHaveCount(0);
+    await tapPush(page, at);
+    await expect(title, at).toHaveValue(start[0]);
+    await expect(text, at).toHaveValue(start[1]);
+
+    await title.fill('E2E 다 쓴 글');
+    await text.fill('다 쓴 본문');
+    await page.getByTestId('publish').click();
+    await expect(page.getByTestId('post-title')).toHaveText('E2E 다 쓴 글');
+    await tapPush(page, '/board/write');
+    await expect(title, at).toHaveValue('');
+  }
+});
+
+test('editor: left while its post was on its way, it opens with the post again only if that failed and it was not cancelled', async ({ browser }) => {
+  const { page } = await signUp(browser);
+  const title = page.getByLabel(/^(제목|Title)$/);
+  await page.goto('/board/write');
+  const cancel = async () => {
+    await page.getByTestId('editor-cancel').click();
+    await expect(page).toHaveURL(/\/board$/);
+  };
+  const leave = async () => {
+    await tapPush(page, '/friends');
+    await expect(page.getByTestId('friend-nickname')).toBeVisible();
+  };
+  for (const [go, status, left] of [
+    [leave, 500, 'E2E 떠난 뒤 올라간 글'],
+    [cancel, 500, ''],
+    [leave, undefined, ''],
+  ] as const) {
+    await title.fill('E2E 떠난 뒤 올라간 글');
+    await page.locator('form textarea').fill('본문');
+    const held = await hold(page, (r) => r.method() === 'POST' && r.url().endsWith('/api/board/posts'));
+    await page.getByTestId('publish').click();
+    await expect.poll(() => held.asked.length).toBe(1);
+    await go();
+    held.release(status);
+    await settle(page);
+    await tapPush(page, '/board/write');
+    await expect(title).toHaveValue(left);
+    await page.unrouteAll();
+  }
+});
+
+// Cancel gives up what its editor shows. A post sent from an earlier visit was never on it: gone without a word, if it fails.
+test('editor: cancelling an empty editor does not discard a post that was sent before and failed', async ({ browser }) => {
+  const { page } = await signUp(browser);
+  const title = page.getByLabel(/^(제목|Title)$/);
+  await page.goto('/board/write');
+  for (const failsFirst of [false, true]) {
+    await title.fill('E2E 올라가지 않은 글');
+    await page.locator('form textarea').fill('본문');
+    const held = await hold(page, (r) => r.method() === 'POST' && r.url().endsWith('/api/board/posts'));
+    await page.getByTestId('publish').click();
+    await expect.poll(() => held.asked.length).toBe(1);
+    await tapPush(page, '/friends');
+    await expect(page.getByTestId('friend-nickname')).toBeVisible();
+    await tapPush(page, '/board/write');
+    await expect(title).toHaveValue('');
+    const fail = async () => {
+      held.release(500);
+      await settle(page);
+    };
+    if (failsFirst) await fail();
+    await page.getByTestId('editor-cancel').click();
+    // The list is drawn, not only its address: the editor is really gone.
+    await expect(page.getByTestId('write-post').first()).toBeVisible();
+    if (!failsFirst) await fail();
+    await tapPush(page, '/board/write');
+    await expect(title, failsFirst ? 'failed, then cancelled' : 'cancelled, then failed').toHaveValue('E2E 올라가지 않은 글');
+    await page.unrouteAll();
+  }
+});

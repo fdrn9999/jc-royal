@@ -7,6 +7,7 @@ import { BookmarkIcon, Button, cx, formatChips, formatDate, inHoleOrder, Panel, 
 import { useEffect, useRef, useState } from 'react';
 import { Link, useLocation } from 'react-router';
 import { api, ApiError } from '../lib/api';
+import { useKeptDraft } from '../lib/drafts';
 import { useI18n, type MsgKey } from '../lib/i18n';
 
 type Card = Parameters<typeof PlayingCard>[0]['card'];
@@ -121,18 +122,28 @@ type Status = 'idle' | 'saving' | 'saved' | 'failed' | 'conflict';
 /**
  * The note on a hand's detail: bookmark and tags save as they are pressed; the memo saves over the revision it was
  * opened at, so a save from another tab or device in between is reported (and the draft kept) instead of overwritten.
+ * A memo left unsaved is there again when the hand is opened again.
  */
 export function HandNotePanel({ handId, initial }: { handId: string; initial: HandNoteDto }) {
   const { t, err } = useI18n();
+  const memo = initial.memo ?? '';
+  const kept = useKeptDraft<{ draft: string; memo: string }>(`memo ${handId}`);
+  const [left] = useState(() => {
+    const was = kept.get();
+    return was && was.draft.trim() !== memo ? was : null;
+  });
+  // Another memo was saved while the draft was away: both are shown.
+  const moved = !!left && left.memo !== memo;
   const [note, setNote] = useState(initial);
   // The memo the draft was written over, and its revision.
-  const [base, setBase] = useState({ memo: initial.memo ?? '', rev: initial.rev });
-  const [draft, setDraft] = useState(initial.memo ?? '');
+  const [base, setBase] = useState({ memo: left?.memo ?? memo, rev: initial.rev });
+  const [draft, setDraft] = useState(left?.draft ?? memo);
   const [busy, setBusy] = useState(false);
   const [toggleErr, setToggleErr] = useState<string | null>(null);
-  const [status, setStatus] = useState<Status>('idle');
-  const [saved, setSaved] = useState<HandNoteDto | null>(null);
+  const [status, setStatus] = useState<Status>(moved ? 'conflict' : 'idle');
+  const [saved, setSaved] = useState<HandNoteDto | null>(moved ? initial : null);
   const dirty = draft.trim() !== base.memo;
+  useEffect(() => kept.put(dirty ? { draft, memo: base.memo } : null), [kept, dirty, draft, base.memo]);
   // Read when a response lands: what is being written then, not when the request went out.
   const memoRef = useRef({ draft, dirty, rev: base.rev });
   memoRef.current = { draft, dirty, rev: base.rev };
@@ -180,6 +191,8 @@ export function HandNotePanel({ handId, initial }: { handId: string; initial: Ha
     try {
       // The bookmark and tags stay as the toggles left them; this answer may be older than a toggle's.
       const n = await saveNote(handId, { memo: sent, rev: base.rev });
+      // Saved after the hand was left: it is not unsaved any more.
+      if (kept.get()?.draft === sent) kept.put(null);
       setNote((cur) => ({ ...cur, memo: n.memo, rev: n.rev, updatedAt: n.updatedAt }));
       setBase({ memo: n.memo ?? '', rev: n.rev });
       // Typing that went on while saving stays, as unsaved.

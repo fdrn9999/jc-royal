@@ -1,7 +1,7 @@
 import { expect, type Page } from '@playwright/test';
 import { sql } from './analytics-helpers';
 import { idOf, seedHands } from './hand-review-seed';
-import { signUp, test } from './helpers';
+import { PASSWORD, signUp, test } from './helpers';
 import { hold, settle, tapPush } from './stale-helpers';
 
 const HOUR = 3_600_000;
@@ -278,4 +278,58 @@ test('hand page: from a hand that is gone to one that is there in place, the sec
   await tapPush(a.page, `/me/hands/${ids.A}`);
   await expect(a.page).toHaveURL(`/me/hands/${ids.A}`);
   await expect(a.page.getByRole('heading', { name: '핸드 #1 기록' })).toBeVisible();
+});
+
+test('a hand’s memo typed and not saved is still there after another page was opened; saved elsewhere meanwhile, both are shown; another member never meets it', async ({ browser }) => {
+  const a = await signUp(browser);
+  const b = await signUp(browser);
+  const page = a.page;
+  const hand = seedHands(await idOf(page), await idOf(b.page)).A;
+  const memo = page.getByTestId('hand-memo');
+  const status = page.getByTestId('hand-memo-status');
+  const away = async () => {
+    await page.getByTestId('hand-back').click();
+    await expect(page).toHaveURL(/\/me(\?|$)/);
+    await page.goBack();
+    await expect(page).toHaveURL(`/me/hands/${hand}`);
+  };
+
+  await page.goto(`/me/hands/${hand}`);
+  await memo.fill('나가기 전에 쓴 메모');
+  await away();
+  await expect(memo).toHaveValue('나가기 전에 쓴 메모');
+  await expect(status).toHaveText('저장하지 않은 메모가 있습니다.');
+  await page.getByTestId('hand-memo-save').click();
+  await expect(status).toHaveText('저장되었습니다.');
+
+  // Saved: nothing is kept over it.
+  await away();
+  await expect(memo).toHaveValue('나가기 전에 쓴 메모');
+  await expect(page.getByTestId('hand-memo-save')).toBeDisabled();
+
+  // Another window saves while this one is away with a draft: the draft does not go over it unseen.
+  await memo.fill('이 창에서 쓰던 메모');
+  await page.getByTestId('hand-back').click();
+  await expect(page).toHaveURL(/\/me(\?|$)/);
+  const other = await page.context().newPage();
+  await other.goto(`/me/hands/${hand}`);
+  await other.getByTestId('hand-memo').fill('다른 창에서 쓴 메모');
+  await other.getByTestId('hand-memo-save').click();
+  await expect(other.getByTestId('hand-memo-status')).toHaveText('저장되었습니다.');
+  await other.close();
+  await page.goBack();
+  await expect(memo).toHaveValue('이 창에서 쓰던 메모');
+  await expect(page.getByTestId('hand-memo-conflict')).toContainText('다른 창에서 쓴 메모');
+
+  // The other player of the hand signs in in the same tab, without a reload: the memo is not theirs to see.
+  await page.getByTestId('hand-back').click();
+  await expect(page).toHaveURL(/\/me(\?|$)/);
+  await page.getByTestId('settings-open').click();
+  await page.getByTestId('settings-logout').click();
+  await page.getByLabel(/^(이메일|Email)$/).fill(b.email);
+  await page.getByLabel(/^(비밀번호|Password)$/).fill(PASSWORD);
+  await page.getByRole('button', { name: /^(로그인|Log in)$/ }).click();
+  await expect(page).toHaveURL('/');
+  await tapPush(page, `/me/hands/${hand}`);
+  await expect(memo).toHaveValue('');
 });
