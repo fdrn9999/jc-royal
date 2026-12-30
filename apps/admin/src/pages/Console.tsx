@@ -621,11 +621,14 @@ export function UserDetailPage() {
   };
   if (!data) return <PageState error={error} onRetry={reload} />;
   const u = data.user;
-  const canModerate = me?.user.id !== u.id && (u.role === 'user' || canDo(me, 'admins.manage'));
+  // An administrator's account is a super admin's to act on (the server refuses anyone else).
+  const mayTouch = u.role === 'user' || canDo(me, 'admins.manage');
+  const canModerate = me?.user.id !== u.id && mayTouch;
   // Switched-off features are left out here; the server refuses them anyway.
   const on = (g: string) => hasGrant(me, g);
   const hidden = data.hidden ?? [];
-  const statusActions = on('sanctions') || on('resetLinks') || canDo(me, 'roles.change');
+  const chipActions = on('chips') && mayTouch;
+  const statusActions = canModerate && (on('sanctions') || on('resetLinks') || canDo(me, 'roles.change'));
   const pvData = pv && 'data' in pv ? pv.data : null;
   const pvError = pv && 'error' in pv && !(pv.error instanceof ApiError && pv.error.code === 'reauth_cancelled') ? errText(pv.error, t) : null;
   // Before → after, shown in the confirmation so the admin sees exactly what changes (the server's values once previewed).
@@ -666,7 +669,7 @@ export function UserDetailPage() {
       <JumpNav
         testid="member-jump"
         items={[
-          ...(on('chips') ? [['member-chips', t('adjustChips')] as [string, string]] : []),
+          ...(chipActions ? [['member-chips', t('adjustChips')] as [string, string]] : []),
           ...(statusActions ? [['member-status', t('status')] as [string, string]] : []),
           ...(on('vip') ? [['member-vip', t('vipTitle')] as [string, string]] : []),
           ['member-connections', t('connectionsTitle')],
@@ -705,9 +708,12 @@ export function UserDetailPage() {
           </div>
         </dl>
       </Panel>
-      {(on('chips') || statusActions) && (
+      {!mayTouch && (on('chips') || on('sanctions') || on('resetLinks')) && (
+        <p className="text-sm text-ink-400" data-testid="member-admin-only">{t('errAdminTarget')}</p>
+      )}
+      {(chipActions || statusActions) && (
       <div className="grid gap-6 lg:grid-cols-2">
-        {on('chips') && (
+        {chipActions && (
         <Panel title={t('adjustChips')} id="member-chips" className={jumpTarget}>
           <div ref={chipForm}>
           <form className="flex flex-col gap-3" onSubmit={(e: FormEvent) => { e.preventDefault(); askChips(); }}>
@@ -741,7 +747,7 @@ export function UserDetailPage() {
         {statusActions && (
         <Panel title={t('status')} id="member-status" className={jumpTarget}>
           <div className="flex flex-col gap-3">
-            {!on('sanctions') ? null : u.status === 'active' && me?.user.id !== u.id ? (
+            {!on('sanctions') ? null : u.status === 'active' ? (
               <form className="flex flex-col gap-2" onSubmit={(e: FormEvent) => { e.preventDefault(); ask({ kind: 'suspend' }); }}>
                 {/* The member reads this reason in the suspension notice, in their own language. */}
                 <AdminReasonField
@@ -761,7 +767,7 @@ export function UserDetailPage() {
               <Button variant="outline" onClick={() => ask({ kind: 'unsuspend' })} data-testid="unsuspend">{t('unsuspend')} ({u.suspendedReason})</Button>
             ) : null}
             {on('resetLinks') && <Button variant="subtle" loading={issuingReset} onClick={issueReset} data-testid="reset-link">{t('resetLink')}</Button>}
-            {canDo(me, 'roles.change') && me?.user.id !== u.id && (
+            {canDo(me, 'roles.change') && (
               <div className="flex flex-wrap gap-2">
                 <span className="self-center text-sm text-ink-300">{t('setRole')}:</span>
                 {(['user', 'admin', 'super_admin'] as const).map((r) => (
@@ -1016,6 +1022,9 @@ const TABLE_TONE = { open: 'green', closing: 'gold', closed: 'neutral' } as cons
 const tableTone = (s: string) => TABLE_TONE[s as keyof typeof TABLE_TONE] ?? 'neutral';
 const TABLE_STATUSES = ['active', 'open', 'closing', 'closed'] as const;
 
+const BLINDS = ['smallBlind', 'bigBlind', 'minBuyIn', 'maxBuyIn'] as const;
+type BlindsKey = (typeof BLINDS)[number];
+
 export function TablesPage() {
   const { t } = useT();
   const { api } = useAdmin();
@@ -1200,6 +1209,8 @@ interface LiveSeat {
 }
 /** The room's admin status (never cards). Fields after `chipsOnTable` are absent from rooms older than B2. */
 interface LiveStatus {
+  /** The table's settings as the room last read them. */
+  known?: { status?: string; entryBlocked?: boolean; handsPaused?: boolean };
   seats?: (LiveSeat | null)[];
   /** Empty seats the hand being played still deals to: their players folded and left mid-hand (paid), free once it ends. */
   heldSeats?: number[];
@@ -1315,7 +1326,7 @@ const RECOVER_TEXT: Record<RecoverResult, 'tbRecoverBotMoved' | 'tbRecoverTimedO
  * shows here as a different next version). "Timer recovery" asks the room to apply its own rules now (a turn past its
  * deadline times out or its bot moves; otherwise the alarm is set again). No one's time is set here.
  */
-function TimerPanel({ id, live, issues, open, onDone }: { id: string; live: LiveStatus; issues: string[]; open: boolean; onDone: (n: Note) => Promise<void> }) {
+function TimerPanel({ id, live, issues, open, allowed, onDone }: { id: string; live: LiveStatus; issues: string[]; open: boolean; allowed: boolean; onDone: (n: Note) => Promise<void> }) {
   const { t, locale } = useT();
   const { api } = useAdmin();
   const [ask, setAsk] = useState(false);
@@ -1378,10 +1389,12 @@ function TimerPanel({ id, live, issues, open, onDone }: { id: string; live: Live
             <Link to="/tables/social" className="text-gold-300 hover:underline">{t('soManage')} →</Link>
           </p>
         )}
+        {allowed && (
         <div className="flex flex-col gap-1">
           <Button variant={unarmed || late ? 'gold' : 'outline'} disabled={!open} onClick={() => setAsk(true)} data-testid="timer-recover">{t('tbRecover')}</Button>
           <p className="text-xs text-ink-400">{t('tbRecoverHint')}</p>
         </div>
+        )}
       </div>
       <Modal
         open={ask}
@@ -1424,37 +1437,40 @@ export function TableDetailPage() {
   const [control, setControl] = useState<TableControl | null>(null);
   const [cReason, setCReason] = useState('');
   const [cPicked, setCPicked] = useState<AdminTemplate | null>(null);
-  const [edit, setEdit] = useState<{ smallBlind?: number; bigBlind?: number; minBuyIn?: number; maxBuyIn?: number }>({});
-  // Bumped after a conflict so the blinds form starts again from the reloaded values (its inputs are uncontrolled).
-  const [blindsForm, setBlindsForm] = useState(0);
+  // What is typed in the blinds form and not saved yet; every other field shows the table's own number.
+  const [edit, setEdit] = useState<Partial<Record<BlindsKey, string>>>({});
+  // The control the table last did not confirm, to be sent again.
+  const [unconfirmed, setUnconfirmed] = useState<TableControl | null>(null);
   // Another administrator's (or the room's host's) change to the table's settings, switches or status (adminChanges.ts):
   // announced, read when asked. This page's own saves are not announced to it (counted while they run and read again after).
   const heard = useHeardRevision(id || null, (e) => e.type === 'admin.monitor.table' && e.resourceId === id);
   const [saving, setSaving] = useState(0);
   const [reading, setReading] = useState(false);
-  // Read again when asked: the blinds form starts again from what is read, but what was typed in it stays.
+  // Read again when asked: the blinds form shows what is read, but what was typed in it stays.
   const again = async () => {
     setReading(true);
     try {
-      if (await reload()) setBlindsForm((n) => n + 1);
+      await reload();
     } finally {
       setReading(false);
     }
   };
-  const act = async (fn: () => Promise<unknown>) => {
+  const act = async (fn: () => Promise<unknown>, saved?: () => void) => {
     setSaving((n) => n + 1);
     try {
       await fn();
       setNote({ ok: true, text: t('saved') });
       await reload();
+      saved?.();
     } catch (e) {
       if (!(e instanceof ApiError && e.code === 'reauth_cancelled')) setNote({ ok: false, text: errText(e, t) });
+      // Saved, but not confirmed by the table: the page shows what was saved.
+      if (e instanceof ApiError && e.code === 'room_unavailable') await reload();
       // Another administrator changed the table: show what it is now, to check before saving again. The typed blinds
       // go with it, so what the form shows is what a second save sends.
       if (e instanceof ApiError && e.code === 'table_conflict') {
         await reload();
         setEdit({});
-        setBlindsForm((n) => n + 1);
       }
     } finally {
       setSaving((n) => n - 1);
@@ -1469,9 +1485,12 @@ export function TableDetailPage() {
       setNote({ ok: true, text: action === 'pause' && r.handInProgress ? `${t('saved')} ${t('pausedAfterHand')}` : t('saved') });
       setCReason('');
       setCPicked(null);
+      // The room reads the whole table again for any of them, so this one also confirms the one before.
+      setUnconfirmed(null);
       await reload();
     } catch (e) {
       setNote({ ok: false, text: errText(e, t) });
+      if (e instanceof ApiError && e.code === 'room_unavailable') setUnconfirmed(action);
       await reload();
     } finally {
       setSaving((n) => n - 1);
@@ -1508,6 +1527,21 @@ export function TableDetailPage() {
   const controllable = tb.status === 'open';
   const handAction: TableControl = tb.handsPaused ? 'resume' : 'pause';
   const entryAction: TableControl = tb.entryBlocked ? 'unblock' : 'block';
+  const canControl = hasGrant(me, 'tableControl');
+  // What is saved but not taken on by the table is offered once more as it is: the two buttons already offer its opposite.
+  const inForce: TableControl[] = [tb.handsPaused ? 'pause' : 'resume', tb.entryBlocked ? 'block' : 'unblock'];
+  const known = live?.known;
+  const missed = !known ? null : known.handsPaused !== tb.handsPaused ? inForce[0]! : known.entryBlocked !== tb.entryBlocked ? inForce[1]! : null;
+  const resend = !controllable ? null : unconfirmed && inForce.includes(unconfirmed) ? unconfirmed : missed;
+  const saveBlinds = () => {
+    const sent = edit;
+    const numbers = Object.fromEntries(Object.entries(sent).filter(([, v]) => Number(v)).map(([k, v]) => [k, Number(v)]));
+    void act(
+      () => api(`/api/admin/tables/${id}`, { method: 'PATCH', body: { ...numbers, ifUpdatedAt: tb.updatedAt } }),
+      // What was sent is the table's now; only what was typed meanwhile is still to be saved.
+      () => setEdit((now) => Object.fromEntries(Object.entries(now).filter(([k, v]) => sent[k as BlindsKey] !== v))),
+    );
+  };
   // A reason typed by hand fits either button; one picked from the list fits the action it was written for.
   const fits = (a: TableControl) => !cPicked?.action || cPicked.action === a;
   // A tournament's table is paused, closed and set up from its tournament (the API refuses these here: tournament_table).
@@ -1591,13 +1625,30 @@ export function TableDetailPage() {
           </Panel>
         ) : (
         <Panel title={t('emergencyTitle')} id="table-emergency" className={jumpTarget}>
+          {!canControl ? (
+            <p className="text-sm text-ink-400" data-testid="control-none">{t('emergencyNoGrant')}</p>
+          ) : (
           <div className="flex flex-col gap-3" data-testid="emergency">
+            {(resend || tb.status === 'closing') && (
+              <div className="flex flex-col items-start gap-2 border-l-2 border-danger/60 pl-3 text-sm">
+                <p>{t(resend ? 'resendHint' : 'closingHint')}</p>
+                <Button
+                  variant="outline"
+                  disabled={!!resend && (cReason.trim().length < 2 || !fits(resend))}
+                  onClick={() => (resend ? setControl(resend) : askClose())}
+                  data-testid="control-resend"
+                >
+                  {t('resendControl', { action: t(resend ? CONTROL_LABEL[resend] : 'closeTable') })}
+                </Button>
+              </div>
+            )}
             {/* The reasons offered are for the two things this table can do now; one picked is for its own button only. */}
             <AdminReasonField
               label={t('reasonLogged')}
               templates={[
                 { label: tb.handsPaused ? t('resumeHands') : t('pauseHands'), items: REASONS.control[handAction] },
                 { label: tb.entryBlocked ? t('unblockEntry') : t('entryBlocked'), items: REASONS.control[entryAction] },
+                ...(resend ? [{ label: t('resendControl', { action: t(CONTROL_LABEL[resend]) }), items: REASONS.control[resend] }] : []),
               ]}
               value={cReason}
               onChange={(v, picked) => {
@@ -1623,6 +1674,7 @@ export function TableDetailPage() {
             </ul>
             <Button variant="danger" disabled={tb.status !== 'open'} onClick={askClose} data-testid="close-table">{t('closeTable')}</Button>
           </div>
+          )}
         </Panel>
         )}
       </div>
@@ -1687,6 +1739,7 @@ export function TableDetailPage() {
           live={live}
           issues={diag?.issues ?? []}
           open={controllable}
+          allowed={canControl}
           onDone={async (n) => {
             setNote(n);
             await reload();
@@ -1696,9 +1749,9 @@ export function TableDetailPage() {
       {!tnTable && (
       <div className="grid gap-6 lg:grid-cols-2">
         <Panel title={t('blinds')} id="table-settings" className={jumpTarget}>
-          <form key={blindsForm} data-testid="table-blinds" className="grid grid-cols-2 gap-3" onSubmit={(e: FormEvent) => { e.preventDefault(); void act(() => api(`/api/admin/tables/${id}`, { method: 'PATCH', body: { ...edit, ifUpdatedAt: tb.updatedAt } })); }}>
-            {(['smallBlind', 'bigBlind', 'minBuyIn', 'maxBuyIn'] as const).map((k) => (
-              <Field key={k} label={t(k)}>{(fid) => <Input id={fid} inputMode="numeric" defaultValue={edit[k] ?? tb[k]} onChange={(e) => setEdit({ ...edit, [k]: Number(e.target.value) || undefined })} />}</Field>
+          <form data-testid="table-blinds" className="grid grid-cols-2 gap-3" onSubmit={(e: FormEvent) => { e.preventDefault(); saveBlinds(); }}>
+            {BLINDS.map((k) => (
+              <Field key={k} label={t(k)}>{(fid) => <Input id={fid} inputMode="numeric" value={edit[k] ?? String(tb[k])} onChange={(e) => setEdit({ ...edit, [k]: e.target.value })} />}</Field>
             ))}
             <p className="col-span-2 text-xs text-ink-400">{t('appliesNextHand')}</p>
             <div className="col-span-2 flex flex-wrap gap-2">
