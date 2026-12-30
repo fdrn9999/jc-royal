@@ -1,4 +1,4 @@
-import { expect, type Page } from '@playwright/test';
+import { expect, type Page, type Request } from '@playwright/test';
 import { sql } from './analytics-helpers';
 import { idOf } from './hand-review-seed';
 import { PASSWORD, signUp, sitWith, test, uid } from './helpers';
@@ -40,9 +40,17 @@ async function holdAnswer(page: Page, url: string) {
 /** Lets an answer kept by `holdAnswer` go, and waits until the page has taken it and the note it may ask for after that. */
 async function late(page: Page, id: string, go: () => void) {
   const url = `/api/me/player-notes/${id}`;
-  const again = page.waitForResponse((r) => r.url().endsWith(url) && r.request().method() === 'GET', { timeout: 3_000 }).catch(() => null);
+  // Not response.finished(): it never ends when the browser reports the request as aborted, which can happen after the page has read all of the answer.
+  const ended = new Promise<void>((done) => {
+    page.on('request', (again) => {
+      if (!again.url().endsWith(url) || again.method() !== 'GET') return;
+      const on = (r: Request) => void (r === again && done());
+      page.on('requestfinished', on);
+      page.on('requestfailed', on);
+    });
+  });
   go();
-  await (await again)?.finished();
+  await Promise.race([ended, page.waitForTimeout(3_000)]);
   await page.evaluate(() => new Promise<void>((drawn) => requestAnimationFrame(() => requestAnimationFrame(() => drawn()))));
 }
 /** Another tab of the same browser signs in as the member with this address: this page is not told. */
