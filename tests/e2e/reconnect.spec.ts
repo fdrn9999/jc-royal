@@ -205,6 +205,9 @@ test('game recovery: a player whose connection drops after going all in comes ba
   }).toPass({ timeout: 90_000 });
   const hand = view().hand!.id;
   expect(tb.settled).toHaveLength(0);
+  // What B has not called yet is a bet, not a side pot.
+  await expect(b.page.locator('[data-testid^="seat-"][data-state="allin"]')).toHaveCount(1);
+  await expect(b.page.getByTestId('side-pots')).toHaveCount(0);
   const cut = net.states.at(-1)!;
   const before = cut.length;
   const later = () => net.states.slice(net.states.indexOf(cut) + 1).flat();

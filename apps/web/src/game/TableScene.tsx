@@ -13,6 +13,7 @@ import { serverNow } from '../lib/service';
 import { Flights, useCueStaging } from './CueLayer';
 import { planForText, planHeight, planTable, scalePlan, type Density, type PlanInput, type Point, type SeatGeometry, type TablePlan } from './layout';
 import { bubblePlace, type ChatBubble } from './chatBubbles';
+import { potsLine } from './pots';
 import { RABBIT_CARD_STEP_MS } from './rabbitHunt';
 import type { SeatReaction } from './Reactions';
 import { WinnerBanner } from './ResultBanner';
@@ -129,13 +130,12 @@ export function useStackRoom(mode: string, side = false) {
  * has them. Under the board, or in a short screen's column (short.ts).
  */
 export function useTableStatus(s: TableView | null, nextIn: number | null, amounts: Amounts) {
-  const { t } = useI18n();
+  const { t, locale } = useI18n();
   if (!s) return { status: null, counting: false, sidePots: null };
   const hand = s.hand;
   const counting = nextIn !== null && (!hand || hand.stage === 'settled');
   const status = counting ? t('table.nextHand', { s: nextIn }) : !hand ? t('table.waiting') : null;
-  const sidePots =
-    hand && hand.pots.length > 1 && hand.stage !== 'settled' ? hand.pots.map((p, i) => `${i === 0 ? t('table.pot') : t('table.sidePot', { n: i })} ${amounts.fmt(p.amount, true)}`).join(' · ') : null;
+  const sidePots = hand?.stage === 'settled' ? null : potsLine(s, locale, (n) => amounts.fmt(n, true));
   return { status, counting, sidePots };
 }
 
