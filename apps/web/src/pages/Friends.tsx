@@ -11,7 +11,7 @@ import {
   type LobbyTableDto,
   type SocialSettingsDto,
 } from '@jc/types';
-import { ArrowLeftIcon, Button, cx, Empty, formatChips, HourglassIcon, Input, LockIcon, Modal, Panel, PlayIcon, Spinner } from '@jc/ui';
+import { ArrowLeftIcon, Button, cx, Empty, formatChips, HourglassIcon, Input, LockIcon, Modal, Panel, PlayIcon, radioKeys, Spinner } from '@jc/ui';
 import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState, type FormEvent } from 'react';
 import { Link, useNavigate, useParams } from 'react-router';
 import { EmojiPicker } from '../components/EmojiPicker';
@@ -261,13 +261,14 @@ export function FriendsPage() {
             title={t('friends.list', { n: data.friends.length })}
             actions={
               data.friends.length > 1 && (
-                <div className="flex shrink-0 rounded-lg border border-white/10 p-0.5" role="radiogroup" aria-label={t('friends.sortBy')}>
+                <div className="flex shrink-0 rounded-lg border border-white/10 p-0.5" role="radiogroup" aria-label={t('friends.sortBy')} onKeyDown={radioKeys}>
                   {SETTINGS_FRIEND_SORTS.map((s) => (
                     <button
                       key={s}
                       type="button"
                       role="radio"
                       aria-checked={prefs.friendSort === s}
+                      tabIndex={prefs.friendSort === s ? 0 : -1}
                       onClick={() => setPrefs({ friendSort: s })}
                       className={cx('jc-tap min-h-9 rounded-md px-2.5 text-xs font-semibold', prefs.friendSort === s ? 'bg-gold-500/20 text-gold-300' : 'text-ink-300 hover:text-ivory')}
                       data-testid={`friend-sort-${s}`}
