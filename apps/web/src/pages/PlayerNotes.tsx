@@ -14,7 +14,7 @@ import { Avatar } from '../components/Social';
 import { ApiError } from '../lib/api';
 import { useAuth } from '../lib/auth';
 import { useI18n } from '../lib/i18n';
-import { draftOf, inTurn, keepDraft, noteChanged, notesApi, onNoteChanged, readSettled } from '../lib/playerNotes';
+import { draftOf, keepDraft, noteChanged, notesApi, onNoteChanged, readNote, readSettled, saveInTurn } from '../lib/playerNotes';
 import { useKeptScroll } from '../lib/scroll';
 
 const ko = {
@@ -349,10 +349,14 @@ export function NoteRow({ me, row, onEmpty, onDeleted }: {
     setBusy(true);
     setFailed(false);
     try {
-      await inTurn(me, user.id, () => notesApi(me, `/${encodeURIComponent(user.id)}`, { method: 'DELETE' }));
+      const { newer } = await saveInTurn(me, user.id, () => notesApi(me, `/${encodeURIComponent(user.id)}`, { method: 'DELETE' }), () => readNote(me, user.id));
       keepDraft(me, user.id, null);
-      noteChanged(me, user.id, { color: null, memo: null, rev: 0, updatedAt: null });
-      onDeleted();
+      noteChanged(me, user.id, newer ?? { color: null, memo: null, rev: 0, updatedAt: null });
+      if (!newer || (newer.color === null && newer.memo === null)) return onDeleted();
+      // Written again elsewhere since: that note stays, as it is.
+      setBusy(false);
+      setMode('read');
+      removeButton.current?.focus();
     } catch {
       setFailed(true);
       setBusy(false);

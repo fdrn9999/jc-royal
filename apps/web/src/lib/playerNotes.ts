@@ -1,6 +1,6 @@
 import type { NoteColor, PlayerMarkDto, PlayerNoteDto } from '@jc/types';
 import { useEffect, useSyncExternalStore } from 'react';
-import { api } from './api';
+import { api, ApiError } from './api';
 import { keptAfter } from './noteEdit';
 
 /**
@@ -125,10 +125,13 @@ interface Turns {
   answers: Map<string, number>;
   /** How many requests were made and how many answers came, about any note. */
   moves: number;
+  /** How often what was read was given to a page to show: per note, and with every note in it (the list, the marks). */
+  shown: Map<string, number>;
+  lists: number;
 }
 const turns = new Map<string, Turns>();
 function turnsOf(me: string): Turns {
-  const of = turns.get(me) ?? { unanswered: new Map(), awaited: new Set(), answers: new Map(), moves: 0 };
+  const of = turns.get(me) ?? { unanswered: new Map(), awaited: new Set(), answers: new Map(), moves: 0, shown: new Map(), lists: 0 };
   turns.set(me, of);
   return of;
 }
@@ -164,7 +167,7 @@ export function inTurn<T>(me: string, userId: string, ask: () => Promise<T>): Pr
 }
 
 /** Reads one note in its turn, too, but waits no longer than WAIT_MS for a request without an answer, and reads again when
- * that answer comes on the way after all. One that comes later still is told to the open editor (noteChanged). */
+ * that answer comes on the way after all. When it comes later still, the note is read once more (saveInTurn). */
 export function readInTurn<T>(me: string, userId: string, read: () => Promise<T>): Promise<T> {
   const of = turnsOf(me);
   const earlier = [...of.awaited].filter((r) => r.userId === userId).map((r) => r.over);
@@ -173,7 +176,10 @@ export function readInTurn<T>(me: string, userId: string, read: () => Promise<T>
     for (;;) {
       const before = of.answers.get(userId);
       const answer = await read();
-      if (of.answers.get(userId) === before) return answer;
+      if (of.answers.get(userId) === before) {
+        of.shown.set(userId, (of.shown.get(userId) ?? 0) + 1);
+        return answer;
+      }
     }
   };
   return made(of, userId, ask());
@@ -182,13 +188,47 @@ export function readInTurn<T>(me: string, userId: string, read: () => Promise<T>
 /** Reads several notes at once while no request about one of them is under way, and reads them again when one went out or
  * was answered meanwhile. Nothing in two answers that crossed tells which is newer (a note emptied has no time, and the
  * server's clock may be set back); this way the one that arrives last is. A request without an answer is waited for
- * WAIT_MS at most: when its answer comes after all, it is told on top of what was read (noteChanged). */
+ * WAIT_MS at most: when its answer comes after all, the note is read once more (saveInTurn). */
 export async function readSettled<T>(me: string, read: () => Promise<T>): Promise<T> {
   const of = turnsOf(me);
   for (;;) {
     while (of.awaited.size) await Promise.all([...of.awaited].map((r) => r.over));
     const before = of.moves;
     const answer = await read();
-    if (of.moves === before) return answer;
+    if (of.moves === before) {
+      of.lists++;
+      return answer;
+    }
   }
 }
+
+/**
+ * A save of a note (inTurn) and, once it is answered, the note as it is by then: `newer`, asked for with `read`. Null when
+ * no page was shown the note since the save went out: then nothing newer than the answer is on the screen. A read waits only
+ * so long for a save, and what it gave may have been written elsewhere after this save; nothing in the two tells which is
+ * the newer. A conflict is told with the note as it is by then, too.
+ */
+export function saveInTurn<A, N>(me: string, userId: string, save: () => Promise<A>, read: () => Promise<N>): Promise<{ answer: A; newer: N | null }> {
+  const of = turnsOf(me);
+  const shown = () => (of.shown.get(userId) ?? 0) + of.lists;
+  return inTurn(me, userId, async () => {
+    const before = shown();
+    const asItIs = async () => {
+      for (;;) {
+        const then = shown();
+        const note = await read();
+        if (shown() === then) return note;
+      }
+    };
+    try {
+      const answer = await save();
+      return { answer, newer: shown() === before ? null : await asItIs() };
+    } catch (x) {
+      if (!(x instanceof ApiError) || x.code !== 'note_conflict' || shown() === before) throw x;
+      throw new ApiError(x.status, x.code, x.message, { note: await asItIs() });
+    }
+  });
+}
+
+/** One note as the server has it. */
+export const readNote = (me: string, userId: string, init?: { signal: AbortSignal }) => notesApi<PlayerNoteDto>(me, `/${encodeURIComponent(userId)}`, init);

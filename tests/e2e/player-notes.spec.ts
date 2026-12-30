@@ -37,6 +37,14 @@ async function holdAnswer(page: Page, url: string) {
   );
   return { answered, go };
 }
+/** Lets an answer kept by `holdAnswer` go, and waits until the page has taken it and the note it may ask for after that. */
+async function late(page: Page, id: string, go: () => void) {
+  const url = `/api/me/player-notes/${id}`;
+  const again = page.waitForResponse((r) => r.url().endsWith(url) && r.request().method() === 'GET', { timeout: 3_000 }).catch(() => null);
+  go();
+  await (await again)?.finished();
+  await page.evaluate(() => new Promise<void>((drawn) => requestAnimationFrame(() => requestAnimationFrame(() => drawn()))));
+}
 /** Another tab of the same browser signs in as the member with this address: this page is not told. */
 const signInElsewhere = (page: Page, email: string) =>
   page.evaluate(
@@ -388,6 +396,64 @@ test('메모: 저장의 답이 오지 않아도 목록과 그 플레이어의 �
   go();
   await expect(page.getByTestId('note-color-red')).toHaveAttribute('aria-pressed', 'true');
   await expect(page.getByTestId('note-memo')).toHaveText('calls light');
+});
+
+test('메모: 늦게 온 저장의 답이 그 사이 다른 기기에서 저장되어 화면에 보인 메모를 되돌리지 않는다', async ({ browser }) => {
+  const a = await signUp(browser);
+  const { page } = await signUp(browser);
+  const id = await idOf(a.page);
+  const url = `**/api/me/player-notes/${id}`;
+  await elsewhere(page, id, { memo: 'calls light', color: 'green' });
+  await page.goto('/me/players');
+  const row = page.getByTestId('note-row').filter({ hasText: a.nickname });
+
+  // The colour.
+  await row.getByRole('link').click();
+  await expect(page.getByTestId('note-memo')).toHaveText('calls light');
+  const color = await holdAnswer(page, url);
+  await page.getByTestId('note-color-red').click();
+  await color.answered;
+  await elsewhere(page, id, { color: 'blue' });
+  await page.goBack();
+  await expect(row).toContainText('calls light', { timeout: 15_000 });
+  await row.getByRole('link').click();
+  await expect(page.getByTestId('note-color-blue')).toHaveAttribute('aria-pressed', 'true', { timeout: 15_000 });
+  await late(page, id, color.go);
+  await expect(page.getByTestId('note-color-blue')).toHaveAttribute('aria-pressed', 'true');
+
+  // The memo.
+  await page.getByTestId('note-write').click();
+  await page.getByTestId('note-memo-input').fill('from here');
+  const memo = await holdAnswer(page, url);
+  await page.getByTestId('note-save').click();
+  await memo.answered;
+  await elsewhere(page, id, { memo: 'from the phone' });
+  await page.goBack();
+  await expect(row).toContainText('from the phone', { timeout: 15_000 });
+  await late(page, id, memo.go);
+  await expect(row).toContainText('from the phone');
+  await row.getByRole('link').click();
+  await expect(page.getByTestId('player-note')).toContainText('from the phone');
+  await expect(page.getByTestId('note-conflict')).toHaveCount(0);
+});
+
+test('메모 목록: 늦게 온 삭제의 답이 그 사이 다른 기기에서 다시 쓴 메모를 목록에서 없애지 않는다', async ({ browser }) => {
+  const a = await signUp(browser);
+  const { page } = await signUp(browser);
+  const id = await idOf(a.page);
+  await elsewhere(page, id, { memo: 'calls light' });
+  await page.goto('/me/players');
+  const row = page.getByTestId('note-row').filter({ hasText: a.nickname });
+  await row.getByTestId('note-delete').click();
+  const gone = await holdAnswer(page, `**/api/me/player-notes/${id}`);
+  await row.getByTestId('note-delete-confirm').click();
+  await gone.answered;
+  await elsewhere(page, id, { memo: 'from the phone' });
+  await page.getByTestId('notes-search').fill('phone');
+  await expect(row).toContainText('from the phone', { timeout: 15_000 });
+  await late(page, id, gone.go);
+  await expect(row).toContainText('from the phone');
+  await expect(row.getByTestId('note-delete-confirm')).toHaveCount(0);
 });
 
 test('메모: 색을 저장하는 동안에는 메모 저장이 눌리지 않는 상태로 보이고, 끝나면 눌러서 저장된다', async ({ browser }) => {

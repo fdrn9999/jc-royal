@@ -9,7 +9,7 @@ import { useEffect, useId, useLayoutEffect, useRef, useState } from 'react';
 import { ApiError } from '../lib/api';
 import { useI18n } from '../lib/i18n';
 import { conflictFound, discardDraft, keptDraft, memoSaved, noteHeard, openNote, overSeen, takeSaved, typed, unsaved, type NoteEdit } from '../lib/noteEdit';
-import { draftOf, inTurn, keepDraft, noteChanged, notesApi, onNoteChanged, readInTurn } from '../lib/playerNotes';
+import { draftOf, keepDraft, noteChanged, notesApi, onNoteChanged, readInTurn, readNote, saveInTurn } from '../lib/playerNotes';
 import { colorName, NoteMark } from './NoteMark';
 
 const ko = {
@@ -80,7 +80,7 @@ export function PlayerNote({ initial, as: Heading = 'h3', ...of }: Of & { initia
     const { signal } = card;
     setNote(null);
     setFailed(false);
-    readInTurn(me, id, () => notesApi<PlayerNoteDto>(me, `/${encodeURIComponent(id)}`, { signal })).then(
+    readInTurn(me, id, () => readNote(me, id, { signal })).then(
       (n) => {
         // What a closed card had asked for may be older than what was saved since.
         if (signal.aborted) return;
@@ -186,9 +186,9 @@ export function PlayerNoteEditor({ me, player, note, writing: asked = false }: O
     setProblem(null);
     setSaved(false);
     try {
-      const n = await inTurn(me, player.id, () => put({ color }));
+      const { answer, newer } = await saveInTurn(me, player.id, () => put({ color }), () => readNote(me, player.id));
       picking.current = false;
-      noteChanged(me, player.id, n);
+      noteChanged(me, player.id, newer ?? answer);
     } catch (x) {
       picking.current = false;
       change({ ...now.current, color: known.current.color });
@@ -206,13 +206,16 @@ export function PlayerNoteEditor({ me, player, note, writing: asked = false }: O
     setSaved(false);
     let over = 0;
     try {
-      const n = await inTurn(me, player.id, () => {
+      const send = () => {
         // When its turn comes: a save sent before it may have been answered since the press.
         over = (live.current ? now.current : (draftOf(me, player.id) ?? now.current)).rev;
         return put({ memo: sent, rev: over });
-      });
-      if (live.current) change(memoSaved(now.current, sent, n));
-      noteChanged(me, player.id, n, live.current ? undefined : over);
+      };
+      const { answer, newer } = await saveInTurn(me, player.id, send, () => readNote(me, player.id));
+      if (live.current) change(memoSaved(now.current, sent, answer));
+      noteChanged(me, player.id, answer, live.current ? undefined : over);
+      // After the answer, not in its place: text written on from what was saved is in conflict with a memo that is newer.
+      if (newer) noteChanged(me, player.id, newer);
       if (!unsaved(now.current)) done();
     } catch (x) {
       const there = x instanceof ApiError && x.code === 'note_conflict' ? (x.details as { note?: PlayerNoteDto } | undefined)?.note : undefined;

@@ -101,6 +101,13 @@ describe('a note heard of while it is open', () => {
     expect(noteHeard(typed(open, 'mine'), there)).toMatchObject({ draft: 'mine', conflict: there });
   });
 
+  it('is in conflict with the text written on from a save, when that save is answered after it', () => {
+    const saved = note({ memo: 'calls light', rev: 2 });
+    const newer = note({ memo: 'from the phone', rev: 3 });
+    const after = memoSaved(openNote(note({ memo: 'calls', rev: 1 }), { text: 'calls light, then folds', rev: 1 }), 'calls light', saved);
+    expect(noteHeard(after, newer)).toMatchObject({ draft: 'calls light, then folds', conflict: newer });
+  });
+
   it('is no conflict with the member’s own save that the editor closed before had sent', () => {
     // Saved 'first' over 5, closed, opened again: the draft is that text, and more of it.
     const own = note({ color: 'red', memo: 'first', rev: 8 });

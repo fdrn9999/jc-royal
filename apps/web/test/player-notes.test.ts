@@ -2,8 +2,8 @@
 // once, never show another account's, and a memo not saved yet is kept while its card is closed.
 import { MEMBER_HEADER, NOTE_COLORS } from '@jc/types';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
-import { setAccountListener } from '../src/lib/api';
-import { draftOf, inTurn, keepDraft, loadMarks, marksOf, noteChanged, notesApi, onNoteChanged, readInTurn, readSettled } from '../src/lib/playerNotes';
+import { ApiError, setAccountListener } from '../src/lib/api';
+import { draftOf, inTurn, keepDraft, loadMarks, marksOf, noteChanged, notesApi, onNoteChanged, readInTurn, readSettled, saveInTurn } from '../src/lib/playerNotes';
 import { NOTE_SHAPES } from '../src/lib/noteShapes';
 
 /** Answers of the marks endpoint, given by hand and in any order. */
@@ -423,6 +423,90 @@ describe('a request that stays without an answer', () => {
     answers.get('save')!.resolve('saved');
     await pass(0);
     expect(sent).toEqual(['save', 'card', 'next save']);
+  });
+});
+
+describe('a save answered late', () => {
+  beforeEach(() => void vi.useFakeTimers());
+  afterEach(() => void vi.useRealTimers());
+  const pass = (ms: number) => vi.advanceTimersByTimeAsync(ms);
+  /** A save of ann's note that stays without an answer for five seconds: what is opened now is read without it. */
+  async function late() {
+    const me = member();
+    const { sent, ask, answers } = asks();
+    const saved = saveInTurn(me, 'ann', ask('save'), ask('again'));
+    saved.catch(() => {});
+    await pass(5_000);
+    /** Something read by a page, and shown there. */
+    const shown = async (read: Promise<string>, name: string) => {
+      await pass(0);
+      answers.get(name)!.resolve('shown');
+      await read;
+    };
+    return { me, sent, ask, answers, saved, shown };
+  }
+
+  it('is all there is to tell while nobody read the note meanwhile', async () => {
+    const { me, sent, ask, answers, saved, shown } = await late();
+    await shown(readInTurn(me, 'bob', ask('card of bob')), 'card of bob');
+    answers.get('save')!.resolve('saved');
+    expect(await saved).toEqual({ answer: 'saved', newer: null });
+    expect(sent).toEqual(['save', 'card of bob']);
+  });
+
+  it.each(['card', 'list'])('has the note read once more when a %s showed it meanwhile: that one may be the newer', async (page) => {
+    const { me, sent, ask, answers, saved, shown } = await late();
+    await shown(page === 'card' ? readInTurn(me, 'ann', ask(page)) : readSettled(me, ask(page)), page);
+    answers.get('save')!.resolve('saved');
+    await pass(0);
+    expect(sent).toEqual(['save', page, 'again']);
+    answers.get('again')!.resolve('as it is');
+    expect(await saved).toEqual({ answer: 'saved', newer: 'as it is' });
+  });
+
+  it('has it read again when it is shown once more on the way', async () => {
+    const { me, sent, ask, answers, saved, shown } = await late();
+    await shown(readInTurn(me, 'ann', ask('card')), 'card');
+    answers.get('save')!.resolve('saved');
+    await pass(0);
+    const first = answers.get('again')!;
+    await shown(readInTurn(me, 'ann', ask('next card')), 'next card');
+    first.resolve('from before the next card');
+    await pass(0);
+    expect(sent).toEqual(['save', 'card', 'again', 'next card', 'again']);
+    answers.get('again')!.resolve('as it is');
+    expect(await saved).toEqual({ answer: 'saved', newer: 'as it is' });
+  });
+
+  const conflict = () => new ApiError(409, 'note_conflict', 'changed', { note: 'as it was' });
+  it('tells of a conflict with the note as it is, not as it was', async () => {
+    const { me, sent, ask, answers, saved, shown } = await late();
+    await shown(readInTurn(me, 'ann', ask('card')), 'card');
+    answers.get('save')!.reject(conflict());
+    await pass(0);
+    expect(sent).toEqual(['save', 'card', 'again']);
+    answers.get('again')!.resolve('as it is');
+    await expect(saved).rejects.toMatchObject({ status: 409, code: 'note_conflict', details: { note: 'as it is' } });
+  });
+
+  it('that failed is told as it is: a conflict nobody read past, or anything else', async () => {
+    const one = await late();
+    one.answers.get('save')!.reject(conflict());
+    await expect(one.saved).rejects.toMatchObject({ code: 'note_conflict', details: { note: 'as it was' } });
+    const two = await late();
+    await two.shown(readInTurn(two.me, 'ann', two.ask('card')), 'card');
+    two.answers.get('save')!.reject(new ApiError(409, 'note_limit', 'full'));
+    await expect(two.saved).rejects.toMatchObject({ code: 'note_limit' });
+    expect([one.sent, two.sent]).toEqual([['save'], ['save', 'card']]);
+  });
+
+  it('is not told in place of a note that could not be read', async () => {
+    const { me, ask, answers, saved, shown } = await late();
+    await shown(readInTurn(me, 'ann', ask('card')), 'card');
+    answers.get('save')!.resolve('saved');
+    await pass(0);
+    answers.get('again')!.reject(new Error('offline'));
+    await expect(saved).rejects.toThrow('offline');
   });
 });
 
