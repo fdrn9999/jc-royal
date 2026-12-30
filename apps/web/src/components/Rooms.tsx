@@ -214,7 +214,7 @@ export function HostRoomModal({ open, onClose, table }: { open: boolean; onClose
     setBusy(true);
     setNote(null);
     try {
-      await api(`/api/rooms/${table.id}`, { method: 'PATCH', body: { name: name.trim(), allowSpectators, isPrivate, ...(isPrivate && code.trim() ? { joinCode: code.trim() } : {}) } });
+      await api(`/api/rooms/${encodeURIComponent(table.id)}`, { method: 'PATCH', body: { name: name.trim(), allowSpectators, isPrivate, ...(isPrivate && code.trim() ? { joinCode: code.trim() } : {}) } });
       setCode('');
       setNote({ ok: true, text: t('room.saved') });
     } catch (e) {
@@ -231,7 +231,7 @@ export function HostRoomModal({ open, onClose, table }: { open: boolean; onClose
     }
     setBusy(true);
     try {
-      await api(`/api/rooms/${table.id}/close`, { body: {} });
+      await api(`/api/rooms/${encodeURIComponent(table.id)}/close`, { body: {} });
       onClose();
     } catch (e) {
       setNote({ ok: false, text: err(e instanceof ApiError ? e.code : null) });

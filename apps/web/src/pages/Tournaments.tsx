@@ -24,6 +24,7 @@ import {
 import { Badge, Button, cx, Empty, Field, formatChips, Input, Modal, Panel, Spinner, Tabs, TrophyIcon } from '@jc/ui';
 import { useCallback, useEffect, useRef, useState } from 'react';
 import { Link, useLocation, useNavigate, useParams } from 'react-router';
+import { Loading, LoadFailed } from '../components/Loading';
 import { MemberName } from '../components/MemberName';
 import { Avatar } from '../components/Social';
 import { api, ApiError } from '../lib/api';
@@ -266,6 +267,8 @@ export function TournamentsPage() {
   const [creating, setCreating] = useState(false);
   const [joining, setJoining] = useState(false);
   const seq = useRef(0);
+  // The requests up to this one no longer count as failed: the list was asked for anew, or a later one was answered.
+  const settled = useRef(0);
   // Which list is on screen: a new one with each tab change or retry, the same one through its quiet refreshes.
   const listed = useRef(0);
 
@@ -273,6 +276,7 @@ export function TournamentsPage() {
     async (quiet = false) => {
       const mine = ++seq.current;
       if (!quiet) {
+        settled.current = mine - 1;
         listed.current++;
         setData(null);
         setError(false);
@@ -282,10 +286,12 @@ export function TournamentsPage() {
         const r = await api<ListDto>(`/api/tournaments?status=${tab}&limit=${PAGE}`);
         // Only the latest request is applied (a tab change or a refresh replaces an older one).
         if (mine !== seq.current) return;
+        settled.current = mine;
         setData((d) => (quiet && d && d.tournaments.length > PAGE ? { ...r, tournaments: [...r.tournaments, ...d.tournaments.slice(PAGE)], hasMore: d.hasMore } : r));
         setError(false);
       } catch {
-        if (mine === seq.current) setError(true);
+        // Even with a later one out: they are asked more often than one never answered is given up (lib/api.ts).
+        if (mine > settled.current) setError(true);
       }
     },
     [tab],
@@ -415,18 +421,22 @@ function CreatePrivate({ open, onClose }: { open: boolean; onClose: () => void }
   const [bgmId, setBgmId] = useState<BgmId>(DEFAULT_BGM);
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
+  // Why the formats could not be read, and how often they were asked for again.
+  const [failed, setFailed] = useState<string | null>(null);
+  const [attempt, setAttempt] = useState(0);
   useEffect(() => {
     if (!open) return;
     setData(null);
     setError(null);
+    setFailed(null);
     setName('');
     api<PrivateTemplatesDto>('/api/tournaments/private/templates')
       .then((r) => {
         setData(r);
         setPick(r.templates[0]?.id ?? null);
       })
-      .catch((x) => setError(err(x instanceof ApiError ? x.code : null)));
-  }, [open, err]);
+      .catch((x) => setFailed(err(x instanceof ApiError ? x.code : null)));
+  }, [open, err, attempt]);
 
   async function create() {
     if (!pick) return;
@@ -463,11 +473,7 @@ function CreatePrivate({ open, onClose }: { open: boolean; onClose: () => void }
     >
       <div className="flex flex-col gap-3 text-sm" data-testid="tn-private-form">
         <p className="text-ink-300">{tr('private.createHint')}</p>
-        {!data && !error && (
-          <div className="flex justify-center py-6 text-gold-400">
-            <Spinner />
-          </div>
-        )}
+        {!data && (failed ? <LoadFailed className="py-6" text={failed} onRetry={() => setAttempt((n) => n + 1)} testId="tn-private-failed" /> : <Loading className="py-6" />)}
         {data && data.templates.length === 0 && <Empty>{tr('private.noTemplates')}</Empty>}
         {data && data.templates.length > 0 && (
           <fieldset className="flex flex-col gap-2">
@@ -610,15 +616,19 @@ function InviteFriends({ id, open, onClose }: { id: string; open: boolean; onClo
   const tr = useTn();
   const [friends, setFriends] = useState<FriendDto[] | null>(null);
   const [error, setError] = useState<string | null>(null);
+  // Why the friends could not be read, and how often they were asked for again.
+  const [failed, setFailed] = useState<string | null>(null);
+  const [attempt, setAttempt] = useState(0);
   const [done, setDone] = useState<Record<string, 'busy' | 'sent' | 'joined'>>({});
   useEffect(() => {
     if (!open) return;
     setFriends(null);
     setError(null);
+    setFailed(null);
     api<FriendsDto>('/api/friends')
       .then((r) => setFriends(r.friends))
-      .catch((x) => setError(err(x instanceof ApiError ? x.code : null)));
-  }, [open, err]);
+      .catch((x) => setFailed(err(x instanceof ApiError ? x.code : null)));
+  }, [open, err, attempt]);
 
   async function invite(f: FriendDto) {
     setDone((s) => ({ ...s, [f.id]: 'busy' }));
@@ -638,11 +648,7 @@ function InviteFriends({ id, open, onClose }: { id: string; open: boolean; onClo
     <Modal open={open} onClose={onClose} title={tr('invite.title')}>
       <div className="flex flex-col gap-3" data-testid="tn-invite-picker">
         <p className="text-sm text-ink-300">{tr('invite.hint')}</p>
-        {!friends && !error && (
-          <div className="flex justify-center py-6 text-gold-400">
-            <Spinner />
-          </div>
-        )}
+        {!friends && (failed ? <LoadFailed className="py-6" text={failed} onRetry={() => setAttempt((n) => n + 1)} testId="tn-invite-failed" /> : <Loading className="py-6" />)}
         {friends && friends.length === 0 && <Empty>{tr('invite.none')}</Empty>}
         {friends && friends.length > 0 && (
           <ul className="-mx-2 flex max-h-[50dvh] flex-col overflow-y-auto">
@@ -702,6 +708,8 @@ function Tournament({ id }: { id: string }) {
   const [copied, setCopied] = useState(false);
   const [cancelling, setCancelling] = useState(false);
   const seq = useRef(0);
+  // As in the list: the requests up to this one no longer count as failed.
+  const settled = useRef(0);
   useEffect(() => {
     if ((loc.state as { code?: unknown } | null)?.code) nav(loc.pathname, { replace: true, state: null });
   }, [loc.state, loc.pathname, nav]);
@@ -709,15 +717,19 @@ function Tournament({ id }: { id: string }) {
   const load = useCallback(
     async (quiet = false) => {
       const mine = ++seq.current;
-      if (!quiet) setError(null);
+      if (!quiet) {
+        settled.current = mine - 1;
+        setError(null);
+      }
       try {
         const r = await api<TournamentDetailDto>(`/api/tournaments/${encodeURIComponent(id)}`);
         if (mine !== seq.current) return;
+        settled.current = mine;
         setD(r);
         setSkew(r.now - Date.now());
         setError(null);
       } catch (x) {
-        if (mine !== seq.current) return;
+        if (mine <= settled.current) return;
         setError(x instanceof ApiError && x.code === 'tournament_not_found' ? err(x.code) : tr('loadFailed'));
       }
     },
