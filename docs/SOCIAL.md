@@ -20,7 +20,7 @@
 
 ## 1. 프로필 카드
 
-`/players/:id` 화면과 `GET /api/players/:id/card`(`apps/api/src/routes/players.ts`, `apps/web/src/pages/Players.tsx`). 내 정보(`me-card`), 친구 화면의 내 카드(`settings-my-card`), 1:1 대화 머리의 상대 카드(`dm-card`)에서 엽니다.
+`/players/:id` 화면과 `GET /api/players/:id/card`(`apps/api/src/routes/players.ts`, `apps/web/src/pages/Players.tsx`). 내 정보(`me-card`), 친구 화면의 내 카드(`settings-my-card`), 1:1 대화 머리의 상대 카드(`dm-card`), 시즌 리더보드의 줄(`board-row`)에서 엽니다. 머리의 화살표(`page-back`)는 연 화면으로 돌아가고, 주소로 바로 열었으면 리더보드로 갑니다.
 
 - 보이는 것: 닉네임, 프로필 이미지, VIP 배지와 (정책이 보이게 한) 운영자 배지, 가입한 달(한국 시간), 업적(숨기지 않았으면), 통계(켰으면).
 - 통계는 표본과 함께 보입니다(`{n, of}`, 화면에는 `n/of`). 표본이 없으면 0%가 아니라 "–"와 "표본 없음"으로 보입니다.

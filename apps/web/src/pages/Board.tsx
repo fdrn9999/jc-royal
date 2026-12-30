@@ -1,7 +1,7 @@
 import type { AuthorDto, CommentDto, HandSummaryDto, PostDetailDto, PostListItemDto, PostPageDto, PublicUserDto } from '@jc/types';
-import { Badge, Button, Empty, Field, formatDate, inHoleOrder, Input, Modal, Panel, PinIcon, PlayingCard } from '@jc/ui';
-import { useCallback, useEffect, useState, type FormEvent } from 'react';
-import { Link, useNavigate, useParams, useSearchParams } from 'react-router';
+import { Badge, Button, buttonClass, Empty, Field, formatDate, inHoleOrder, Input, Modal, Panel, PinIcon, PlayingCard } from '@jc/ui';
+import { useCallback, useEffect, useRef, useState, type FormEvent } from 'react';
+import { Link, useLocation, useNavigate, useParams, useSearchParams } from 'react-router';
 import { HandReview } from '../components/HandReview';
 import { isGone, LoadFailed, Loading } from '../components/Loading';
 import { MemberName, RoleBadge, VipBadge, vipOf } from '../components/MemberName';
@@ -9,6 +9,7 @@ import { MaintenanceNote } from '../components/MaintenanceNote';
 import { PlayerCard, ReportModal, type ReportSubject } from '../components/Social';
 import { api, ApiError } from '../lib/api';
 import { useAuth } from '../lib/auth';
+import { useBack } from '../lib/back';
 import { useI18n } from '../lib/i18n';
 import { useMemberVip, withHeardVip } from '../lib/memberVip';
 import { useMaintenance, when } from '../lib/service';
@@ -71,6 +72,7 @@ export function BoardPage() {
   // Members can't post while maintenance is under way (the server refuses it); staff can.
   const paused = useMaintenance().posting;
   const [params, setParams] = useSearchParams();
+  const here = useLocation();
   const page = Math.max(1, Number(params.get('page') ?? 1) || 1);
   const q = params.get('q') ?? '';
   const [search, setSearch] = useState(q);
@@ -103,7 +105,7 @@ export function BoardPage() {
           {paused ? (
             <Button disabled data-testid="write-post">{t('board.write')}</Button>
           ) : (
-            <Link to="/board/write"><Button data-testid="write-post">{t('board.write')}</Button></Link>
+            <Link to="/board/write" state={{ from: here.pathname + here.search }}><Button data-testid="write-post">{t('board.write')}</Button></Link>
           )}
         </div>
       </div>
@@ -132,6 +134,12 @@ export function BoardPage() {
 
 export function PostPage() {
   const { id = '' } = useParams();
+  // A tapped push or the browser's history goes from one post to another in place: the one left (or that it is gone),
+  // a half-written comment and a late answer never show in the other.
+  return <Post key={id} id={id} />;
+}
+
+function Post({ id }: { id: string }) {
   const { t, locale } = useI18n();
   const why = useWhy();
   const paused = useMaintenance().posting;
@@ -142,6 +150,7 @@ export function PostPage() {
   const [comment, setComment] = useState('');
   const [replyTo, setReplyTo] = useState<string | null>(null);
   const [error, setError] = useState<string | null>(null);
+  const [busy, setBusy] = useState(false);
   const [picked, setPicked] = useState<PublicUserDto | null>(null);
   const [reporting, setReporting] = useState<ReportSubject | null>(null);
   const load = useCallback(async () => {
@@ -160,13 +169,22 @@ export function PostPage() {
   useMemberVip(setPost);
   useMemberVip(setPicked);
 
+  // One action at a time, until the post is read again. The buttons are off meanwhile; the ref also stops a second press
+  // that comes before they are drawn so.
+  const running = useRef(false);
   async function run(fn: () => Promise<unknown>) {
+    if (running.current) return;
+    running.current = true;
+    setBusy(true);
     setError(null);
     try {
       await fn();
       await load();
     } catch (e) {
       setError(why(e));
+    } finally {
+      running.current = false;
+      setBusy(false);
     }
   }
   if (missing) return <Empty>{t('notFound')}</Empty>;
@@ -189,9 +207,9 @@ export function PostPage() {
                 {paused ? (
                   <span className="cursor-not-allowed text-ink-500" aria-disabled="true" data-testid="post-edit">{t('board.edit')}</span>
                 ) : (
-                  <Link to={`/board/${post.id}/edit`} className="text-gold-300 hover:underline" data-testid="post-edit">{t('board.edit')}</Link>
+                  <Link to={`/board/${post.id}/edit`} state={{ from: `/board/${post.id}` }} className="text-gold-300 hover:underline" data-testid="post-edit">{t('board.edit')}</Link>
                 )}
-                <button className="text-[#f0a0a2] hover:underline" onClick={() => confirm(t('board.deleteConfirm')) && run(async () => { await api(`/api/board/posts/${post.id}`, { method: 'DELETE' }); nav('/board'); })}>{t('board.delete')}</button>
+                <button className="text-[#f0a0a2] hover:underline disabled:cursor-not-allowed disabled:opacity-40" disabled={busy} onClick={() => confirm(t('board.deleteConfirm')) && run(async () => { await api(`/api/board/posts/${post.id}`, { method: 'DELETE' }); nav('/board'); })}>{t('board.delete')}</button>
               </span>
             )}
             {!post.isMine && !post.isNotice && post.author.role !== 'super_admin' && (
@@ -210,11 +228,11 @@ export function PostPage() {
         <ul className="divide-y divide-white/5">
           {post.comments.filter((c) => !c.parentId).map((root) => (
             <li key={root.id} className="py-3">
-              <CommentItem c={root} onRun={run} onReply={setReplyTo} replyTo={replyTo} postId={post.id} onPick={setPicked} onReport={setReporting} paused={!!paused} />
+              <CommentItem c={root} onRun={run} onReply={setReplyTo} replyTo={replyTo} postId={post.id} onPick={setPicked} onReport={setReporting} paused={!!paused} busy={busy} />
               {post.comments.filter((r) => r.parentId === root.id).length > 0 && (
                 <ul className="mt-2 flex flex-col gap-2 border-l-2 border-gold-500/20 pl-3 sm:ml-4">
                   {post.comments.filter((r) => r.parentId === root.id).map((r) => (
-                    <li key={r.id}><CommentItem c={r} onRun={run} onReply={setReplyTo} replyTo={replyTo} postId={post.id} onPick={setPicked} onReport={setReporting} paused={!!paused} /></li>
+                    <li key={r.id}><CommentItem c={r} onRun={run} onReply={setReplyTo} replyTo={replyTo} postId={post.id} onPick={setPicked} onReport={setReporting} paused={!!paused} busy={busy} /></li>
                   ))}
                 </ul>
               )}
@@ -224,7 +242,7 @@ export function PostPage() {
         {paused && <MaintenanceNote m={paused} what="posting" className="mt-3" />}
         <form className="mt-3 flex gap-2" onSubmit={(e: FormEvent) => { e.preventDefault(); if (!comment.trim() || paused) return; void run(async () => { await api(`/api/board/posts/${post.id}/comments`, { body: { body: comment } }); setComment(''); }); }}>
           <Input value={comment} maxLength={1000} disabled={!!paused} onChange={(e) => setComment(e.target.value)} placeholder={t('board.commentPlaceholder')} aria-label={t('board.commentPlaceholder')} data-testid="comment-input" />
-          <Button type="submit" disabled={!comment.trim() || !!paused} data-testid="comment-submit">{t('board.addComment')}</Button>
+          <Button type="submit" disabled={!comment.trim() || !!paused || busy} data-testid="comment-submit">{t('board.addComment')}</Button>
         </form>
         {error && <p className="mt-2 text-sm text-danger" role="alert">{error}</p>}
       </Panel>
@@ -235,7 +253,7 @@ export function PostPage() {
 }
 
 /** One comment or reply with author controls and an inline reply form. */
-function CommentItem({ c, onRun, onReply, replyTo, postId, onPick, onReport, paused }: { c: CommentDto; onRun: (fn: () => Promise<unknown>) => Promise<void>; onReply: (id: string | null) => void; replyTo: string | null; postId: string; onPick: (a: AuthorDto) => void; onReport: (s: ReportSubject) => void; paused: boolean }) {
+function CommentItem({ c, onRun, onReply, replyTo, postId, onPick, onReport, paused, busy }: { c: CommentDto; onRun: (fn: () => Promise<unknown>) => Promise<void>; onReply: (id: string | null) => void; replyTo: string | null; postId: string; onPick: (a: AuthorDto) => void; onReport: (s: ReportSubject) => void; paused: boolean; busy: boolean }) {
   const { t, locale } = useI18n();
   const [editing, setEditing] = useState<string | null>(null);
   const [reply, setReply] = useState('');
@@ -251,7 +269,7 @@ function CommentItem({ c, onRun, onReply, replyTo, postId, onPick, onReport, pau
           {c.isMine && (
             <>
               <button className="text-gold-300 disabled:cursor-not-allowed disabled:opacity-40" disabled={paused} onClick={() => setEditing(c.body)} data-testid="comment-edit">{t('board.edit')}</button>
-              <button className="text-[#f0a0a2]" onClick={() => confirm(t('board.deleteConfirm')) && onRun(() => api(`/api/board/comments/${c.id}`, { method: 'DELETE' }))}>{t('board.delete')}</button>
+              <button className="text-[#f0a0a2] disabled:cursor-not-allowed disabled:opacity-40" disabled={busy} onClick={() => confirm(t('board.deleteConfirm')) && onRun(() => api(`/api/board/comments/${c.id}`, { method: 'DELETE' }))}>{t('board.delete')}</button>
             </>
           )}
           {!c.isMine && c.author.role !== 'super_admin' && (
@@ -264,7 +282,7 @@ function CommentItem({ c, onRun, onReply, replyTo, postId, onPick, onReport, pau
       {editing !== null ? (
         <form className="flex gap-2" onSubmit={(e) => { e.preventDefault(); void onRun(async () => { await api(`/api/board/comments/${c.id}`, { method: 'PATCH', body: { body: editing } }); setEditing(null); }); }}>
           <Input value={editing} maxLength={1000} onChange={(e) => setEditing(e.target.value)} />
-          <Button type="submit" size="sm" disabled={paused}>{t('common.save')}</Button>
+          <Button type="submit" size="sm" disabled={paused || busy}>{t('common.save')}</Button>
           <Button type="button" size="sm" variant="ghost" onClick={() => setEditing(null)}>{t('common.cancel')}</Button>
         </form>
       ) : (
@@ -276,19 +294,25 @@ function CommentItem({ c, onRun, onReply, replyTo, postId, onPick, onReport, pau
       {replyTo === c.id && (
         <form className="mt-2 flex gap-2" onSubmit={(e) => { e.preventDefault(); if (!reply.trim()) return; void onRun(async () => { await api(`/api/board/posts/${postId}/comments`, { body: { body: reply, parentId: c.id } }); setReply(''); onReply(null); }); }}>
           <Input autoFocus value={reply} maxLength={1000} onChange={(e) => setReply(e.target.value)} placeholder={t('board.replyPlaceholder', { name: c.author.withdrawn ? t('board.withdrawn') : c.author.nickname })} aria-label={t('board.reply')} />
-          <Button type="submit" size="sm" disabled={!reply.trim() || paused} data-testid="reply-submit">{t('board.reply')}</Button>
+          <Button type="submit" size="sm" disabled={!reply.trim() || paused || busy} data-testid="reply-submit">{t('board.reply')}</Button>
         </form>
       )}
     </div>
   );
 }
 
+// Another post to edit, or a new one, starts the form anew: nothing typed for the post before is published as it.
 export function PostEditorPage() {
   const { id } = useParams();
+  return <PostEditor key={id ?? ''} id={id} />;
+}
+
+function PostEditor({ id }: { id?: string }) {
   const { t, locale } = useI18n();
   const why = useWhy();
   const paused = useMaintenance().posting;
   const nav = useNavigate();
+  const back = useBack(/^\/(me|board(\/[^/?#]+)?)(\?|$)/, id ? `/board/${id}` : '/board');
   const [title, setTitle] = useState('');
   const [body, setBody] = useState('');
   const [handIds, setHandIds] = useState<string[]>([]);
@@ -320,8 +344,12 @@ export function PostEditorPage() {
     void api<HandSummaryDto[]>('/api/me/hands?limit=50').then(setMyHands, () => setFailed('hands'));
   }, [picker, myHands, attempt]);
 
+  // One at a time: a second press comes before the button is off. Published, it stays so until the page has changed.
+  const sending = useRef(false);
   async function submit(e: FormEvent) {
     e.preventDefault();
+    if (sending.current) return;
+    sending.current = true;
     setBusy(true);
     setError(null);
     try {
@@ -334,7 +362,7 @@ export function PostEditorPage() {
       }
     } catch (x) {
       setError(why(x));
-    } finally {
+      sending.current = false;
       setBusy(false);
     }
   }
@@ -358,7 +386,7 @@ export function PostEditorPage() {
         {error && <p className="text-sm text-danger" role="alert">{error}</p>}
         {paused && <MaintenanceNote m={paused} what="posting" />}
         <div className="flex justify-end gap-2">
-          <Button type="button" variant="ghost" onClick={() => nav(-1)}>{t('common.cancel')}</Button>
+          <Link to={back.to} onClick={back.onClick} className={buttonClass('ghost')} data-testid="editor-cancel">{t('common.cancel')}</Link>
           <Button type="submit" loading={busy} disabled={!!paused} data-testid="publish">{t('board.publish')}</Button>
         </div>
       </form>

@@ -36,15 +36,20 @@ export async function widerThanDevice(page: Page) {
 /**
  * Signs up through the real UI and lands on the lobby. `ref` opens a referral link (/register?ref=…) instead, and
  * `beforeSubmit` looks at the filled form before it is sent. `nick`: what the nickname starts with (8 letters at most:
- * a nickname is 16 at most, and the rest makes it unique).
+ * a nickname is 16 at most, and the rest makes it unique). `asked`: a page for members opened first, signed out; the form
+ * is reached from the sign-in page it turns into, and the new member lands on that page.
  */
-export async function signUp(browser: Browser, opts: { mobile?: boolean; ref?: string; nick?: string; beforeSubmit?: (page: Page) => Promise<void> } = {}) {
+export async function signUp(browser: Browser, opts: { mobile?: boolean; ref?: string; nick?: string; asked?: string; beforeSubmit?: (page: Page) => Promise<void> } = {}) {
   const ctx = await browser.newContext(opts.mobile ? { viewport: { width: 390, height: 844 }, isMobile: true, hasTouch: true } : { viewport: { width: 1440, height: 900 } });
   const page = await ctx.newPage();
   const nickname = uid(opts.nick ?? 'p');
   const local = opts.nick ? uid('p') : nickname;
   const email = `${local}@e2e.dev`;
-  await page.goto(opts.ref ? `/register?ref=${encodeURIComponent(opts.ref)}` : '/register');
+  if (opts.asked) {
+    await page.goto(opts.asked);
+    await page.getByRole('link', { name: /^(회원가입|Sign up)$/ }).click();
+    await expect(page).toHaveURL('/register');
+  } else await page.goto(opts.ref ? `/register?ref=${encodeURIComponent(opts.ref)}` : '/register');
   // Split email field: local part + domain picker ("직접입력" for other domains).
   await page.getByLabel(/이메일 아이디|Email name/).fill(local);
   await page.getByLabel(/이메일 도메인|Email domain/).selectOption('__custom__');
@@ -64,7 +69,7 @@ export async function signUp(browser: Browser, opts: { mobile?: boolean; ref?: s
   await expect(page.getByText(/사용 가능한 닉네임|Nickname available/)).toBeVisible();
   await opts.beforeSubmit?.(page);
   await page.getByRole('button', { name: /회원가입|Create account/ }).click();
-  await expect(page).toHaveURL(/\/$/);
+  await expect(page).toHaveURL(opts.asked ?? /\/$/);
   return { page, email, nickname };
 }
 
@@ -127,6 +132,16 @@ export async function standUp(page: Page) {
     () => false,
   );
   if (asked && !(await fold.click({ timeout: 2_000 }).then(() => true, () => false))) await leave.click();
+}
+
+/**
+ * Opens a table the player still sits at and stands up. Until the table's first state is here the page does not know of
+ * the seat: the same button only leads to the lobby then, and the seat stays taken for the next test.
+ */
+export async function returnAndStandUp(page: Page, tableId: string) {
+  await page.goto(`/table/${tableId}`);
+  await expect(page.getByTestId('leave')).toHaveAccessibleName(/^(일어서기|Stand up)$/);
+  await standUp(page);
 }
 
 /** Moves a range input the way a drag does (React only sees an input event from the native value setter). */

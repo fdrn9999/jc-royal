@@ -1,7 +1,7 @@
-import { CircleUserIcon, formatChips, GraduationCapIcon, Logo, MailIcon, MessagesSquareIcon, Modal, SettingsIcon, SpadeIcon, TrophyIcon, UsersIcon, type LucideIcon } from '@jc/ui';
+import { CircleUserIcon, formatChips, GraduationCapIcon, Logo, MailIcon, MessagesSquareIcon, Modal, SettingsIcon, SpadeIcon, Spinner, TrophyIcon, UsersIcon, type LucideIcon } from '@jc/ui';
 import { Suspense, useEffect, useRef, useState, useSyncExternalStore, type ReactNode } from 'react';
-import { Link, NavLink, useLocation, useNavigate } from 'react-router';
-import { useAuth } from '../lib/auth';
+import { Link, NavLink, useLocation } from 'react-router';
+import { ShellSignOut, useAuth, useSignOut } from '../lib/auth';
 import { useI18n, type MsgKey } from '../lib/i18n';
 import { lazyPart } from '../lib/lazyPart';
 import { useTopOnNewPage } from '../lib/scroll';
@@ -109,6 +109,12 @@ const SECTIONS = [
   { to: '/me', label: 'nav.me', tab: 'nav.me', Icon: CircleUserIcon },
 ] as const satisfies readonly { to: string; end?: boolean; label: MsgKey; tab: MsgKey; Icon: LucideIcon; id?: string; tabId?: string; social?: boolean }[];
 
+/** The pages the header's own links lead to: no section of their own, but a name in a wide window's bar. */
+const MAIL = [
+  { to: '/messages', label: 'nav.messages' },
+  { to: '/notifications', label: 'inbox.title' },
+] as const satisfies readonly { to: string; label: MsgKey }[];
+
 /** A wide window (Tailwind's xl, 1280px): the sections move from the header strip into the side nav. */
 const WIDE = '(min-width: 80rem)';
 const onWide = (cb: () => void) => {
@@ -119,9 +125,9 @@ const onWide = (cb: () => void) => {
 const readWide = () => window.matchMedia?.(WIDE).matches === true;
 
 export function AppShell({ children }: { children: ReactNode }) {
-  const { me, logout } = useAuth();
+  const { me } = useAuth();
   const { t } = useI18n();
-  const nav = useNavigate();
+  const out = useSignOut();
   const { unread, dmUnread, friendRequests, notifications = 0 } = useUnread(me?.id ?? '');
   const [settings, setSettings] = useState(false);
   const social = dmUnread + friendRequests;
@@ -149,11 +155,6 @@ export function AppShell({ children }: { children: ReactNode }) {
     watch.observe(s);
     return () => watch.disconnect();
   }, [pathname, wide]);
-  async function signOut() {
-    setSettings(false);
-    await logout();
-    nav('/login');
-  }
   // Six tabs share the row as evenly as their labels allow: a label never wraps or clips (a longer one takes the room
   // it needs from the shorter ones), and below 360px the labels shrink with the width, to 11px at 304px, while the tabs
   // stay 44px tall or more. The English labels leave 12–15% of the row spare from 304 to 360px: Linux draws the same font
@@ -168,7 +169,7 @@ export function AppShell({ children }: { children: ReactNode }) {
   // The side nav's rows: the current one on the raised surface with a gold bar at its left edge and a gold icon.
   const side = ({ isActive }: { isActive: boolean }) =>
     `relative flex h-11 items-center gap-3 rounded-lg px-3 text-sm font-semibold whitespace-nowrap transition-colors ${isActive ? "bg-ink-800 text-ivory before:absolute before:inset-y-2.5 before:left-0 before:w-[3px] before:rounded-full before:bg-gold-400 before:content-[''] [&>svg]:text-gold-300" : 'text-ink-300 hover:bg-white/[0.04] hover:text-ivory'}`;
-  const here = SECTIONS.find((s) => ('end' in s ? pathname === s.to : pathname.startsWith(s.to)));
+  const here = [...SECTIONS, ...MAIL].find((s) => pathname === s.to || (!('end' in s) && pathname.startsWith(`${s.to}/`)));
   return (
     <div className="min-h-dvh xl:grid xl:grid-cols-[14rem_minmax(0,1fr)]" style={{ background: 'var(--t-bg)' }}>
       {/* Wide: the client's frame on the left, the same on every page. Sticky, not fixed (only the phone's tabs are). */}
@@ -246,22 +247,30 @@ export function AppShell({ children }: { children: ReactNode }) {
                 <SettingsIcon className="size-5" />
               </button>
               {me && (
-                <button className="hidden min-h-10 items-center whitespace-nowrap text-sm text-ink-300 hover:text-ivory lg:inline-flex" onClick={signOut}>
+                <button className="hidden min-h-10 items-center whitespace-nowrap text-sm text-ink-300 hover:text-ivory disabled:text-ink-400 lg:inline-flex" onClick={() => void out.signOut()} disabled={out.busy}>
+                  {out.busy && <Spinner className="mr-1.5 size-4" />}
                   {t('nav.logout')}
                 </button>
               )}
             </div>
           </div>
+          {out.failed && (
+            <p role="alert" className="border-t border-danger/40 bg-danger/10 px-4 py-2 text-sm text-[#f3b0b2] xl:px-6" data-testid="logout-failed">
+              {t('nav.logoutFailed')}
+            </p>
+          )}
         </header>
         <ServiceBanner />
-        <main className="mx-auto w-full max-w-7xl flex-1 px-4 pb-6 pt-6 xl:px-6">{children}</main>
+        <main className="mx-auto w-full max-w-7xl flex-1 px-4 pb-6 pt-6 xl:px-6">
+          <ShellSignOut.Provider value={out}>{children}</ShellSignOut.Provider>
+        </main>
         <footer className="mx-auto w-full max-w-7xl px-4 pb-24 sm:pb-8">
           <TrustBadges className="mb-1" />
           <LegalLinks />
         </footer>
       </div>
       <Suspense fallback={<SettingsLoading open={settings} onClose={() => setSettings(false)} />}>
-        <SettingsModal open={settings} onClose={() => setSettings(false)} onLogout={me ? signOut : undefined} />
+        <SettingsModal open={settings} onClose={() => setSettings(false)} onLogout={me ? () => void out.signOut().then(() => setSettings(false)) : undefined} loggingOut={out.busy} />
       </Suspense>
       {me && (
         <Suspense fallback={null}>

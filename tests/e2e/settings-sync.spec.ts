@@ -1,6 +1,7 @@
 import { expect, type Page } from '@playwright/test';
 import { SYNCED_PREF_KEYS } from '@jc/types';
 import { ADMIN, adminLogin, sql } from './analytics-helpers';
+import { seedHands } from './hand-review-seed';
 import { PASSWORD, signUp, test } from './helpers';
 
 /** What the server keeps for the account signed in on this page (read as that device would). */
@@ -71,6 +72,7 @@ test('account settings: a second device keeps the account values over its own, f
   await expect(favStar(b)).toHaveAttribute('aria-pressed', 'true');
   await openSettings(b);
   await expect(fourColor(b)).toBeChecked();
+  await expect(look(b)).toHaveAttribute('data-four-color', '1');
   await expect(b.getByTestId('settings-beginner')).toBeChecked();
   await expect.poll(() => serverSettings(b)).toMatchObject({ prefs: { theme: 'crimson', fourColor: true, beginner: true }, fav: ['e2e-lobby-fav'] });
   expect(await b.evaluate(() => localStorage.getItem('jc.prefs'))).toBeNull();
@@ -108,6 +110,7 @@ test('account settings: a second device keeps the account values over its own, f
   await expect(favStar(b)).toHaveAttribute('aria-pressed', 'false');
   await openSettings(b);
   await expect(fourColor(b)).not.toBeChecked();
+  await expect(look(b)).toHaveAttribute('data-four-color', '');
   await expect(b.getByTestId('settings-beginner')).not.toBeChecked();
   await expect(b.getByTestId('settings-sync')).toHaveAttribute('data-state', 'saved');
   expect(await serverSettings(b)).toMatchObject({ prefs: {}, fav: [] });
@@ -120,6 +123,7 @@ test('account settings: a second device keeps the account values over its own, f
   await expect(favStar(b)).toHaveAttribute('aria-pressed', 'true');
   await openSettings(b);
   await expect(fourColor(b)).toBeChecked();
+  await expect(look(b)).toHaveAttribute('data-four-color', '1');
   await expect(b.getByTestId('settings-beginner')).toBeChecked();
 });
 
@@ -215,4 +219,27 @@ test('admin settings reset: counts only, a preview with its scope, reason and re
   expect(audit).toContain(mId);
   expect(audit).toContain('E2E 설정 초기화 사유');
   expect(audit).not.toMatch(/emerald|crimson|e2e-lobby-fav/);
+});
+
+test('4색 덱은 테이블을 연 적이 없어도 핸드 기록의 카드에 바로, 다시 연 뒤에도 적용된다', async ({ browser }) => {
+  const { page } = await signUp(browser);
+  const other = await signUp(browser);
+  const ids = seedHands(await idOf(page), await idOf(other.page));
+  const ink = (card: string) => page.locator(`[data-card="${card}"] .jc-card-face`).first().evaluate((el) => getComputedStyle(el).color);
+  // The member's own cards in that hand: a heart and a diamond.
+  await page.goto(`/me/hands/${ids.A}`);
+  await expect(page.locator('[data-card="5d"]').first()).toBeVisible();
+  expect(await ink('5d')).toBe(await ink('Ah'));
+
+  await openSettings(page);
+  await fourColor(page).check();
+  await expect.poll(async () => (await ink('5d')) !== (await ink('Ah'))).toBe(true);
+  await expect(page.getByTestId('settings-sync')).toHaveAttribute('data-state', 'saved');
+  await page.reload();
+  await expect(page.locator('[data-card="5d"]').first()).toBeVisible();
+  expect(await ink('5d')).not.toBe(await ink('Ah'));
+
+  await openSettings(page);
+  await fourColor(page).uncheck();
+  await expect.poll(async () => (await ink('5d')) === (await ink('Ah'))).toBe(true);
 });

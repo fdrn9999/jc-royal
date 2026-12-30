@@ -25,8 +25,9 @@ import {
 import { useCallback, useEffect, useRef, useState } from 'react';
 import { Link, useNavigate } from 'react-router';
 import { useI18n, type MsgKey } from '../lib/i18n';
-import { fetchInbox, markInboxRead } from '../lib/inbox';
+import { fetchInbox, markInboxRead, readAllInbox } from '../lib/inbox';
 import { lastOnlineAgo, useMinuteNow } from '../lib/lastOnline';
+import { LoadFailed } from './Loading';
 
 const ko = {
   readAll: '모두 읽음',
@@ -116,7 +117,7 @@ const en: Record<keyof typeof ko, string> = {
   'k.dmN': '{name} sent you {n} messages',
   'k.invite': '{name} invited you to table {table}',
   'k.friend_table': '{name} sat down at table {table}',
-  'k.message': '{n} new inbox messages',
+  'k.message': 'New inbox messages: {n}',
   'k.messageRead': 'All inbox messages read',
   'k.tournament_start': '{name} has started',
   'k.tournament_cancel': '{name} was cancelled',
@@ -307,6 +308,7 @@ export function BellPanel({ count: notifications, close }: { count: number; clos
   const { t, tr } = useInboxText();
   const [items, setItems] = useState<InboxItemDto[] | null>(null);
   const [failed, setFailed] = useState(false);
+  const [readFailed, setReadFailed] = useState(false);
   const now = useMinuteNow();
   const asks = useRef(0);
   const load = useCallback(async () => {
@@ -326,8 +328,8 @@ export function BellPanel({ count: notifications, close }: { count: number; clos
   }, [notifications, load]);
   const openItem = useOpenInboxItem(close);
   async function readAll() {
-    setItems((l) => l?.map((i) => (i.readAt ? i : { ...i, readAt: Date.now() })) ?? null);
-    await markInboxRead({ all: true }).catch(() => undefined);
+    setReadFailed(false);
+    setReadFailed(!(await readAllInbox(setItems)));
     void load();
   }
   return (
@@ -338,9 +340,22 @@ export function BellPanel({ count: notifications, close }: { count: number; clos
           {tr('readAll')}
         </button>
       </div>
+      {readFailed && <p className="border-b border-white/5 px-3 py-2 text-sm text-danger" role="alert">{t('common.error')}</p>}
       <div className="min-h-0 flex-1 overflow-y-auto overscroll-contain">
         {!items ? (
-          <p className="px-3 py-6 text-center text-sm text-ink-400">{failed ? tr('loadFailed') : t('common.loading')}</p>
+          failed ? (
+            <LoadFailed
+              className="px-3 py-6"
+              text={tr('loadFailed')}
+              onRetry={() => {
+                setFailed(false);
+                void load();
+              }}
+              testId="bell-failed"
+            />
+          ) : (
+            <p className="px-3 py-6 text-center text-sm text-ink-400">{t('common.loading')}</p>
+          )
         ) : items.length === 0 ? (
           <p className="px-3 py-6 text-center text-sm text-ink-400">{tr('empty')}</p>
         ) : (

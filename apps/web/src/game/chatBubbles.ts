@@ -39,6 +39,31 @@ export function dropBubble(q: ChatBubble[], id: string): ChatBubble[] {
   return q.some((x) => x.id === id) ? q.filter((x) => x.id !== id) : q;
 }
 
+/** A bubble's widest, in rem. */
+export const CHAT_BUBBLE_REM = 9.5;
+
+export interface BubblePlace {
+  at: `${'over' | 'under'}-${'start' | 'mid' | 'end'}`;
+  /** For `start` and `end`: how far in from the seat's own start (or end) it begins, as CSS. */
+  from?: string;
+}
+
+/**
+ * Where a seat's bubble lies, so its line is read whole on the table: over the seat, or under one along the top; by the
+ * seat's middle, or from its start or end where the table's side leaves no room. Large text can lay a seat across the
+ * table's side: there the bubble begins at the table's edge, not at the seat's. `seat` (its centre) and `table` in px,
+ * `text`: how many times its usual size the browser draws text. In `from`, 50% is half the seat, whatever its size.
+ */
+export function bubblePlace(seat: { x: number; y: number }, table: { w: number; h: number }, text: number): BubblePlace {
+  const half = (CHAT_BUBBLE_REM / 2) * 16 * text;
+  const y = seat.y < table.h * 0.3 ? 'under' : 'over';
+  const rest = table.w - seat.x;
+  const from = (near: number, far: number) => `max(50% - ${near}px, min(0px, 50% + ${far}px - ${CHAT_BUBBLE_REM}rem))`;
+  if (seat.x < table.w * 0.25 || (seat.x < half && seat.x <= rest)) return { at: `${y}-start`, from: from(seat.x, rest) };
+  if (seat.x > table.w * 0.75 || rest < half) return { at: `${y}-end`, from: from(rest, seat.x) };
+  return { at: `${y}-mid` };
+}
+
 /**
  * The bubbles to draw: none with the setting off, none from players hidden on this device (muted or blocked: their
  * lines are hidden in the panel too), and only by a seat its writer still sits at (a spectator's line stays in the panel).

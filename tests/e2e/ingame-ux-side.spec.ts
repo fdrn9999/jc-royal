@@ -1,5 +1,5 @@
 import { expect } from '@playwright/test';
-import { signUp, sitWith, standUp, test } from './helpers';
+import { returnAndStandUp, signUp, sitWith, test } from './helpers';
 
 /**
  * A phone held on its side, on my turn: the seats take the table's corners and the action bar the column at the right,
@@ -49,8 +49,7 @@ test('가로 휴대폰 667×375, 글자 100%와 125%: 내 턴의 이모지 버�
     await ctx.close();
   }
   // Back at the table to stand up, so the seat is free for the next run.
-  await page.goto('/table/e2e-tx6');
-  await standUp(page);
+  await returnAndStandUp(page, 'e2e-tx6');
   await page.context().close();
   expect(found).toEqual([]);
 });

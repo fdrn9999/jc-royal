@@ -1,5 +1,7 @@
-import { expect, type Page } from '@playwright/test';
+import { expect, type Page, type Request } from '@playwright/test';
+import { sql } from './analytics-helpers';
 import { signUp, test } from './helpers';
+import { hold, settle } from './stale-helpers';
 
 /** Same-origin JSON call with the page's session. */
 async function call<T = any>(page: Page, path: string, body?: unknown): Promise<T> {
@@ -128,4 +130,86 @@ test('read in one tab, the other tab\'s bell follows; "mark all read" in the pan
   await expect(a.page.getByTestId('bell-read-all')).toBeDisabled();
   // The other tab: told by the server, not reloaded.
   await expect(other.getByTestId('bell-badge')).toHaveCount(0);
+});
+
+/** `n` notifications of one kind for `user`, a minute apart. */
+function seedInbox(user: string, kind: string, n: number) {
+  const now = Date.now();
+  const rows = Array.from({ length: n }, (_, i) => {
+    const at = now - (i + 1) * 60_000;
+    return `('${kind}-${i}-${user}', '${user}', '${kind}', 'e2e-${kind}-${i}', ${at}, ${at}, ${now + 86_400_000})`;
+  });
+  sql(`INSERT INTO notifications (id, user_id, kind, key, created_at, updated_at, expires_at) VALUES ${rows.join(', ')};`);
+}
+
+test('inbox: the next page of one tab neither blocks nor frees the button of another', async ({ browser }) => {
+  const { page } = await signUp(browser);
+  const me = await idOf(page);
+  seedInbox(me, 'friend_accepted', 35);
+  seedInbox(me, 'vip', 35);
+  await page.goto('/notifications');
+  const items = page.getByTestId('inbox-list').getByTestId('inbox-item');
+  const more = page.getByTestId('inbox-more');
+  const nextOf = (filter: string) => (r: Request) => r.url().includes(`filter=${filter}`) && r.url().includes('before=');
+  await page.getByTestId('inbox-tab-social').click();
+  await expect(items).toHaveCount(30);
+  const social = await hold(page, nextOf('social'));
+  await more.click();
+  await expect.poll(() => social.asked.length).toBe(1);
+  await expect(more).toBeDisabled();
+
+  await page.getByTestId('inbox-tab-account').click();
+  await expect(items).toHaveCount(30);
+  await expect(more).toBeEnabled();
+  const account = await hold(page, nextOf('account'));
+  await more.click();
+  await expect.poll(() => account.asked.length).toBe(1);
+  social.release();
+  await settle(page);
+  await expect(more).toBeDisabled();
+  account.release();
+  // The 35, and what every new member has: the welcome 쪽지 and one security item.
+  await expect(items).toHaveCount(37);
+});
+
+test('inbox: a list read again while its next page is on the way gives the button back', async ({ browser }) => {
+  const { page } = await signUp(browser);
+  seedInbox(await idOf(page), 'vip', 35);
+  await page.goto('/notifications');
+  // Not under "all": notices and maintenance go to every member, so those of other tests would be counted too.
+  await page.getByTestId('inbox-tab-account').click();
+  const items = page.getByTestId('inbox-list').getByTestId('inbox-item');
+  const more = page.getByTestId('inbox-more');
+  await expect(items).toHaveCount(30);
+  const held = await hold(page, (r) => r.url().includes('/api/notifications?') && r.url().includes('before='));
+  await more.click();
+  await expect.poll(() => held.asked.length).toBe(1);
+  await page.getByTestId('inbox-read-all').click();
+  await expect(more).toBeEnabled();
+  held.release();
+  await settle(page);
+  await expect(items).toHaveCount(30);
+  await more.click();
+  // As above: 35 and the two every new member has.
+  await expect(items).toHaveCount(37);
+});
+
+test('inbox: while the first page is read again, the next page of the list before it cannot be asked for', async ({ browser }) => {
+  const { page } = await signUp(browser);
+  seedInbox(await idOf(page), 'vip', 35);
+  await page.goto('/notifications');
+  const items = page.getByTestId('inbox-list').getByTestId('inbox-item');
+  const more = page.getByTestId('inbox-more');
+  await expect(items).toHaveCount(30);
+  await page.getByTestId('inbox-unread-only').check();
+  await expect(items).toHaveCount(30);
+  await expect(more).toBeEnabled();
+  // Everything is read, and the answer to the list read again is still on its way: the items shown and their next page are
+  // of the list before. Going on in that list would drop the answer, and items that are read would stay under "unread".
+  const held = await hold(page, (r) => r.url().includes('/api/notifications?') && !r.url().includes('before='));
+  await page.getByTestId('inbox-read-all').click();
+  await expect.poll(() => held.asked.length).toBeGreaterThan(0);
+  await expect(more).toBeDisabled();
+  held.release();
+  await expect(items).toHaveCount(0);
 });

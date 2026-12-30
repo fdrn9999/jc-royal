@@ -15,7 +15,8 @@ let spread = Infinity;
 let measured = false;
 /** Date.now() − performance.now() when it was measured: if that moves, the device clock was set (or it slept). */
 let anchor = 0;
-let pending: Promise<void> | null = null;
+/** The read that is out: one at a time. */
+let out: { ctl: AbortController; done: Promise<boolean> } | null = null;
 const subs = new Set<() => void>();
 
 /** A round trip this quick is always taken; a slower one only if it is closer than the measure in use. */
@@ -41,22 +42,30 @@ function calibrate(server: number, t0: number, t1: number) {
   }
 }
 
-/** Fetches again, unless `rev` (from the inbox poll) shows nothing changed since the last fetch. */
-export function refreshService(rev?: number) {
-  if (rev !== undefined && status?.rev === rev) return;
+/**
+ * Fetches again, unless `rev` (from the inbox poll) shows nothing changed since the last fetch. Says whether it could.
+ * Joins a read that is still out; one asked for by hand (`anew`) takes its place, since it may never be answered.
+ */
+export function refreshService(rev?: number, anew = false): Promise<boolean> {
+  if (rev !== undefined && status?.rev === rev) return Promise.resolve(true);
+  if (out && !anew) return out.done;
+  out?.ctl.abort();
+  const ctl = new AbortController();
   const t0 = performance.now();
-  pending ??= api<ServiceStatusDto>('/api/service/status')
+  const done: Promise<boolean> = api<ServiceStatusDto>('/api/service/status', { signal: ctl.signal })
     .then((r) => {
       calibrate(r.now, t0, performance.now());
       status = r;
       subs.forEach((f) => f());
+      return true;
     })
-    .catch(() => {
-      /* offline: the banner waits for the next try */
-    })
+    // Replaced: as the read in its place ends. Offline: the banner waits for the next try.
+    .catch(() => (ctl.signal.aborted && out ? out.done : false))
     .finally(() => {
-      pending = null;
+      if (out?.ctl === ctl) out = null;
     });
+  out = { ctl, done };
+  return done;
 }
 
 setMaintenanceListener(() => refreshService());

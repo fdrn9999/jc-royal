@@ -25,7 +25,7 @@ export function ProgressPage() {
       <Link to="/academy" className="jc-tap -ml-2 self-start rounded-lg px-2 py-2 text-sm text-ink-300 hover:text-ivory">
         ← {tr(UI.back)}
       </Link>
-      <h1 className="font-display text-xl font-bold tracking-[0.08em] text-gold-300">{tr(l('학습 진행 현황', 'Learning progress'))}</h1>
+      <h1 className="text-xl font-bold text-gold-300">{tr(l('학습 진행 현황', 'Learning progress'))}</h1>
       <div className="grid grid-cols-2 gap-2 sm:grid-cols-4">
         <Stat label={tr(l('진행률', 'Progress'))} value={`${percent(p)}%`} />
         <Stat label={tr(l('정답', 'Correct'))} value={p.quiz.correct} />

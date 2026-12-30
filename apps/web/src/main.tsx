@@ -7,6 +7,7 @@ import { RouterProvider } from 'react-router/dom';
 import { AppShell } from './components/AppShell';
 import './index.css';
 import { AuthProvider, useAuth } from './lib/auth';
+import { askedPage } from './lib/back';
 import { I18nProvider, initialLocale, loadLocale, useI18n } from './lib/i18n';
 import { startInstallWatch } from './lib/install';
 import { applyInitialTheme, closeAccount, openAccount, setSyncState } from './lib/prefs';
@@ -110,6 +111,7 @@ function onDemand<M extends Record<string, unknown>>(load: () => Promise<M>, nam
 }
 const loadMe = () => import('./pages/Me');
 const loadHands = () => import('./pages/Hands');
+const loadSessions = () => import('./pages/PlaySessions');
 const loadBoard = () => import('./pages/Board');
 const loadMaintenance = () => import('./pages/Maintenance');
 const loadTrust = () => import('./pages/Trust');
@@ -123,6 +125,8 @@ const loadRegister = () => import('./pages/Register');
 const loadReset = () => import('./pages/Reset');
 /** The advanced (GTO) course is its own chunk: the beginner academy never fetches it. */
 const loadGto = () => import('./academy/gto/routes');
+/** The course on the member's own hands reads the hand history as well, so it is a chunk of its own too. */
+const loadGtoMine = () => import('./academy/gto/mine');
 
 /**
  * The table (its scene, layout, cues and controls) loads on demand as well, so sign-in and the lobby come up sooner.
@@ -231,21 +235,48 @@ function SettingsSync() {
   return null;
 }
 
+/**
+ * In place of a page while it is not known whether anyone is signed in: the account could not be read (no network, a
+ * server error). The address stays, so another try, or coming back to the tab, opens the page asked for.
+ */
+function AccountFailed() {
+  const { t } = useI18n();
+  const { refresh } = useAuth();
+  const [busy, setBusy] = useState(false);
+  const retry = () => {
+    setBusy(true);
+    void refresh()
+      .catch(() => {})
+      .finally(() => setBusy(false));
+  };
+  return (
+    <div className="flex min-h-dvh flex-col items-center justify-center gap-4 px-6 text-center" style={{ background: 'var(--t-bg)' }} role="alert" data-testid="account-failed">
+      <Logo size={64} />
+      <p className="text-sm text-ink-200">{t('common.loadFailed')}</p>
+      <Button variant="outline" className="min-h-11" loading={busy} onClick={retry} data-testid="account-failed-retry">
+        {t('common.retry')}
+      </Button>
+    </div>
+  );
+}
+
 function RequireAuth({ children }: { children: ReactNode }) {
-  const { me, loading, kept } = useAuth();
+  const { me, loading, failed, kept } = useAuth();
   const loc = useLocation();
   // Another member signed in in this browser starts the page anew. A page kept after signing out stays as it is.
   const [member, setMember] = useState(me?.id);
   if (me && me.id !== member) setMember(me.id);
-  if (loading) return <Splash />;
+  if (loading) return failed ? <AccountFailed /> : <Splash />;
   if (!me && kept !== loc.pathname) return <Navigate to="/login" replace state={{ from: loc.pathname + loc.search }} />;
   return <Fragment key={member}>{children}</Fragment>;
 }
 
+/** Signed in, or as soon as the sign-in or sign-up is done, these pages turn into the page asked for. */
 function GuestOnly({ children }: { children: ReactNode }) {
-  const { me, loading } = useAuth();
-  if (loading) return <Splash />;
-  if (me) return <Navigate to="/" replace />;
+  const { me, loading, failed } = useAuth();
+  const { state } = useLocation();
+  if (loading) return failed ? <AccountFailed /> : <Splash />;
+  if (me) return <Navigate to={askedPage(state)} replace />;
   return <>{children}</>;
 }
 
@@ -306,6 +337,8 @@ const router = createBrowserRouter([
           { path: '/', element: <LobbyPage /> },
           { path: '/me', element: onDemand(loadMe, 'MePage') },
           { path: '/me/hands', element: onDemand(loadHands, 'HandsPage') },
+          { path: '/me/sessions', element: onDemand(loadSessions, 'PlaySessionsPage') },
+          { path: '/me/sessions/:id', element: onDemand(loadSessions, 'PlaySessionPage') },
           { path: '/me/hands/:id', element: onDemand(loadMe, 'HandDetailPage') },
           { path: '/tournaments', element: onDemand(loadTournaments, 'TournamentsPage') },
           { path: '/tournaments/:id', element: onDemand(loadTournaments, 'TournamentPage') },
@@ -337,6 +370,8 @@ const router = createBrowserRouter([
               { path: 'hands', element: onDemand(loadGto, 'GtoHandsPage') },
               { path: 'glossary', element: onDemand(loadGto, 'GtoGlossaryPage') },
               { path: 'review', element: onDemand(loadGto, 'GtoReviewPage') },
+              { path: 'mine', element: onDemand(loadGtoMine, 'GtoMinePage') },
+              { path: 'mine/:id', element: onDemand(loadGtoMine, 'GtoMineHandPage') },
               { path: ':module', element: onDemand(loadGto, 'GtoModulePage') },
             ],
           },

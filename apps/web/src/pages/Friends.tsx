@@ -11,7 +11,7 @@ import {
   type LobbyTableDto,
   type SocialSettingsDto,
 } from '@jc/types';
-import { ArrowLeftIcon, Button, cx, Empty, formatChips, HourglassIcon, Input, LockIcon, Modal, Panel, PlayIcon, Spinner } from '@jc/ui';
+import { ArrowLeftIcon, Button, cx, Empty, formatChips, HourglassIcon, Input, LockIcon, Modal, Panel, PlayIcon, radioKeys, Spinner } from '@jc/ui';
 import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState, type FormEvent } from 'react';
 import { Link, useNavigate, useParams } from 'react-router';
 import { EmojiPicker } from '../components/EmojiPicker';
@@ -89,15 +89,19 @@ function InvitePicker({ friend, onClose, onSent }: { friend: FriendDto | null; o
   const { t, err } = useI18n();
   const [tables, setTables] = useState<LobbyTableDto[] | null>(null);
   const [error, setError] = useState<string | null>(null);
+  // Why the tables could not be read, and how often they were asked for again.
+  const [failed, setFailed] = useState<string | null>(null);
+  const [attempt, setAttempt] = useState(0);
   const [busy, setBusy] = useState<string | null>(null);
   useEffect(() => {
     if (!friend) return;
     setTables(null);
     setError(null);
+    setFailed(null);
     api<LobbyTableDto[]>('/api/tables')
       .then((rows) => setTables(rows.filter((tb) => tb.status === 'open' && !tb.entryBlocked)))
-      .catch((x) => setError(err(x instanceof ApiError ? x.code : null)));
-  }, [friend, err]);
+      .catch((x) => setFailed(err(x instanceof ApiError ? x.code : null)));
+  }, [friend, err, attempt]);
 
   async function pick(tb: LobbyTableDto) {
     if (!friend || busy) return;
@@ -117,7 +121,7 @@ function InvitePicker({ friend, onClose, onSent }: { friend: FriendDto | null; o
     <Modal open={!!friend} onClose={onClose} title={t('invite.pickTitle', { name: friend?.nickname ?? '' })}>
       <div className="flex flex-col gap-3" data-testid="invite-picker">
         <p className="text-sm text-ink-300">{t('invite.pickHint')}</p>
-        {!tables && !error && <div className="flex justify-center py-6 text-gold-400"><Spinner /></div>}
+        {!tables && (failed ? <LoadFailed className="py-6" text={failed} onRetry={() => setAttempt((n) => n + 1)} testId="invite-failed" /> : <Loading className="py-6" />)}
         {tables && tables.length === 0 && <Empty>{t('invite.noTables')}</Empty>}
         {tables && tables.length > 0 && (
           <ul className="-mx-2 flex max-h-[50dvh] flex-col overflow-y-auto">
@@ -257,13 +261,14 @@ export function FriendsPage() {
             title={t('friends.list', { n: data.friends.length })}
             actions={
               data.friends.length > 1 && (
-                <div className="flex shrink-0 rounded-lg border border-white/10 p-0.5" role="radiogroup" aria-label={t('friends.sortBy')}>
+                <div className="flex shrink-0 rounded-lg border border-white/10 p-0.5" role="radiogroup" aria-label={t('friends.sortBy')} onKeyDown={radioKeys}>
                   {SETTINGS_FRIEND_SORTS.map((s) => (
                     <button
                       key={s}
                       type="button"
                       role="radio"
                       aria-checked={prefs.friendSort === s}
+                      tabIndex={prefs.friendSort === s ? 0 : -1}
                       onClick={() => setPrefs({ friendSort: s })}
                       className={cx('jc-tap min-h-9 rounded-md px-2.5 text-xs font-semibold', prefs.friendSort === s ? 'bg-gold-500/20 text-gold-300' : 'text-ink-300 hover:text-ivory')}
                       data-testid={`friend-sort-${s}`}
@@ -431,7 +436,7 @@ export function FriendSettingsPage() {
           </div>
         )}
       </Panel>
-      <Panel title={t('social.privacy')} actions={meId && <Link to={`/players/${meId}`} className="text-xs font-semibold text-gold-300 hover:underline" data-testid="settings-my-card">{t('social.myCard')}</Link>}>
+      <Panel title={t('social.privacy')} actions={meId && <Link to={`/players/${meId}`} state={{ from: '/friends/settings' }} className="text-xs font-semibold text-gold-300 hover:underline" data-testid="settings-my-card">{t('social.myCard')}</Link>}>
         {!settings ? (
           failed.settings ? <LoadFailed className="py-6" onRetry={() => retry('settings')} testId="privacy-failed" /> : <Loading className="py-6" />
         ) : (
@@ -777,10 +782,15 @@ function Conversation({ userId }: { userId: string }) {
   async function older() {
     const first = msgs[0];
     if (!first) return;
-    const r = await api<ConversationDto>(`/api/dm/${userId}?beforeSeq=${first.seq}`);
-    scroll.current = { kind: 'keep', height: (box.current?.scrollHeight ?? 0) - (box.current?.scrollTop ?? 0) };
-    merge(r.messages);
-    setConv((c) => (c ? { ...c, hasMore: r.hasMore } : c));
+    setError(null);
+    try {
+      const r = await api<ConversationDto>(`/api/dm/${userId}?beforeSeq=${first.seq}`);
+      scroll.current = { kind: 'keep', height: (box.current?.scrollHeight ?? 0) - (box.current?.scrollTop ?? 0) };
+      merge(r.messages);
+      setConv((c) => (c ? { ...c, hasMore: r.hasMore } : c));
+    } catch (x) {
+      setError(err(x instanceof ApiError ? x.code : null));
+    }
   }
 
   async function send(e: FormEvent) {
@@ -853,7 +863,7 @@ function Conversation({ userId }: { userId: string }) {
           {peerState && <PresenceLabel state={peerState} lastOnline={lastOnline?.[userId]} className="-mt-0.5" />}
         </div>
         {!conv.blocked && (
-          <Link to={`/players/${userId}`} className="inline-flex h-9 shrink-0 items-center rounded-lg px-3 text-xs font-semibold text-ink-200 hover:bg-white/5" data-testid="dm-card">{t('player.card')}</Link>
+          <Link to={`/players/${userId}`} state={{ from: `/friends/${userId}` }} className="inline-flex h-9 shrink-0 items-center rounded-lg px-3 text-xs font-semibold text-ink-200 hover:bg-white/5" data-testid="dm-card">{t('player.card')}</Link>
         )}
         {conv.isFriend && (
           <Button size="sm" variant="ghost" className="text-ink-300" onClick={unfriend} data-testid="unfriend">{t('friends.remove')}</Button>

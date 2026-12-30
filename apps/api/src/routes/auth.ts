@@ -7,6 +7,7 @@ import {
   EmailVerificationRequestSchema,
   isoDate,
   LoginSchema,
+  MEMBER_HEADER,
   MIN_SIGNUP_AGE,
   PRIVACY_NOTICE_VERSION,
   RegisterSchema,
@@ -338,8 +339,10 @@ export const authRoutes = new Hono<AppEnv>()
     return c.json(toMe(c.var.user!));
   })
   .patch('/me', requireUser, async (c) => {
-    const body = await parseBody(c, UpdateProfileSchema);
     const me = c.var.user!;
+    // A change named for the member whose page made it is not another's, who signed in in this browser since.
+    if ((c.req.header(MEMBER_HEADER) ?? me.id) !== me.id) fail(409, 'account_changed', 'another member is signed in now');
+    const body = await parseBody(c, UpdateProfileSchema);
     const db = c.var.db;
     if (body.nickname && body.nickname.toLowerCase() !== me.nickname.toLowerCase()) {
       const taken = await db.query.users.findFirst({

@@ -1,5 +1,5 @@
 import { PRESENCE_MODES, type PresenceMode, type PresenceState } from '@jc/types';
-import { cx } from '@jc/ui';
+import { cx, radioKeys } from '@jc/ui';
 import { useEffect, useId, useRef, useState, type ReactNode } from 'react';
 import { ApiError } from '../lib/api';
 import { useI18n, type MsgKey } from '../lib/i18n';
@@ -112,7 +112,8 @@ export function PresenceModePicker({ className }: { className?: string }) {
           </span>
         )}
       </div>
-      <div className="flex flex-col gap-0.5" role="radiogroup" aria-labelledby={label} aria-busy={saving ? true : undefined}>
+      {/* The ends hold: the arrows never go from invisible to online, or back, in one step (friends see each). */}
+      <div className="flex flex-col gap-0.5" role="radiogroup" aria-labelledby={label} aria-busy={saving ? true : undefined} onKeyDown={(e) => radioKeys(e, false)}>
         {PRESENCE_MODES.map((m) => {
           const on = mine?.mode === m;
           return (
@@ -122,7 +123,10 @@ export function PresenceModePicker({ className }: { className?: string }) {
               role="radio"
               aria-checked={on}
               aria-describedby={`${label}-${m}`}
-              disabled={!mine || !!saving}
+              tabIndex={on ? 0 : -1}
+              disabled={!mine}
+              // Not `disabled` while saving: that would take the focus from the option just chosen.
+              aria-disabled={saving ? true : undefined}
               onClick={() => void choose(m)}
               className={cx(
                 'jc-tap flex min-h-11 items-start gap-2.5 rounded-md px-2.5 py-2 text-left disabled:cursor-default',

@@ -1,31 +1,32 @@
 import { handLabelKey, NICKNAME_RE, passwordOk, type HandDetailDto, type HandSummaryDto, type LedgerEntryDto, type MeDto, type MyCommentDto, type PostListItemDto, type StatsDto } from '@jc/types';
 import { Badge, Button, buttonClass, Empty, Field, Figure, formatChips, formatDate, inHoleOrder, Input, MedalIcon, Modal, Panel, PencilIcon, PlayingCard, Stat, Tabs, UserIcon, type ThemeId } from '@jc/ui';
-import { useCallback, useEffect, useMemo, useState, type FormEvent, type ReactNode } from 'react';
+import { useCallback, useContext, useEffect, useMemo, useState, type FormEvent, type ReactNode } from 'react';
+import { flushSync } from 'react-dom';
 import { Link, useLocation, useNavigate, useParams, useSearchParams } from 'react-router';
 import { BadgeShelf } from '../academy/Badges';
-import { useTr } from '../academy/content';
+import { l, useTr } from '../academy/content';
 import { lessonLinksFor } from '../academy/handLinks';
 import { useBadges } from '../academy/sync';
 import { ChallengesCard } from '../components/Challenges';
 import { HandNotePanel, HandRow } from '../components/HandNotes';
 import { MemberName } from '../components/MemberName';
 import { PasswordInput, PasswordMatch, PasswordRules } from '../components/PasswordFields';
-import { MoreStats, PositionBb100, PositionTable, RatioStat, StatDefinitions, StatsPeriodChoice, StatsTrend, usePeriodStats, type StatsPeriod } from '../components/PlayStats';
+import { EVERY_HAND, MoreStats, PositionBb100, PositionTable, RatioStat, StatDefinitions, StatsFilter, StatsTrend, usePeriodStats, type StatsView } from '../components/PlayStats';
 import { NotificationSettings } from '../components/NotificationSettings';
 import { PresenceLabel, PresenceModePicker } from '../components/Presence';
 import { ReferralCard } from '../components/Referral';
 import { RefillCard } from '../components/Refill';
-import { ReportModal, type ReportSubject } from '../components/Social';
+import { ReportModal, ResultLine, type ReportSubject, type Result } from '../components/Social';
 import { HandReplay } from '../game/HandReplay';
 import { oddsRatio, potOddsFor } from '../game/potOdds';
 import { spokenAmounts } from '../game/replay';
 import { api, ApiError } from '../lib/api';
-import { useAuth } from '../lib/auth';
+import { ShellSignOut, useAuth } from '../lib/auth';
 import { useAmounts } from '../lib/amount';
 import { useI18n, type MsgKey } from '../lib/i18n';
 import { useMyPresence } from '../lib/presence';
 import { coalesced, onRealtimeResync, useRealtime } from '../lib/realtime';
-import { isGone, LoadFailed } from '../components/Loading';
+import { isGone, Loading, LoadFailed } from '../components/Loading';
 import { useBack } from '../lib/back';
 import { useKeptScroll } from '../lib/scroll';
 
@@ -51,9 +52,10 @@ function useLoad<T>(path: string) {
   return { data, error, gone, reload, set: setData };
 }
 
-/** Under a section whose list could not load (and none is shown): says so, with a retry. */
-function Failed({ x }: { x: { data: unknown; error: boolean; reload: () => Promise<void> } }) {
-  return x.error && x.data === null ? <LoadFailed className="py-6" onRetry={() => void x.reload()} /> : null;
+/** In place of a list that is not there yet: that it is being read, or that it could not be, with a retry. */
+function Waiting({ x }: { x: { data: unknown; error: boolean; reload: () => Promise<void> } }) {
+  if (x.data !== null) return null;
+  return x.error ? <LoadFailed className="py-6" onRetry={() => void x.reload()} /> : <Loading className="py-6" />;
 }
 
 function signed(n: number) {
@@ -82,18 +84,26 @@ function TabPanel({ tab, k, children }: { tab: MeTab; k: MeTab; children: ReactN
   );
 }
 
-/** The history's statistics over one period: every figure from the same route, counted the same way. */
-function PeriodStats({ ps }: { ps: StatsDto }) {
+/**
+ * The history's statistics over one view: every figure from the same route, counted the same way. A tournament's hands
+ * show no chip amounts: tournament chips never touch the wallet.
+ */
+function PeriodStats({ ps, view }: { ps: StatsDto; view: StatsView }) {
   const { t } = useI18n();
+  const chips = view.scope === 'cash';
   return (
-    <div className="grid grid-cols-2 gap-3 md:grid-cols-3" data-testid="stats" data-days={ps.days ?? 'all'}>
+    <div className="grid grid-cols-2 gap-3 md:grid-cols-3" data-testid="stats" data-days={ps.days ?? 'all'} data-scope={view.scope} data-blind={view.blind ?? 'all'}>
       <Stat label={t('me.handsPlayed')} value={formatChips(ps.handsPlayed)} />
       <Stat label={t('me.handsWon')} value={formatChips(ps.handsWon)} sub={`${t('me.winRate')} ${ps.winRate === null ? '—' : `${ps.winRate}%`}`} />
-      <Stat label={t('me.totalWon')} value={formatChips(ps.totalWon)} sub={t('me.totalWonHint')} />
-      <Stat label={t('me.net')} value={<span className={ps.netChips >= 0 ? 'text-[#9fd8b6]' : 'text-[#f0a0a2]'}><Figure>{signed(ps.netChips)}</Figure></span>} />
-      <Stat label={t('me.largestPot')} value={formatChips(ps.largestPot)} sub={t('me.largestPotHint')} />
-      <Stat label={t('me.avgPot')} value={ps.avgPot === null ? '—' : formatChips(ps.avgPot)} sub={t('me.avgPotHint')} />
-      <Stat label={t('me.biggestWin')} value={formatChips(ps.biggestWin)} sub={t('me.biggestWinHint')} />
+      {chips && (
+        <>
+          <Stat label={t('me.totalWon')} value={formatChips(ps.totalWon)} sub={t('me.totalWonHint')} />
+          <Stat label={t('me.net')} value={<span className={ps.netChips >= 0 ? 'text-[#9fd8b6]' : 'text-[#f0a0a2]'}><Figure>{signed(ps.netChips)}</Figure></span>} />
+          <Stat label={t('me.largestPot')} value={formatChips(ps.largestPot)} sub={t('me.largestPotHint')} />
+          <Stat label={t('me.avgPot')} value={ps.avgPot === null ? '—' : formatChips(ps.avgPot)} sub={t('me.avgPotHint')} />
+          <Stat label={t('me.biggestWin')} value={formatChips(ps.biggestWin)} sub={t('me.biggestWinHint')} />
+        </>
+      )}
       <RatioStat label="VPIP" ratio={ps.vpip} hint={t('me.vpipHint')} testid="stats-vpip" />
       <RatioStat label="PFR" ratio={ps.pfr} hint={t('me.pfrHint')} testid="stats-pfr" />
       <RatioStat label={t('me.raiseShare')} ratio={ps.raiseShare} hint={t('me.raiseShareHint')} testid="stats-raise-share" />
@@ -116,7 +126,7 @@ function PeriodStats({ ps }: { ps: StatsDto }) {
         )}
       </div>
       <div className="col-span-2 md:col-span-3">
-        <PositionTable positions={ps.positions} />
+        <PositionTable positions={ps.positions} chips={chips} />
       </div>
       <div className="col-span-2 md:col-span-3">
         <PositionBb100 positions={ps.positions} />
@@ -130,9 +140,9 @@ export function MePage() {
   const { me, setMe, logout } = useAuth();
   const nav = useNavigate();
   const stats = useLoad<StatsDto>('/api/me/stats');
-  // The history's statistics, over the period chosen there (the figures above the tabs stay those of every hand).
-  const [period, setPeriod] = useState<StatsPeriod>('all');
-  const view = usePeriodStats(stats.data, period);
+  // The history's statistics, over the hands chosen there (the figures above the tabs stay those of every cash hand).
+  const [view, setView] = useState<StatsView>(EVERY_HAND);
+  const period = usePeriodStats(stats.data, view);
   const badgeCount = useBadges().length;
   const mine = useMyPresence();
   const hands = useLoad<HandSummaryDto[]>('/api/me/hands?limit=15');
@@ -147,9 +157,11 @@ export function MePage() {
   const sessions = useLoad<{ id: string; createdAt: number; lastSeenAt: number; userAgent: string | null; current: boolean }[]>('/api/auth/me/sessions');
   const [nickname, setNickname] = useState(me?.nickname ?? '');
   const [avatarUrl, setAvatarUrl] = useState(me?.avatarUrl ?? '');
-  const [profileMsg, setProfileMsg] = useState<string | null>(null);
+  const [profileMsg, setProfileMsg] = useState<Result | null>(null);
   const [pw, setPw] = useState({ current: '', next: '', confirm: '' });
-  const [pwMsg, setPwMsg] = useState<string | null>(null);
+  const [pwMsg, setPwMsg] = useState<Result | null>(null);
+  const [revokeErr, setRevokeErr] = useState<string | null>(null);
+  const out = useContext(ShellSignOut)!;
   const [deleting, setDeleting] = useState(false);
   const [delPw, setDelPw] = useState('');
   const [delErr, setDelErr] = useState<string | null>(null);
@@ -158,6 +170,8 @@ export function MePage() {
   // The tab is in the address (`?tab=`; none for the dashboard), so a link, a reload and the back button open the same one.
   const [params, setParams] = useSearchParams();
   const tab = ME_TABS.find((k) => k === params.get('tab')) ?? 'dashboard';
+  const { pathname, search } = useLocation();
+  const here = { from: pathname + search };
   const choose = (k: MeTab) =>
     setParams(
       (p) => {
@@ -178,11 +192,11 @@ export function MePage() {
       const body: Record<string, unknown> = {};
       if (nickname !== me!.nickname) body.nickname = nickname;
       if ((avatarUrl || null) !== me!.avatarUrl) body.avatarUrl = avatarUrl || null;
-      const updated = await api<MeDto>('/api/auth/me', { method: 'PATCH', body });
+      const updated = await api<MeDto>('/api/auth/me', { method: 'PATCH', body, member: me!.id });
       setMe(updated);
-      setProfileMsg(t('me.saved'));
+      setProfileMsg({ ok: true, text: t('me.saved') });
     } catch (x) {
-      setProfileMsg(err(x instanceof ApiError ? x.code : null));
+      setProfileMsg({ ok: false, text: err(x instanceof ApiError ? x.code : null) });
     }
   }
   async function changePassword(e: FormEvent) {
@@ -191,17 +205,28 @@ export function MePage() {
     try {
       await api('/api/auth/me/password', { body: { currentPassword: pw.current, newPassword: pw.next } });
       setPw({ current: '', next: '', confirm: '' });
-      setPwMsg(t('me.saved'));
+      setPwMsg({ ok: true, text: t('me.saved') });
       void sessions.reload();
     } catch (x) {
-      setPwMsg(err(x instanceof ApiError ? x.code : null));
+      setPwMsg({ ok: false, text: err(x instanceof ApiError ? x.code : null) });
     }
+  }
+  async function revoke(id: string) {
+    setRevokeErr(null);
+    try {
+      await api(`/api/auth/me/sessions/${id}`, { method: 'DELETE' });
+      sessions.set((l) => l && l.filter((x) => x.id !== id));
+    } catch (x) {
+      setRevokeErr(t('me.revokeFailed', { reason: err(x instanceof ApiError ? x.code : null) }));
+    }
+    void sessions.reload();
   }
   async function deleteAccount() {
     setDelErr(null);
     try {
       await api('/api/auth/me/delete', { body: { password: delPw } });
-      await logout().catch(() => undefined);
+      // Whatever the sign-out answers: the account is gone, and this page with it.
+      await logout().catch(() => flushSync(() => setMe(null)));
       nav('/login', { replace: true });
     } catch (x) {
       setDelErr(err(x instanceof ApiError ? x.code : null));
@@ -256,7 +281,7 @@ export function MePage() {
         </div>
         {/* A phone puts the two under what they act on, side by side and as wide as the card; a wider screen at its end. */}
         <div className="grid w-full grid-cols-2 gap-2 sm:flex sm:w-auto sm:shrink-0">
-          <Link to={`/players/${me.id}`} className={buttonClass('subtle', 'md', 'min-h-11')} data-testid="me-card">
+          <Link to={`/players/${me.id}`} state={here} className={buttonClass('subtle', 'md', 'min-h-11')} data-testid="me-card">
             <UserIcon className="size-4" aria-hidden />
             {t('me.viewProfile')}
           </Link>
@@ -311,7 +336,7 @@ export function MePage() {
         <div className="grid grid-cols-1 gap-6 lg:grid-cols-2">
           <Panel title={t('me.ledger')}>
             {ledger.data && ledger.data.length === 0 && <Empty>{t('me.none')}</Empty>}
-            <Failed x={ledger} />
+            <Waiting x={ledger} />
             <ul className="divide-y divide-white/5" data-testid="ledger">
               {ledger.data?.map((l) => (
                 <li key={l.id} className="flex items-center justify-between gap-3 py-2.5 text-sm">
@@ -337,27 +362,30 @@ export function MePage() {
         <Panel title={t('me.stats')}>
           {st ? (
             <div className="flex flex-col gap-3">
-              <StatsPeriodChoice value={period} onChange={setPeriod} />
-              {view.data ? (
-                <PeriodStats ps={view.data} />
-              ) : view.failed ? (
-                <Empty>{view.failed}</Empty>
+              <StatsFilter all={st} shown={period.data} value={view} onChange={setView} />
+              {period.data ? (
+                <PeriodStats ps={period.data} view={view} />
+              ) : period.failed ? (
+                <LoadFailed className="py-6" text={period.failed} onRetry={period.retry} testId="stats-failed" />
               ) : (
                 <div className="h-40 animate-pulse rounded-xl bg-ink-850/80" data-testid="stats-loading" />
               )}
-              <StatsTrend period={period} />
+              <StatsTrend view={view} />
               <StatDefinitions />
             </div>
-          ) : stats.error ? (
-            <Failed x={stats} />
           ) : (
-            <Empty>{t('common.loading')}</Empty>
+            <Waiting x={stats} />
           )}
         </Panel>
 
-        <Panel title={t('me.recent')} actions={<Link to="/me/hands" className={panelLink} data-testid="me-all-hands">{t('me.allHands')} →</Link>}>
+        <Panel title={t('me.recent')} actions={
+            <span className="flex flex-wrap justify-end gap-x-4">
+              <Link to="/me/sessions" className={panelLink} data-testid="me-play-sessions">{t('me.playSessions')} →</Link>
+              <Link to="/me/hands" className={panelLink} data-testid="me-all-hands">{t('me.allHands')} →</Link>
+            </span>
+          }>
           {hands.data && hands.data.length === 0 && <Empty>{t('me.none')}</Empty>}
-          <Failed x={hands} />
+          <Waiting x={hands} />
           <ul className="divide-y divide-white/5">
             {hands.data?.map((h) => (
               <HandRow key={h.id} hand={h} onChange={(n) => hands.set(hands.data!.map((x) => (x.id === n.id ? n : x)))} />
@@ -368,23 +396,23 @@ export function MePage() {
 
       <TabPanel tab={tab} k="activity">
         <div className="grid grid-cols-1 gap-6 lg:grid-cols-2">
-          <Panel title={t('me.myPosts')} actions={<Link to="/board/write" className={panelLink}>{t('board.write')}</Link>}>
+          <Panel title={t('me.myPosts')} actions={<Link to="/board/write" state={here} className={panelLink}>{t('board.write')}</Link>}>
             {myPosts.data && myPosts.data.length === 0 && <Empty>{t('me.none')}</Empty>}
-            <Failed x={myPosts} />
+            <Waiting x={myPosts} />
             <ul className="divide-y divide-white/5" data-testid="my-posts">
               {myPosts.data?.map((p) => (
                 <li key={p.id} className="flex items-center gap-3 py-2.5 text-sm">
                   <Link to={`/board/${p.id}`} className="min-w-0 flex-1 truncate hover:text-gold-300">{p.title}</Link>
                   {p.commentCount > 0 && <span className="text-xs text-gold-400">[{p.commentCount}]</span>}
                   <span className="shrink-0 text-xs text-ink-400">{formatDate(p.createdAt, locale)}</span>
-                  <Link to={`/board/${p.id}/edit`} className="jc-tap -my-2.5 inline-flex min-h-10 min-w-10 shrink-0 items-center justify-center text-xs text-gold-300">{t('board.edit')}</Link>
+                  <Link to={`/board/${p.id}/edit`} state={here} className="jc-tap -my-2.5 inline-flex min-h-10 min-w-10 shrink-0 items-center justify-center text-xs text-gold-300">{t('board.edit')}</Link>
                 </li>
               ))}
             </ul>
           </Panel>
           <Panel title={t('me.myComments')}>
             {myComments.data && myComments.data.length === 0 && <Empty>{t('me.none')}</Empty>}
-            <Failed x={myComments} />
+            <Waiting x={myComments} />
             <ul className="divide-y divide-white/5" data-testid="my-comments">
               {myComments.data?.map((c) => (
                 <li key={c.id} className="py-2.5 text-sm">
@@ -405,7 +433,7 @@ export function MePage() {
                 {(id) => <Input id={id} value={nickname} maxLength={16} onChange={(e) => setNickname(e.target.value.trim())} />}
               </Field>
               <Field label={t('me.avatarUrl')}>{(id) => <Input id={id} value={avatarUrl} placeholder="https://" onChange={(e) => setAvatarUrl(e.target.value.trim())} />}</Field>
-              {profileMsg && <p className="text-sm text-gold-300">{profileMsg}</p>}
+              <ResultLine result={profileMsg} />
               <Button type="submit" disabled={!NICKNAME_RE.test(nickname)}>
                 {t('common.save')}
               </Button>
@@ -420,14 +448,14 @@ export function MePage() {
               <PasswordRules id="me-new-password-rules" value={pw.next} />
               <PasswordInput id="me-confirm-password" placeholder={t('auth.passwordConfirm')} aria-label={t('auth.passwordConfirm')} autoComplete="new-password" maxLength={128} value={pw.confirm} onChange={(e) => setPw({ ...pw, confirm: e.target.value })} aria-describedby="me-confirm-password-match" />
               <PasswordMatch id="me-confirm-password-match" password={pw.next} confirm={pw.confirm} />
-              {pwMsg && <p className="text-sm text-gold-300">{pwMsg}</p>}
+              <ResultLine result={pwMsg} />
               <Button type="submit" variant="outline" disabled={!pw.current || !passwordOk(pw.next) || pw.confirm !== pw.next}>
                 {t('me.changePassword')}
               </Button>
             </form>
             <div className="jc-divider my-5" />
             <h3 className="mb-2 text-sm font-semibold">{t('me.sessions')}</h3>
-            <Failed x={sessions} />
+            <Waiting x={sessions} />
             {/* Ruled rows inside the panel, not a box per device. */}
             <ul className="flex flex-col divide-y divide-line">
               {sessions.data?.map((ss) => (
@@ -441,25 +469,17 @@ export function MePage() {
                     <div className="mt-0.5 text-ink-400">{formatDate(ss.lastSeenAt, locale)}</div>
                   </div>
                   {!ss.current && (
-                    <button className="jc-tap -my-2 inline-flex min-h-10 shrink-0 items-center px-1 text-gold-300 hover:underline" onClick={async () => { await api(`/api/auth/me/sessions/${ss.id}`, { method: 'DELETE' }); void sessions.reload(); }}>
+                    <button className="jc-tap -my-2 inline-flex min-h-10 shrink-0 items-center px-1 text-gold-300 hover:underline" onClick={() => void revoke(ss.id)}>
                       {t('me.revoke')}
                     </button>
                   )}
                 </li>
               ))}
             </ul>
+            {revokeErr && <p className="mt-2 text-sm text-danger" role="alert">{revokeErr}</p>}
             <div className="jc-divider my-5" />
             <div className="flex flex-wrap gap-2">
-              <Button
-                variant="outline"
-                size="sm"
-                className="min-h-10"
-                onClick={async () => {
-                  await logout();
-                  nav('/login', { replace: true });
-                }}
-                data-testid="me-logout"
-              >
+              <Button variant="outline" size="sm" className="min-h-10" onClick={() => void out.signOut()} loading={out.busy} data-testid="me-logout">
                 {t('nav.logout')}
               </Button>
               <Button variant="danger" size="sm" className="min-h-10" onClick={() => setDeleting(true)}>
@@ -491,17 +511,22 @@ export function MePage() {
       >
         <p className="mb-3 text-sm text-ink-200">{t('me.deleteConfirm')}</p>
         <PasswordInput value={delPw} onChange={(e) => setDelPw(e.target.value)} autoComplete="current-password" aria-label={t('auth.password')} />
-        {delErr && <p className="mt-2 text-sm text-danger">{delErr}</p>}
+        {delErr && <p className="mt-2 text-sm text-danger" role="alert">{delErr}</p>}
       </Modal>
     </div>
   );
 }
 
+// Another hand opened in place starts the page anew: nothing of the hand before is shown as it.
 export function HandDetailPage() {
   const { id = '' } = useParams();
+  return <HandDetail key={id} id={id} />;
+}
+
+function HandDetail({ id }: { id: string }) {
   const { t, locale } = useI18n();
-  // Back to the list it was opened from (with its filters), or My Page's play history; a lesson opened from here comes back here.
-  const back = useBack(/^\/me(\/hands)?(\?|$)/, '/me?tab=history');
+  // Back to the list it was opened from (with its filters), the session report, or My Page's play history; a lesson opened from here comes back here.
+  const back = useBack(/^\/me(\/hands|\/sessions\/[^/?]+)?(\?|$)/, '/me?tab=history');
   const here = useLocation().pathname;
   const { data, error, gone, reload } = useLoad<HandDetailDto>(`/api/me/hands/${encodeURIComponent(id)}`);
   const tr = useTr();
@@ -512,6 +537,7 @@ export function HandDetailPage() {
   if (!data) return error ? <LoadFailed onRetry={() => void reload()} /> : <Empty>{t('common.loading')}</Empty>;
   const name = (seat: number) => data.players.find((p) => p.seatIndex === seat)?.nickname ?? `#${seat + 1}`;
   const links = lessonLinksFor(data);
+  const hero = data.players.find((p) => p.isYou)?.seatIndex ?? null;
   const odds = potOddsFor(data);
   const said = spokenAmounts(data.actions);
   const actionText = (type: string) => (['post-sb', 'post-bb', 'timeout-fold', 'timeout-check'].includes(type) ? t(`replay.${type}` as MsgKey) : t(`action.${type}` as MsgKey));
@@ -520,7 +546,7 @@ export function HandDetailPage() {
       <div className="flex items-center justify-between">
         <h1 className="text-xl font-bold text-ivory">{t('replay.title', { n: data.handNumber })}</h1>
         <Link to={back.to} onClick={back.onClick} className="jc-tap shrink-0 py-2 text-sm text-gold-300 hover:underline" data-testid="hand-back">
-          ← {back.from?.startsWith('/me/hands') ? t('hands.title') : t('nav.me')}
+          ← {back.from?.startsWith('/me/hands') ? t('hands.title') : back.from?.startsWith('/me/sessions/') ? t('me.sessionReport') : t('nav.me')}
         </Link>
       </div>
       <Panel
@@ -533,8 +559,13 @@ export function HandDetailPage() {
       >
         {/* Phones give the replay the panel's padding too: the table needs the width more than the frame does. */}
         <div className="-mx-4 sm:mx-0">
-          <HandReplay hand={data} heroSeat={data.players.find((p) => p.isYou)?.seatIndex ?? null} review />
+          <HandReplay hand={data} heroSeat={hero} review />
         </div>
+        {hero !== null && data.actions.some((a) => a.seatIndex === hero && !a.type.startsWith('post-')) && (
+          <Link to={`/academy/gto/mine/${encodeURIComponent(data.id)}`} state={{ from: here }} className={buttonClass('outline', 'md', 'mt-3 min-h-11 w-full sm:w-auto')} data-testid="hand-practise">
+            {tr(l('이 핸드의 결정 다시 풀기', 'Decide this hand again'))}
+          </Link>
+        )}
       </Panel>
       <HandNotePanel key={data.id} handId={data.id} initial={data.note} />
       {links.length > 0 && (

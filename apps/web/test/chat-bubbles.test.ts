@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { addBubble, bubbleText, CHAT_BUBBLE_CHARS, CHAT_BUBBLE_MS, dropBubble, seatBubbles, type ChatBubble } from '../src/game/chatBubbles';
+import { addBubble, bubblePlace, bubbleText, CHAT_BUBBLE_CHARS, CHAT_BUBBLE_MS, dropBubble, seatBubbles, type ChatBubble } from '../src/game/chatBubbles';
 
 /** Table chat as speech bubbles: one per player, once per line, by the writer's seat, and never for a hidden player. */
 const line = (id: string, userId: string, text: string) => ({ id, userId, text });
@@ -59,5 +59,28 @@ describe('chat bubbles', () => {
     expect([...seatBubbles(q, true, new Set(['a']), SEATS).keys()]).toEqual([2]);
     // The writer stood up: the bubble goes with them.
     expect([...seatBubbles(q, true, NONE, [{ seatIndex: 2, userId: 'b' }]).keys()]).toEqual([2]);
+  });
+});
+
+describe('where a bubble lies', () => {
+  const TABLE = { w: 390, h: 560 };
+  const at = (x: number, y = 300, text = 1, table = TABLE) => bubblePlace({ x, y }, table, text);
+
+  it('over the seat, under one along the top', () => {
+    expect(at(195, 300).at).toBe('over-mid');
+    expect(at(195, 60).at).toBe('under-mid');
+  });
+
+  it("from the seat's start or end at a side of the table, never past the table's own", () => {
+    expect(at(60)).toEqual({ at: 'over-start', from: 'max(50% - 60px, min(0px, 50% + 330px - 9.5rem))' });
+    expect(at(330)).toEqual({ at: 'over-end', from: 'max(50% - 60px, min(0px, 50% + 330px - 9.5rem))' });
+  });
+
+  it('by its middle only where its longest line fits on both sides, at the size its text is drawn', () => {
+    expect(at(110).at).toBe('over-mid');
+    expect(at(110, 300, 1.5).at).toBe('over-start');
+    expect(at(280, 300, 1.5).at).toBe('over-end');
+    expect(at(195, 300, 2).at).toBe('over-mid');
+    expect(at(100, 300, 1.5, { w: 320, h: 480 }).at).toBe('over-start');
   });
 });

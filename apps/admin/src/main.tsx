@@ -242,8 +242,17 @@ function Home() {
 }
 
 function Gate() {
-  const { me, loading } = useAdmin();
+  const { t } = useT();
+  const { me, loading, failed } = useAdmin();
   if (loading) return <div className="flex min-h-dvh items-center justify-center"><Spinner className="text-gold-400" /></div>;
+  if (!me && failed) {
+    return (
+      <div role="alert" className="flex min-h-dvh flex-col items-center justify-center gap-4 px-6 text-center text-sm" style={{ background: 'var(--t-bg)' }} data-testid="account-failed">
+        <p className="text-ink-200">{t('pageLoadError')}</p>
+        <Button variant="outline" className="min-h-11" onClick={() => location.reload()} data-testid="account-failed-reload">{t('pageReload')}</Button>
+      </div>
+    );
+  }
   if (!me) return <LoginPage />;
   return <Shell><Outlet /></Shell>;
 }

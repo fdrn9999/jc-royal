@@ -1,16 +1,22 @@
 import type { MeDto } from '@jc/types';
-import { createContext, useCallback, useContext, useEffect, useMemo, useState, type ReactNode } from 'react';
+import { createContext, useCallback, useContext, useEffect, useMemo, useRef, useState, type ReactNode } from 'react';
+import { flushSync } from 'react-dom';
+import { useLocation, useNavigate } from 'react-router';
 import { AccountReads } from './accountReads';
-import { api, ApiError } from './api';
+import { api, ApiError, setAccountListener } from './api';
 import { useI18n } from './i18n';
 import { flushSettings } from './prefs';
 import { coalesced, onRealtime, onRealtimeResync, startRealtime, stopRealtime } from './realtime';
 
 interface AuthCtx {
   me: MeDto | null;
+  /** Not known yet whether anyone is signed in: no read of the account was answered so far. */
   loading: boolean;
+  /** A read of the account failed. While `loading`, the page says so and offers another try. */
+  failed: boolean;
   refresh: () => Promise<void>;
   setMe: (me: MeDto | null) => void;
+  /** Rejects when the server did not sign out: the member still is signed in (`useSignOut` says so). */
   logout: () => Promise<void>;
   /** Switches the UI language and, when signed in, saves it as the account language (mail and system messages use it). */
   chooseLocale: (locale: MeDto['locale']) => void;
@@ -29,6 +35,7 @@ const Ctx = createContext<AuthCtx | null>(null);
 export function AuthProvider({ children }: { children: ReactNode }) {
   const [me, setMe] = useState<MeDto | null>(null);
   const [loading, setLoading] = useState(true);
+  const [failed, setFailed] = useState(false);
   const { setLocale } = useI18n();
   const meId = me?.id;
   const meLocale = me?.locale;
@@ -39,6 +46,27 @@ export function AuthProvider({ children }: { children: ReactNode }) {
     reads.set(next?.id ?? null);
     setMe(next);
   }, [reads]);
+
+  // The language chosen here that the account has not taken yet, and whose choice it is.
+  const chosen = useRef<{ by: string; locale: MeDto['locale'] } | null>(null);
+  // The run of saves under way in this sign-in. The next sign-in starts its own: a save may never be answered.
+  const saving = useRef<object | null>(null);
+  /** Saves it, one save at a time so that the last choice is the last to arrive. One that failed stays to be sent again. */
+  const saveLocale = useCallback(async () => {
+    if (saving.current) return;
+    const run = (saving.current = {});
+    for (let want = chosen.current; want; want = chosen.current) {
+      const next = await api<MeDto>('/api/auth/me', { method: 'PATCH', body: { locale: want.locale }, member: want.by }).catch(() => null);
+      // The sign-in it was made in has ended.
+      if (saving.current !== run) return;
+      // Another one was chosen meanwhile: that one goes too, and this answer changes nothing.
+      if (chosen.current !== want) continue;
+      if (!next) break;
+      chosen.current = null;
+      put(next);
+    }
+    saving.current = null;
+  }, [put]);
 
   const refresh = useCallback(async () => {
     // Read again while the answer came around a save (AccountReads.answer 'again'). A read asked after the last save
@@ -51,22 +79,29 @@ export function AuthProvider({ children }: { children: ReactNode }) {
         if (to === 'again') continue;
         // Keep the same object when nothing changed so effects keyed on `me` stay quiet.
         if (to === 'show') setMe((prev) => (prev && JSON.stringify(prev) === JSON.stringify(next) ? prev : next));
-        return;
+        // The account answers (again): a language it could not take before goes now.
+        if (chosen.current?.by === next.id) void saveLocale();
       } catch (e) {
-        if (!(e instanceof ApiError && e.status === 401)) throw e;
+        // Only a 401 means signed out. Any other failure leaves the account as it was known, or not known yet.
+        if (!(e instanceof ApiError && e.status === 401)) {
+          setFailed(true);
+          throw e;
+        }
         const to = reads.answer(ask, null);
         if (to === 'again') continue;
         if (to === 'show') setMe(null);
-        return;
-      } finally {
-        setLoading(false);
       }
+      setLoading(false);
+      return;
     }
-  }, [reads]);
+  }, [reads, saveLocale]);
 
   useEffect(() => {
-    void refresh();
+    refresh().catch(() => {});
   }, [refresh]);
+
+  // A request this page made for its member was refused, because another is signed in by now.
+  useEffect(() => setAccountListener(() => void refresh().catch(() => {})), [refresh]);
 
   // The balance can change while this tab is in the background (admin grants,
   // another tab), so re-read the account whenever the player comes back.
@@ -100,8 +135,13 @@ export function AuthProvider({ children }: { children: ReactNode }) {
     };
   }, [meId, refresh]);
 
+  // A choice not saved yet ends with the sign-in it was made in, and until then shows before the account's language.
   useEffect(() => {
-    if (me) setLocale(me.locale);
+    saving.current = null;
+    if (chosen.current && chosen.current.by !== meId) chosen.current = null;
+  }, [meId]);
+  useEffect(() => {
+    if (me) setLocale(chosen.current?.locale ?? me.locale);
   }, [me?.locale]); // eslint-disable-line react-hooks/exhaustive-deps
 
   const logout = useCallback(async () => {
@@ -110,24 +150,23 @@ export function AuthProvider({ children }: { children: ReactNode }) {
     // Once signed out (or the sign-in was already gone): pushes stop in this browser and what was shown goes (the server
     // dropped this sign-in's registration with it). A sign-out that failed keeps them: the member is still signed in. A
     // push arriving in between is not shown either: the worker asks the site first.
-    const stopPush = () => Promise.race([import('./push').then((m) => m.pushSignOut()), new Promise((r) => setTimeout(r, 1_500))]).catch(() => {});
-    await api('/api/auth/logout', { body: {} }).catch(async (e: unknown) => {
-      if (e instanceof ApiError && e.status === 401) await stopPush();
-      throw e;
+    await api('/api/auth/logout', { body: {} }).catch((e: unknown) => {
+      if (!(e instanceof ApiError && e.status === 401)) throw e;
     });
-    await stopPush();
-    put(null);
+    await Promise.race([import('./push').then((m) => m.pushSignOut()), new Promise((r) => setTimeout(r, 1_500))]).catch(() => {});
+    // At once: the page left behind asks to sign in and to come back to it (RequireAuth) before the caller goes on to
+    // the sign-in page, which then keeps no page to come back to. Signed out by hand, the next sign-in starts anew.
+    flushSync(() => put(null));
   }, [put]);
 
   const chooseLocale = useCallback(
     (l: MeDto['locale']) => {
       setLocale(l);
-      if (!meId || meLocale === l) return;
-      api<MeDto>('/api/auth/me', { method: 'PATCH', body: { locale: l } })
-        .then(put)
-        .catch(() => {});
+      if (!meId || (!chosen.current && meLocale === l)) return;
+      chosen.current = { by: meId, locale: l };
+      void saveLocale();
     },
-    [setLocale, meId, meLocale, put],
+    [setLocale, meId, meLocale, saveLocale],
   );
 
   const [kept, setKept] = useState<string | null>(null);
@@ -137,8 +176,8 @@ export function AuthProvider({ children }: { children: ReactNode }) {
   }, []);
 
   const value = useMemo(
-    () => ({ me, loading, refresh, setMe: put, logout, chooseLocale, kept, keepSignedOut }),
-    [me, loading, refresh, put, logout, chooseLocale, kept, keepSignedOut],
+    () => ({ me, loading, failed, refresh, setMe: put, logout, chooseLocale, kept, keepSignedOut }),
+    [me, loading, failed, refresh, put, logout, chooseLocale, kept, keepSignedOut],
   );
   return <Ctx.Provider value={value}>{children}</Ctx.Provider>;
 }
@@ -148,3 +187,25 @@ export function useAuth() {
   if (!v) throw new Error('AuthProvider missing');
   return v;
 }
+
+/** Signs out and goes to the sign-in page. `failed`: it did not work, for the page to say until the next try or page. */
+export function useSignOut() {
+  const { logout } = useAuth();
+  const nav = useNavigate();
+  const { pathname } = useLocation();
+  const [state, setState] = useState<'busy' | 'failed' | null>(null);
+  useEffect(() => setState((s) => (s === 'failed' ? null : s)), [pathname]);
+  async function signOut() {
+    setState('busy');
+    try {
+      await logout();
+    } catch {
+      return setState('failed');
+    }
+    nav('/login', { replace: true });
+  }
+  return { signOut, busy: state === 'busy', failed: state === 'failed' };
+}
+
+/** The shell's sign-out, for a page with a button of its own: one at a time, said in the header whatever page shows by then. */
+export const ShellSignOut = createContext<ReturnType<typeof useSignOut> | null>(null);

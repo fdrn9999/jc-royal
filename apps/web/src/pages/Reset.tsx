@@ -1,17 +1,20 @@
 import { passwordOk } from '@jc/types';
 import { Button, Field, Input } from '@jc/ui';
 import { useState, type FormEvent } from 'react';
-import { Link, useNavigate, useSearchParams } from 'react-router';
+import { Link, useLocation, useNavigate, useSearchParams } from 'react-router';
 import { AuthLayout } from '../components/AppShell';
 import { PasswordInput, PasswordMatch, PasswordRules } from '../components/PasswordFields';
 import { api, ApiError } from '../lib/api';
+import { useAuth } from '../lib/auth';
 import { useI18n } from '../lib/i18n';
 
 export function ResetPage() {
   const { t, err } = useI18n();
+  const { refresh } = useAuth();
   const [params] = useSearchParams();
   const token = params.get('token');
   const nav = useNavigate();
+  const { state } = useLocation();
   const [email, setEmail] = useState('');
   const [password, setPassword] = useState('');
   const [confirmPw, setConfirmPw] = useState('');
@@ -40,7 +43,10 @@ export function ResetPage() {
     setError(null);
     try {
       await api('/api/auth/password-reset/confirm', { body: { token, newPassword: password } });
-      nav('/login', { replace: true, state: { notice: t('auth.resetDone') } });
+      // The reset ended the member's sign-ins, one in this browser too: known before the sign-in page, which sends
+      // whoever is signed in on to the lobby.
+      await refresh().catch(() => {});
+      nav('/login', { replace: true, state: { ...state, reset: true } });
     } catch (x) {
       setError(err(x instanceof ApiError ? x.code : null));
     } finally {
@@ -79,7 +85,7 @@ export function ResetPage() {
           {devToken && (
             <p className="rounded-lg border border-gold-500/30 bg-gold-500/5 px-3 py-2 text-xs text-gold-300">
               {t('auth.resetDevToken')}{' '}
-              <Link className="underline" to={`/reset?token=${encodeURIComponent(devToken)}`}>
+              <Link className="underline" state={state} to={`/reset?token=${encodeURIComponent(devToken)}`}>
                 /reset?token=…
               </Link>
             </p>
@@ -88,7 +94,7 @@ export function ResetPage() {
           <Button type="submit" size="lg" loading={busy}>
             {t('auth.resetRequest')}
           </Button>
-          <Link to="/login" className="text-center text-sm text-ink-300 hover:text-ivory">
+          <Link to="/login" state={state} className="text-center text-sm text-ink-300 hover:text-ivory">
             {t('nav.login')}
           </Link>
         </form>

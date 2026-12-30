@@ -14,7 +14,7 @@ import type { RevealSpot } from './reveal';
 import { useI18n, type MsgKey } from '../lib/i18n';
 import { serverNow, useClockSkew } from '../lib/service';
 import { ReactionBubble, type SeatReaction } from './Reactions';
-import type { ChatBubble } from './chatBubbles';
+import type { BubblePlace, ChatBubble } from './chatBubbles';
 
 /**
  * The turn's clock: a bar along the bottom edge of the acting seat's plate, run by one CSS animation (styles.css
@@ -200,11 +200,11 @@ export interface SeatProps {
   reaction?: SeatReaction | null;
   /**
    * The chat line this player just wrote, as a speech bubble by the seat while it shows (chatBubbles.ts). Plain text
-   * only, two lines at most. `chatAt`: where it lies, so it stays inside the table: over the seat or under it (a seat
-   * along the top), from its start, its middle or its end (a seat at an edge).
+   * only, two lines at most. `chatAt`, `chatFrom`: where it lies, so it stays inside the table (bubblePlace).
    */
   chat?: ChatBubble | null;
-  chatAt?: `${'over' | 'under'}-${'start' | 'mid' | 'end'}`;
+  chatAt?: BubblePlace['at'];
+  chatFrom?: BubblePlace['from'];
   /** Said in the status line in place of the rest (my turn's label on a phone upright, where the stack keeps no line). */
   turnNote?: ReactNode;
   /**
@@ -575,8 +575,9 @@ function SeatPlace(p: SeatProps) {
             'jc-chat-bubble pointer-events-none absolute z-30 w-max max-w-[9.5rem] rounded-xl border border-black/20 bg-ivory px-2 py-1 text-left text-[11px] font-medium leading-snug text-ink-950 shadow-lg',
             // (Clear of the buttons that show my cards, which lie over them, and never faded with a folded hand.)
             p.chatAt?.startsWith('under') ? 'top-full mt-0.5' : p.onShow && !p.showOver ? 'bottom-full mb-8' : 'bottom-full mb-0.5',
-            p.chatAt?.endsWith('start') ? 'left-0' : p.chatAt?.endsWith('end') ? 'right-0' : 'left-1/2 -translate-x-1/2',
+            p.chatAt?.endsWith('start') ? 'origin-left' : p.chatAt?.endsWith('end') ? 'origin-right' : 'left-1/2 -translate-x-1/2',
           )}
+          style={p.chatAt?.endsWith('start') ? { left: p.chatFrom } : p.chatAt?.endsWith('end') ? { right: p.chatFrom } : undefined}
           data-testid={`chat-bubble-${s.seatIndex}`}
           data-at={p.chatAt}
         >
