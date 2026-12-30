@@ -740,7 +740,9 @@ describe('staging: real hands', () => {
       if (after.seats.some((x) => x.state === 'allin')) kinds.add('allin');
       if (cues.some((c) => c.cue.kind === 'showdown') && cues.some((c) => c.cue.kind === 'street')) kinds.add('runout');
     };
-    for (let hand = 0; hand < 80; hand++) {
+    // The decks are the engine's own, so chance decides what a hand brings: past the 80, on until each kind was seen.
+    const every = ['action:fold', 'action:call', 'action:raise', 'street', 'showdown', 'payout', 'multi-payout', 'allin', 'runout', 'returned', 'knock'];
+    for (let hand = 0; hand < 80 || (hand < 400 && !every.every((k) => kinds.has(k))); hand++) {
       for (let guard = 0; guard < 200 && !s.settled; guard++) {
         const from = s.cues.length ? s.cues[s.cues.length - 1]!.id : 0;
         if (s.isHeroTurn()) {
@@ -766,7 +768,7 @@ describe('staging: real hands', () => {
       s.consumeCues(Number.MAX_SAFE_INTEGER);
     }
     expect(seen).toBeGreaterThan(200);
-    expect([...kinds]).toEqual(expect.arrayContaining(['action:fold', 'action:call', 'action:raise', 'street', 'showdown', 'payout', 'multi-payout', 'allin', 'runout', 'returned', 'knock']));
+    expect([...kinds]).toEqual(expect.arrayContaining(every));
   });
 });
 
