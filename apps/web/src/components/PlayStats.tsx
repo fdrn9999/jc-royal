@@ -4,6 +4,7 @@ import { useEffect, useState, type ReactNode } from 'react';
 import { api, ApiError } from '../lib/api';
 import { useI18n, type MsgKey } from '../lib/i18n';
 import { Choice } from './Choice';
+import { LoadFailed } from './Loading';
 
 const DAY = 86_400_000;
 export const POS = 'text-[#9fd8b6]';
@@ -298,11 +299,14 @@ const zone = () => -new Date().getTimezoneOffset();
 /**
  * The figures of a view, from the one statistics route: those of every cash hand are the ones the page already read; any
  * other view is read again with its query, by the same counting. An answer does not say which view it is of, so it is
- * kept with the query it answers and shown for no other. `failed` says why it could not be read.
+ * kept with the query it answers and shown for no other. `failed` says why it could not be read, and `retry` reads it
+ * once more.
  */
-export function usePeriodStats(all: StatsDto | null, view: StatsView): { data: StatsDto | null; failed: string | null } {
+export function usePeriodStats(all: StatsDto | null, view: StatsView): { data: StatsDto | null; failed: string | null; retry: () => void } {
   const { t, err } = useI18n();
   const [answer, setAnswer] = useState<{ q: string; data: StatsDto | null; failed: string | null } | null>(null);
+  const [attempt, setAttempt] = useState(0);
+  const retry = () => setAttempt((n) => n + 1);
   const q = statsQuery(view, zone());
   useEffect(() => {
     if (!q) return;
@@ -314,9 +318,9 @@ export function usePeriodStats(all: StatsDto | null, view: StatsView): { data: S
     return () => {
       live = false;
     };
-  }, [q]); // eslint-disable-line react-hooks/exhaustive-deps
-  if (!q) return { data: all, failed: null };
-  return answer?.q === q ? answer : { data: null, failed: null };
+  }, [q, attempt]); // eslint-disable-line react-hooks/exhaustive-deps
+  if (!q) return { data: all, failed: null, retry };
+  return answer?.q === q ? { data: answer.data, failed: answer.failed, retry } : { data: null, failed: null, retry };
 }
 
 function FilterRow({ label, testid, children }: { label: string; testid: string; children: ReactNode }) {
@@ -449,6 +453,7 @@ export function StatsTrend({ view }: { view: StatsView }) {
   const metric = !chips && picked === 'net' ? 'hands' : picked;
   const [answer, setAnswer] = useState<{ q: string; data: StatsTrendDto } | null>(null);
   const [failed, setFailed] = useState(false);
+  const [attempt, setAttempt] = useState(0);
   const [sel, setSel] = useState<number | null>(null);
   const tz = zone();
   const q = statsQuery({ ...view, period: days }, tz);
@@ -463,7 +468,7 @@ export function StatsTrend({ view }: { view: StatsView }) {
     return () => {
       live = false;
     };
-  }, [q]);
+  }, [q, attempt]);
 
   const shown = answer?.q === q ? answer.data : null;
   // Every day of the period, oldest first, the days without hands at zero.
@@ -535,7 +540,7 @@ export function StatsTrend({ view }: { view: StatsView }) {
         </div>
       )}
       {failed ? (
-        <div className="mt-3 text-sm text-ink-400">{t('common.error')}</div>
+        <LoadFailed className="mt-3 py-6" onRetry={() => setAttempt((n) => n + 1)} testId="trend-failed" />
       ) : !shown ? (
         <div className="mt-3 h-36 animate-pulse rounded-lg bg-white/5 sm:h-40" />
       ) : hands === 0 ? (

@@ -1,7 +1,8 @@
-import { Button, Logo, Spinner } from '@jc/ui';
-import { useEffect } from 'react';
+import { Button, Logo } from '@jc/ui';
+import { useCallback, useEffect, useState } from 'react';
 import { Link } from 'react-router';
 import { LangToggle, LegalLinks } from '../components/AppShell';
+import { Loading, LoadFailed } from '../components/Loading';
 import { useAuth } from '../lib/auth';
 import { useI18n } from '../lib/i18n';
 import { refreshService, serverNow, useService, when } from '../lib/service';
@@ -37,9 +38,12 @@ export function MaintenancePage() {
   const { t, locale } = useI18n();
   const { me } = useAuth();
   const c = COPY[locale];
+  // The last read failed: said only while there is nothing older to show.
+  const [failed, setFailed] = useState(false);
+  const read = useCallback((anew = false) => void refreshService(undefined, anew).then((ok) => setFailed(!ok)), []);
   useEffect(() => {
     const tick = () => {
-      if (document.visibilityState === 'visible') refreshService();
+      if (document.visibilityState === 'visible') read();
     };
     tick();
     const h = setInterval(tick, 30_000);
@@ -48,7 +52,7 @@ export function MaintenancePage() {
       clearInterval(h);
       document.removeEventListener('visibilitychange', tick);
     };
-  }, []);
+  }, [read]);
   const now = serverNow();
   const m = st?.maintenance && st.maintenance.endsAt > now ? st.maintenance : null;
   const active = !!m && m.startsAt <= now;
@@ -62,34 +66,48 @@ export function MaintenancePage() {
         <div className="flex justify-center">
           <Logo size={88} />
         </div>
-        <section className="jc-panel mt-6 p-6" data-testid="maintenance-page" aria-live="polite">
+        <section className="jc-panel mt-6 p-6" data-testid="maintenance-page">
           <h1 className="text-lg font-bold">{c.title}</h1>
-          {!st ? (
-            <Spinner className="mt-4 text-gold-400" />
-          ) : !m ? (
-            <p className="mt-3 text-sm text-ink-200" data-testid="maintenance-none">
-              {c.none}
-            </p>
-          ) : (
-            <>
-              <p className="mt-3 font-semibold text-gold-300" data-testid="maintenance-state">
-                {active ? c.active : c.scheduled}
+          {/* Beside the live part, not in it: the alert is read out by itself. */}
+          {!st &&
+            (failed ? (
+              <LoadFailed
+                className="pt-6"
+                onRetry={() => {
+                  setFailed(false);
+                  read(true);
+                }}
+                testId="maintenance-failed"
+              />
+            ) : (
+              <Loading className="pt-6" />
+            ))}
+          <div aria-live="polite">
+            {!st ? null : !m ? (
+              <p className="mt-3 text-sm text-ink-200" data-testid="maintenance-none">
+                {c.none}
               </p>
-              <p className="mt-2 text-sm">
-                <span className="text-ink-400">{c.period} </span>
-                <span className="font-mono tabular-nums">
-                  {when(m.startsAt, locale)} – {when(m.endsAt, locale)}
-                </span>
-              </p>
-              {message && <p className="mt-3 whitespace-pre-line text-sm text-ink-100">{message}</p>}
-              <ul className="mt-4 list-disc space-y-1.5 pl-5 text-sm text-ink-200">
-                <li>{c.rules}</li>
-                <li>{c.board}</li>
-                {m.blockLogin && <li>{c.login}</li>}
-                <li>{c.resume}</li>
-              </ul>
-            </>
-          )}
+            ) : (
+              <>
+                <p className="mt-3 font-semibold text-gold-300" data-testid="maintenance-state">
+                  {active ? c.active : c.scheduled}
+                </p>
+                <p className="mt-2 text-sm">
+                  <span className="text-ink-400">{c.period} </span>
+                  <span className="font-mono tabular-nums">
+                    {when(m.startsAt, locale)} – {when(m.endsAt, locale)}
+                  </span>
+                </p>
+                {message && <p className="mt-3 whitespace-pre-line text-sm text-ink-100">{message}</p>}
+                <ul className="mt-4 list-disc space-y-1.5 pl-5 text-sm text-ink-200">
+                  <li>{c.rules}</li>
+                  <li>{c.board}</li>
+                  {m.blockLogin && <li>{c.login}</li>}
+                  <li>{c.resume}</li>
+                </ul>
+              </>
+            )}
+          </div>
           <Link to={me ? '/' : '/login'} className="mt-5 block">
             <Button className="w-full">{me ? t('nav.lobby') : t('auth.login')}</Button>
           </Link>
