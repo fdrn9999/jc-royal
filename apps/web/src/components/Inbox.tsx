@@ -27,6 +27,7 @@ import { Link, useNavigate } from 'react-router';
 import { useI18n, type MsgKey } from '../lib/i18n';
 import { fetchInbox, markInboxRead } from '../lib/inbox';
 import { lastOnlineAgo, useMinuteNow } from '../lib/lastOnline';
+import { LoadFailed } from './Loading';
 
 const ko = {
   readAll: '모두 읽음',
@@ -340,7 +341,19 @@ export function BellPanel({ count: notifications, close }: { count: number; clos
       </div>
       <div className="min-h-0 flex-1 overflow-y-auto overscroll-contain">
         {!items ? (
-          <p className="px-3 py-6 text-center text-sm text-ink-400">{failed ? tr('loadFailed') : t('common.loading')}</p>
+          failed ? (
+            <LoadFailed
+              className="px-3 py-6"
+              text={tr('loadFailed')}
+              onRetry={() => {
+                setFailed(false);
+                void load();
+              }}
+              testId="bell-failed"
+            />
+          ) : (
+            <p className="px-3 py-6 text-center text-sm text-ink-400">{t('common.loading')}</p>
+          )
         ) : items.length === 0 ? (
           <p className="px-3 py-6 text-center text-sm text-ink-400">{tr('empty')}</p>
         ) : (

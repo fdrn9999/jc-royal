@@ -25,7 +25,7 @@ import { useAmounts } from '../lib/amount';
 import { useI18n, type MsgKey } from '../lib/i18n';
 import { useMyPresence } from '../lib/presence';
 import { coalesced, onRealtimeResync, useRealtime } from '../lib/realtime';
-import { isGone, LoadFailed } from '../components/Loading';
+import { isGone, Loading, LoadFailed } from '../components/Loading';
 import { useBack } from '../lib/back';
 import { useKeptScroll } from '../lib/scroll';
 
@@ -51,9 +51,10 @@ function useLoad<T>(path: string) {
   return { data, error, gone, reload, set: setData };
 }
 
-/** Under a section whose list could not load (and none is shown): says so, with a retry. */
-function Failed({ x }: { x: { data: unknown; error: boolean; reload: () => Promise<void> } }) {
-  return x.error && x.data === null ? <LoadFailed className="py-6" onRetry={() => void x.reload()} /> : null;
+/** In place of a list that is not there yet: that it is being read, or that it could not be, with a retry. */
+function Waiting({ x }: { x: { data: unknown; error: boolean; reload: () => Promise<void> } }) {
+  if (x.data !== null) return null;
+  return x.error ? <LoadFailed className="py-6" onRetry={() => void x.reload()} /> : <Loading className="py-6" />;
 }
 
 function signed(n: number) {
@@ -319,7 +320,7 @@ export function MePage() {
         <div className="grid grid-cols-1 gap-6 lg:grid-cols-2">
           <Panel title={t('me.ledger')}>
             {ledger.data && ledger.data.length === 0 && <Empty>{t('me.none')}</Empty>}
-            <Failed x={ledger} />
+            <Waiting x={ledger} />
             <ul className="divide-y divide-white/5" data-testid="ledger">
               {ledger.data?.map((l) => (
                 <li key={l.id} className="flex items-center justify-between gap-3 py-2.5 text-sm">
@@ -349,17 +350,15 @@ export function MePage() {
               {period.data ? (
                 <PeriodStats ps={period.data} view={view} />
               ) : period.failed ? (
-                <Empty>{period.failed}</Empty>
+                <LoadFailed className="py-6" text={period.failed} onRetry={period.retry} testId="stats-failed" />
               ) : (
                 <div className="h-40 animate-pulse rounded-xl bg-ink-850/80" data-testid="stats-loading" />
               )}
               <StatsTrend view={view} />
               <StatDefinitions />
             </div>
-          ) : stats.error ? (
-            <Failed x={stats} />
           ) : (
-            <Empty>{t('common.loading')}</Empty>
+            <Waiting x={stats} />
           )}
         </Panel>
 
@@ -370,7 +369,7 @@ export function MePage() {
             </span>
           }>
           {hands.data && hands.data.length === 0 && <Empty>{t('me.none')}</Empty>}
-          <Failed x={hands} />
+          <Waiting x={hands} />
           <ul className="divide-y divide-white/5">
             {hands.data?.map((h) => (
               <HandRow key={h.id} hand={h} onChange={(n) => hands.set(hands.data!.map((x) => (x.id === n.id ? n : x)))} />
@@ -383,7 +382,7 @@ export function MePage() {
         <div className="grid grid-cols-1 gap-6 lg:grid-cols-2">
           <Panel title={t('me.myPosts')} actions={<Link to="/board/write" className={panelLink}>{t('board.write')}</Link>}>
             {myPosts.data && myPosts.data.length === 0 && <Empty>{t('me.none')}</Empty>}
-            <Failed x={myPosts} />
+            <Waiting x={myPosts} />
             <ul className="divide-y divide-white/5" data-testid="my-posts">
               {myPosts.data?.map((p) => (
                 <li key={p.id} className="flex items-center gap-3 py-2.5 text-sm">
@@ -397,7 +396,7 @@ export function MePage() {
           </Panel>
           <Panel title={t('me.myComments')}>
             {myComments.data && myComments.data.length === 0 && <Empty>{t('me.none')}</Empty>}
-            <Failed x={myComments} />
+            <Waiting x={myComments} />
             <ul className="divide-y divide-white/5" data-testid="my-comments">
               {myComments.data?.map((c) => (
                 <li key={c.id} className="py-2.5 text-sm">
@@ -440,7 +439,7 @@ export function MePage() {
             </form>
             <div className="jc-divider my-5" />
             <h3 className="mb-2 text-sm font-semibold">{t('me.sessions')}</h3>
-            <Failed x={sessions} />
+            <Waiting x={sessions} />
             {/* Ruled rows inside the panel, not a box per device. */}
             <ul className="flex flex-col divide-y divide-line">
               {sessions.data?.map((ss) => (
