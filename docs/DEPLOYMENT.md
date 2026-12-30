@@ -56,6 +56,11 @@ pnpm exec wrangler secret put VAPID_PRIVATE_KEY --env production -c apps/api/wra
 - 개발 환경(`wrangler.jsonc` 최상위 `vars`)에는 `MAIL_FROM`이 없어 메일을 보내지 않는다. 운영이 아니면 인증번호와 재설정 토큰을 응답의 `devCode`·`devToken`으로 받는다. 로컬에서 실제 메일을 시험하려면 `apps/api/.dev.vars`에 `RESEND_API_KEY`와 `MAIL_FROM`을 넣는다(`.dev.vars.example`).
 - 템플릿: `apps/api/src/lib/mail.ts`. 로고는 `apps/web/public/email/logo.png`(사용자 사이트에서 제공)를 쓴다.
 
+**선택 설정(기본 꺼짐)**
+- 둘 다 api Worker의 환경 변수이고 값이 정확히 `'1'`일 때만 켜진다. `wrangler.jsonc`에는 넣지 않았으므로 운영에서는 꺼져 있다. 켜는 것은 오너가 정한다.
+- `MTT_ENABLED`: 멀티 테이블 토너먼트를 만들고 시작할 수 있게 한다(`docs/TOURNAMENT_MTT.md`).
+- `TOURNAMENT_HANDS_ENABLED`: 켠 뒤에 여는 대회의 핸드를 기록한다(`docs/TOURNAMENT.md`).
+
 ## 3. 배포 순서
 
 ```bash
@@ -94,6 +99,12 @@ pnpm exec wrangler deploy --env production -c apps/admin/wrangler.jsonc         
 - **프로필 카드·업적·친구 테이블 알림·시즌 리더보드(feat/platform-reliability, D1 마이그레이션 0042)**: 마이그레이션 → game-worker → api(web 포함). 0042는 `users`에 공개 설정 열 4개(`show_achievements` 기본 1, `show_stats` 기본 0, `share_table` 기본 1, `show_ranking` 기본 1, 모두 NOT NULL)를 더하고, 이미 기록된 핸드와 끝난 토너먼트에서 업적(`user_badges`의 `play:` 배지)을 그 일이 처음 있었던 시각으로 채운다(`INSERT OR IGNORE`, 기존 배지는 그대로). 0042 없이 새 api가 먼저 나가면 Drizzle이 `users`의 모든 열을 이름으로 고르는 조회(회원·관리자 로그인 `query.users.findFirst` 등)가 `no such column`으로 실패한다(코드로 확인, 0042 없는 DB로 돌려 보지는 않음). 그래서 마이그레이션이 반드시 먼저다. 새 game-worker가 먼저 나가면 친구 테이블 알림만 실패해 로그를 남긴다(착석·핸드·원장은 그대로, 업적은 기존 `user_badges` 표라 쓰인다). 채우기는 `hand_players` 전체를 회원별로 한 번 묶어 읽으므로 운영 행 수를 먼저 확인한다(로컬에서 행 수에 따른 시간은 재지 않았다). 칩·원장은 건드리지 않는다(업적은 꾸밈만). 새 크론·시크릿·바인딩은 없고, 7일 연속 업적은 기존 매일 정리 크론이 `active_days`를 지우기 전에 준다. 되돌리기: 코드를 내리면 새 열을 읽지도 쓰지도 않는다. 열을 지우려면 `ALTER TABLE users DROP COLUMN ...`을 열마다, 업적을 지우려면 `DELETE FROM user_badges WHERE badge LIKE 'play:%'`(시험하지 않음). `docs/SOCIAL.md`.
 - **9인 토너먼트·토너먼트 친구 초대(feat/platform-reliability, 마이그레이션 없음)**: api(web 포함) → admin. game-worker는 바뀌지 않았다(룸은 좌석 수를 테이블 행의 `max_seats`로 정하고 대회 정원을 검사하지 않는다). 템플릿·대회 정원의 상한이 6에서 9가 되고, 정원 7–9명 대회는 시작할 때 9석 테이블 행을 만든다(6명까지는 이전처럼 6석). 기존 템플릿·대회·테이블 행은 바뀌지 않는다. 새 알림함 종류 `tournament_invite`는 `notifications.kind`에 SQL 제약이 없어 스키마 변경 없이 들어간다. 섞인 동안: 새 api 전에 나간 새 admin이 정원 7 이상 템플릿을 보내면 이전 api가 400으로 거절한다(그래서 api가 먼저). 이전 admin은 정원 입력이 6까지다. web과 api는 같은 워커라 초대 버튼과 초대 API는 함께 나간다. 되돌릴 때는 정원 7 이상 대회를 먼저 끝내거나 취소한다. 이전 api는 목록에서 `tournament_invite` 항목을 빼지만(종류 목록에 없음) 읽지 않은 수(헤더 벨)에는 아직 센다. 되돌린 상태는 시험하지 않았다.
 - **관리 콘솔 경로별 지연 로드(feat/platform-reliability, 마이그레이션 없음)**: admin만 바뀐다. 화면 코드는 배포마다 이름이 바뀌는 청크이므로, admin 배포 전에 열어 둔 콘솔이 아직 받지 않은 화면으로 가면 옛 청크를 받지 못할 수 있다. 그때 온라인이고 최근 60초 안에 다시 불러온 적이 없으면 페이지를 한 번 다시 불러오고, 아니면 헤더·메뉴는 둔 채 "이 화면을 불러오지 못했습니다"와 다시 불러오기 버튼을 보인다.
+- **0043–0047의 마이그레이션(2026-11-04–12-09)**: 모두 `deploy.yml`의 순서대로 적용한다. 0043–0046은 더하기만 한다. 새 열은 비워 둘 수 있거나 기본값이 있어 이전 Worker가 그대로 읽고 쓴다.
+  - 0043: `tables`·`tournament_entries`·`tournament_templates`·`tournaments`의 열과 색인(MTT, 비공개 대회). game-worker에는 DO 마이그레이션 v5(`TournamentCoordinator`)가 함께 들어간다. 그 클래스가 없는 이전 버전으로 game-worker를 되돌리는 것은 거절될 수 있다(위 `PresenceHub`와 같은 까닭, 확인하지 않았다).
+  - 0044: 새 테이블 `challenge_completions`(도전 과제).
+  - 0045: `hands`·`hand_players`·`tournaments`의 열(대회 핸드 기록, `record_hands` 기본 꺼짐).
+  - 0046: `tables`·`tournaments`의 `bgm_id`(기본값 `black-table-rhythm`).
+  - 0047: 스키마는 그대로이고 데이터를 한 번 바꾼다. 봇 지갑의 칩을 기금이 나가 있는 만큼까지 돌려받아 음수 `bot_fund` 원장 행(`botreturn:0047:<봇>`)으로 쓴다. 회원의 지갑은 바뀌지 않는다(`docs/BOT_AI.md`).
 - **원장과 맞춰 보기(feat/ledger-consistency, D1 마이그레이션 0049)**: 마이그레이션 → api → admin. game-worker는 바뀌지 않았다(방의 `monitor` 답을 그대로 읽는다). 0049는 새 테이블 `ledger_watch`(한 행), `table_chips`(칩이 있는 테이블마다 한 행), `ledger_unlike`(캐시아웃이 원장과 다른 착석마다 한 행, 처음에는 비어 있음)를 만들고, 열려 있거나 앉은 사람이 있는 테이블의 합을 원장에서 한 번 더해 넣는다. 기존 테이블·행은 바뀌지 않는다. 이때 `chip_ledger`를 한 번 전부 읽는다(원장 50만 행일 때 53만 행을 읽고 로컬에서 0.1초). 마이그레이션이 도는 사이 생긴 원장 행은 첫 점검이 더한다. 0049 없이 새 api가 먼저 나가면 이 비교만 실패해 매분 `ledger watch failed`를 로그에 남기고, 다른 경고와 크론의 나머지 일은 계속된다. 새 크론·시크릿·바인딩은 없다. 배포한 뒤 `ledger_mismatch` 경고가 열리면 실제로 다른 것이다. 오래된 공식 테이블에서는 배포 전에 생긴 차이일 수 있고, 저절로 사라지지 않는다. `docs/CONTROL_CENTER.md` '원장과 다르다는 경고가 열렸을 때'의 순서로 살펴보고, 까닭을 아는 차이는 거기 적힌 대로 받아들인다. 되돌리기: 이전 api는 이 표를 읽지도 쓰지도 않고, 열린 `ledger_mismatch` 경고는 첫 점검에서 해소로 바꾼다. 표는 남겨도 된다. 다시 배포하면 멈춘 곳부터 이어서 더한다. 지우려면 `DROP TABLE table_chips; DROP TABLE ledger_watch; DROP TABLE ledger_unlike;`.
 - **승인 단계(선택)**: 배포 작업은 GitHub 환경 `production`을 쓴다. Settings → Environments → production에서 Required reviewers를 켜면 배포 전에 승인을 받는다.
 
