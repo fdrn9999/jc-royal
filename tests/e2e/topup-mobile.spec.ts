@@ -27,7 +27,7 @@ test('mobile: top-up and auto rebuy fit the phone, and an empty wallet is explai
   await m.page.screenshot({ path: 'test-results/rebuy-mobile.png', animations: 'disabled' });
   await modal.getByTestId('rebuy-on').tap();
   await expect(modal.getByTestId('rebuy-active')).toBeVisible();
-  await m.page.getByRole('button', { name: 'close' }).tap();
+  await m.page.getByRole('dialog').getByRole('button', { name: '닫기' }).tap();
   await expect(m.page.getByTestId('rebuy-badge')).toBeVisible();
   expect(await widerThanDevice(m.page)).toBe(false);
   await m.page.screenshot({ path: 'test-results/topup-status-mobile.png', animations: 'disabled' });
