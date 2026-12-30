@@ -167,6 +167,8 @@ export function MePage() {
   // The tab is in the address (`?tab=`; none for the dashboard), so a link, a reload and the back button open the same one.
   const [params, setParams] = useSearchParams();
   const tab = ME_TABS.find((k) => k === params.get('tab')) ?? 'dashboard';
+  const { pathname, search } = useLocation();
+  const here = { from: pathname + search };
   const choose = (k: MeTab) =>
     setParams(
       (p) => {
@@ -265,7 +267,7 @@ export function MePage() {
         </div>
         {/* A phone puts the two under what they act on, side by side and as wide as the card; a wider screen at its end. */}
         <div className="grid w-full grid-cols-2 gap-2 sm:flex sm:w-auto sm:shrink-0">
-          <Link to={`/players/${me.id}`} className={buttonClass('subtle', 'md', 'min-h-11')} data-testid="me-card">
+          <Link to={`/players/${me.id}`} state={here} className={buttonClass('subtle', 'md', 'min-h-11')} data-testid="me-card">
             <UserIcon className="size-4" aria-hidden />
             {t('me.viewProfile')}
           </Link>
@@ -380,7 +382,7 @@ export function MePage() {
 
       <TabPanel tab={tab} k="activity">
         <div className="grid grid-cols-1 gap-6 lg:grid-cols-2">
-          <Panel title={t('me.myPosts')} actions={<Link to="/board/write" className={panelLink}>{t('board.write')}</Link>}>
+          <Panel title={t('me.myPosts')} actions={<Link to="/board/write" state={here} className={panelLink}>{t('board.write')}</Link>}>
             {myPosts.data && myPosts.data.length === 0 && <Empty>{t('me.none')}</Empty>}
             <Waiting x={myPosts} />
             <ul className="divide-y divide-white/5" data-testid="my-posts">
@@ -389,7 +391,7 @@ export function MePage() {
                   <Link to={`/board/${p.id}`} className="min-w-0 flex-1 truncate hover:text-gold-300">{p.title}</Link>
                   {p.commentCount > 0 && <span className="text-xs text-gold-400">[{p.commentCount}]</span>}
                   <span className="shrink-0 text-xs text-ink-400">{formatDate(p.createdAt, locale)}</span>
-                  <Link to={`/board/${p.id}/edit`} className="jc-tap -my-2.5 inline-flex min-h-10 min-w-10 shrink-0 items-center justify-center text-xs text-gold-300">{t('board.edit')}</Link>
+                  <Link to={`/board/${p.id}/edit`} state={here} className="jc-tap -my-2.5 inline-flex min-h-10 min-w-10 shrink-0 items-center justify-center text-xs text-gold-300">{t('board.edit')}</Link>
                 </li>
               ))}
             </ul>

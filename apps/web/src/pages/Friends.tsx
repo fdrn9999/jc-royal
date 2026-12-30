@@ -436,7 +436,7 @@ export function FriendSettingsPage() {
           </div>
         )}
       </Panel>
-      <Panel title={t('social.privacy')} actions={meId && <Link to={`/players/${meId}`} className="text-xs font-semibold text-gold-300 hover:underline" data-testid="settings-my-card">{t('social.myCard')}</Link>}>
+      <Panel title={t('social.privacy')} actions={meId && <Link to={`/players/${meId}`} state={{ from: '/friends/settings' }} className="text-xs font-semibold text-gold-300 hover:underline" data-testid="settings-my-card">{t('social.myCard')}</Link>}>
         {!settings ? (
           failed.settings ? <LoadFailed className="py-6" onRetry={() => retry('settings')} testId="privacy-failed" /> : <Loading className="py-6" />
         ) : (
@@ -858,7 +858,7 @@ function Conversation({ userId }: { userId: string }) {
           {peerState && <PresenceLabel state={peerState} lastOnline={lastOnline?.[userId]} className="-mt-0.5" />}
         </div>
         {!conv.blocked && (
-          <Link to={`/players/${userId}`} className="inline-flex h-9 shrink-0 items-center rounded-lg px-3 text-xs font-semibold text-ink-200 hover:bg-white/5" data-testid="dm-card">{t('player.card')}</Link>
+          <Link to={`/players/${userId}`} state={{ from: `/friends/${userId}` }} className="inline-flex h-9 shrink-0 items-center rounded-lg px-3 text-xs font-semibold text-ink-200 hover:bg-white/5" data-testid="dm-card">{t('player.card')}</Link>
         )}
         {conv.isFriend && (
           <Button size="sm" variant="ghost" className="text-ink-300" onClick={unfriend} data-testid="unfriend">{t('friends.remove')}</Button>

@@ -140,6 +140,22 @@ test('a tournament → one that is not there in place: not found, without the fi
   await expect(page.getByTestId('tn-detail')).toHaveCount(0);
 });
 
+test('a tournament that is over → another that cannot be loaded in place: it says so and offers a retry, without the first', async ({ browser }) => {
+  const { page, ended, open } = await hostOfMany(browser, { ended: 1, open: 1 });
+  const two = open[0]!;
+  await page.goto(`/tournaments/${ended[0]!}`);
+  await expect(page.getByTestId('tn-detail')).toBeVisible();
+  const at = (url: URL) => url.pathname === `/api/tournaments/${two.id}`;
+  await page.route(at, (r) => r.fulfill({ status: 503, contentType: 'application/json', body: '{"error":{"code":"internal","message":"down"}}' }));
+  await tapPush(page, `/tournaments/${two.id}`);
+  await expect(page).toHaveURL(`/tournaments/${two.id}`);
+  await expect(page.getByTestId('tn-error')).toBeVisible();
+  await expect(page.getByTestId('tn-detail')).toHaveCount(0);
+  await page.unroute(at);
+  await page.getByTestId('tn-error').getByRole('button').click();
+  await expect(page.getByRole('heading', { name: two.name })).toBeVisible();
+});
+
 test('a private tournament’s join code is not shown on the next tournament opened in place', async ({ browser }) => {
   const { page, open } = await hostOfMany(browser, { ended: 0, open: 2 });
   const [one, two] = [open[0]!, open[1]!];

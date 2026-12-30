@@ -1,4 +1,4 @@
-import { expect, type Locator, type Page } from '@playwright/test';
+import { expect, type Locator, type Page, type Route } from '@playwright/test';
 import { signUp, test } from './helpers';
 import { call, hold, settle, tapPush } from './stale-helpers';
 
@@ -157,6 +157,29 @@ test('board: from a post that is gone to one that is there in place, the second 
   await expect(page.getByTestId('post-title')).toHaveText('E2E 있는 글');
 });
 
+test('board: from one post to another that cannot be loaded in place: it says so and offers a retry, without the first post, its comment or its error', async ({ browser }) => {
+  const { page } = await signUp(browser);
+  const [one, two] = [await newPost(page, 'E2E 첫째 글'), await newPost(page, 'E2E 둘째 글')];
+  const down = (r: Route) => r.fulfill({ status: 503, contentType: 'application/json', body: '{"error":{"code":"internal","message":"down"}}' });
+  const title = page.getByTestId('post-title');
+  await page.goto(`/board/${one}`);
+  await page.route(`**/api/board/posts/${one}/comments`, down);
+  await page.getByTestId('comment-input').fill('첫째 글에 쓰던 댓글');
+  await page.getByTestId('comment-submit').click();
+  await expect(page.getByRole('alert')).toBeVisible();
+
+  await page.route(`**/api/board/posts/${two}`, down);
+  await tapPush(page, `/board/${two}`);
+  await expect(page).toHaveURL(`/board/${two}`);
+  await expect(page.getByTestId('load-failed')).toBeVisible();
+  await expect(title).toHaveCount(0);
+  await page.unroute(`**/api/board/posts/${two}`, down);
+  await page.getByTestId('load-failed-retry').click();
+  await expect(title).toHaveText('E2E 둘째 글');
+  await expect(page.getByTestId('comment-input')).toHaveValue('');
+  await expect(page.getByRole('alert')).toHaveCount(0);
+});
+
 test('board: from editing one post to editing another in place, the text of the first is never in the form of the second', async ({ browser }) => {
   const { page } = await signUp(browser);
   const [one, two] = [await newPost(page, 'E2E 고치던 글'), await newPost(page, 'E2E 다음에 고칠 글')];
@@ -171,6 +194,41 @@ test('board: from editing one post to editing another in place, the text of the 
   await expect(title).toHaveCount(0);
   held.release();
   await expect(title).toHaveValue('E2E 다음에 고칠 글');
+});
+
+test('editor: Cancel leads to the post or the board when the page was opened by its address; opened from a page, back to that page as it was', async ({ browser }) => {
+  const { page } = await signUp(browser);
+  const id = await newPost(page, 'E2E 취소할 글');
+  const cancel = (p: Page) => p.getByText('취소', { exact: true });
+
+  for (const [at, to] of [
+    [`/board/${id}/edit`, `/board/${id}`],
+    ['/board/write', '/board'],
+  ] as const) {
+    // A new tab: no page of the site is behind this one.
+    const tab = await page.context().newPage();
+    await tab.goto(at);
+    await cancel(tab).click();
+    await expect(tab).toHaveURL(to);
+    await tab.close();
+  }
+
+  for (const [from, link] of [
+    ['/board?q=E2E', page.getByTestId('write-post')],
+    [`/board/${id}`, page.getByTestId('post-edit')],
+    ['/me?tab=activity', page.getByTestId('me-panel-activity').locator('a[href="/board/write"]')],
+    ['/me?tab=activity', page.getByTestId('my-posts').locator(`a[href="/board/${id}/edit"]`)],
+  ] as const) {
+    await page.goto(from);
+    await link.click();
+    await expect(page).toHaveURL(/\/board\/(write|[^/]+\/edit)$/);
+    const editor = page.url();
+    await cancel(page).click();
+    await expect(page).toHaveURL(from);
+    // It was the browser's back, so forward leads to the editor again.
+    await page.goForward();
+    await expect(page).toHaveURL(editor);
+  }
 });
 
 test('board: a post published with two presses is written once, and one that failed can be published again', async ({ browser }) => {

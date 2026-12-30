@@ -110,3 +110,45 @@ test('profile card, friend table alert and leaderboard: what a member chose to s
   await expect(b.page.getByTestId('board-season')).toBeVisible();
   await b.page.screenshot({ path: 'test-results/players-leaderboard-1920.png', animations: 'disabled' });
 });
+
+test('profile: the arrow of a card opened by its address leads to the leaderboard; opened from a page, back to that page as it was', async ({ browser }) => {
+  const a = await signUp(browser);
+  const b = await signUp(browser);
+  const page = a.page;
+  const me = await call<{ id: string; nickname: string }>(page, '/api/auth/me');
+  const friend = (await call<{ id: string }>(b.page, '/api/auth/me')).id;
+  await call(b.page, '/api/friends/requests', { userId: me.id });
+  await call(page, `/api/friends/${friend}/accept`, {});
+  const arrow = (p: Page) => p.getByTestId('player-card').locator('header').locator('a, button');
+
+  // A new tab: no page of the site is behind this one.
+  const tab = await page.context().newPage();
+  await tab.goto(`/players/${me.id}`);
+  await arrow(tab).click();
+  await expect(tab).toHaveURL('/leaderboard');
+  await expect(tab.getByTestId('leaderboard')).toBeVisible();
+  await tab.close();
+
+  // A season with one ranked member, which would take several finished tournaments.
+  const row = { rank: 1, user: { id: me.id, nickname: me.nickname, avatarUrl: null }, tournaments: 5, wins: 1, score: 600 };
+  await page.route(
+    (url) => url.pathname === '/api/leaderboard',
+    (r) => r.fulfill({ json: { season: new URL(r.request().url()).searchParams.get('season'), from: 0, to: 0, rows: [row], ranked: 1, me: null, hidden: false } }),
+  );
+  for (const [from, link, id] of [
+    ['/me?tab=activity', 'me-card', me.id],
+    ['/friends/settings', 'settings-my-card', me.id],
+    [`/friends/${friend}`, 'dm-card', friend],
+    ['/leaderboard', 'board-row', me.id],
+  ] as const) {
+    await page.goto(from);
+    await page.getByTestId(link).click();
+    await expect(page).toHaveURL(`/players/${id}`);
+    await expect(arrow(page)).toHaveAccessibleName('뒤로');
+    await arrow(page).click();
+    await expect(page).toHaveURL(from);
+    // It was the browser's back, so forward leads to the card again.
+    await page.goForward();
+    await expect(page).toHaveURL(`/players/${id}`);
+  }
+});
