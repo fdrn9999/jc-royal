@@ -57,9 +57,9 @@ function sidePotHand(): ReplayInput {
 
 describe('the pots in words', () => {
   it('names the side pot while two players are in it, never a bet waiting for its answer', () => {
-    const line = (s: ReplayStep) => potsLine(s.view, (key, vars) => `${key}${vars?.n ?? ''}`, String);
+    const line = (s: ReplayStep) => potsLine(s.view, 'en', String);
     const shown = buildReplay(sidePotHand(), null).map((s) => [s.view.hand!.potTotal, line(s)]);
-    const both = 'replay.mainPot: 300 · table.sidePot1: 400';
+    const both = 'Main: 300 · Side 1: 400';
     // By the pot's total: the all-in, the call, the raise (500), the call of it (700), the flop bet (900).
     expect(shown.filter(([, l]) => l !== null)).toEqual([[700, both], [700, both], [700, both], [900, both]]);
     expect(shown.map(([total]) => total)).toContain(500);

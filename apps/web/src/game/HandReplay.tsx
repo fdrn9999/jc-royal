@@ -133,7 +133,7 @@ function useHeight<T extends HTMLElement>() {
 
 /** `review`: the viewer's own hand, whose decisions can be reviewed under the controls (StrategyPanel). */
 export function HandReplay({ hand, heroSeat, review = false }: { hand: ReplayInput; heroSeat: number | null; review?: boolean }) {
-  const { t } = useI18n();
+  const { t, locale } = useI18n();
   const a = useAmounts(hand.bigBlind ?? 0);
   const steps = useMemo(() => buildReplay(hand, heroSeat), [hand, heroSeat]);
   const last = steps.length - 1;
@@ -321,7 +321,7 @@ export function HandReplay({ hand, heroSeat, review = false }: { hand: ReplayInp
     </Suspense>
   );
 
-  const potLine = (s: ReplayStep) => potsLine(s.view, t, (n) => a.fmt(n));
+  const potLine = (s: ReplayStep) => potsLine(s.view, locale, (n) => a.fmt(n));
   // Every side-pot line the hand shows, laid over one another unseen: a hand that has side pots keeps the line for every
   // step, as tall as its tallest, so stepping through it moves nothing below.
   const sideLines = [...new Set(steps.map(potLine).filter((x) => x !== null))];
