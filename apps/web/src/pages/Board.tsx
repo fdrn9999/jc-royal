@@ -324,6 +324,9 @@ export function PostEditorPage() {
   return <PostEditor key={id ?? ''} id={id} />;
 }
 
+/** Editors opened so far: of two posts that fail after their pages were left, the one from the later editor is kept. */
+let editors = 0;
+
 function PostEditor({ id }: { id?: string }) {
   const { t, locale } = useI18n();
   const why = useWhy();
@@ -331,7 +334,8 @@ function PostEditor({ id }: { id?: string }) {
   const nav = useNavHere();
   const back = useBack(/^\/(me|board(\/[^/?#]+)?)(\?|$)/, id ? `/board/${id}` : '/board');
   // What was typed here before and neither published nor cancelled.
-  const kept = useKeptDraft<PostDraft>(`post ${id ?? ''}`);
+  const kept = useKeptDraft<PostDraft & { editor: number }>(`post ${id ?? ''}`);
+  const [editor] = useState(() => ++editors);
   const [left] = useState(() => kept.get());
   const [saved, setSaved] = useState<PostDraft>({ title: '', body: '', handIds: [] });
   const [title, setTitle] = useState(left?.title ?? '');
@@ -364,11 +368,14 @@ function PostEditor({ id }: { id?: string }) {
     );
   }, [id, attempt, left]);
   const changed = title !== saved.title || body !== saved.body || handIds.join() !== saved.handIds.join();
+  // Read when a failure comes: the form can be written on while the post is being sent.
+  const now = useRef({ title, body, handIds });
+  now.current = { title, body, handIds };
   // Cancelled: this page is on its way out, and a failure that comes meanwhile brings nothing back.
   const cancelled = useRef(false);
   useEffect(() => {
-    if (loaded && !busy && !cancelled.current) kept.put(changed ? { title, body, handIds } : null);
-  }, [kept, loaded, busy, changed, title, body, handIds]);
+    if (loaded && !busy && !cancelled.current) kept.put(changed ? { title, body, handIds, editor } : null);
+  }, [kept, loaded, busy, changed, title, body, handIds, editor]);
   useEffect(() => {
     if (!picker || myHands) return;
     setFailed(null);
@@ -397,7 +404,7 @@ function PostEditor({ id }: { id?: string }) {
         nav(`/board/${r.id}`);
       }
     } catch (x) {
-      if (!cancelled.current && !kept.get()) kept.put(post);
+      if (!cancelled.current && (kept.get()?.editor ?? 0) < editor) kept.put({ ...now.current, editor });
       setError(why(x));
       sending.current = false;
       setBusy(false);

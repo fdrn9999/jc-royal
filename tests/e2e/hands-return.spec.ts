@@ -321,6 +321,12 @@ test('a hand’s memo typed and not saved is still there after another page was 
   await expect(memo).toHaveValue('이 창에서 쓰던 메모');
   await expect(page.getByTestId('hand-memo-conflict')).toContainText('다른 창에서 쓴 메모');
 
+  // Written back to what it was before both: still not what is saved now, so still unsaved.
+  await memo.fill('나가기 전에 쓴 메모');
+  await away();
+  await expect(memo).toHaveValue('나가기 전에 쓴 메모');
+  await expect(page.getByTestId('hand-memo-conflict')).toContainText('다른 창에서 쓴 메모');
+
   // The other player of the hand signs in in the same tab, without a reload: the memo is not theirs to see.
   await page.getByTestId('hand-back').click();
   await expect(page).toHaveURL(/\/me(\?|$)/);

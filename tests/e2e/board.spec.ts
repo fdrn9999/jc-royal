@@ -404,3 +404,46 @@ test('editor: cancelling an empty editor does not discard a post that was sent b
     await page.unrouteAll();
   }
 });
+
+test('editor: a post that fails after its page was left comes back as it was last written, and the latest of two wins', async ({ browser }) => {
+  const { page } = await signUp(browser);
+  const title = page.getByLabel(/^(제목|Title)$/);
+  const body = page.locator('form textarea');
+  const leave = async () => {
+    await tapPush(page, '/friends');
+    await expect(page.getByTestId('friend-nickname')).toBeVisible();
+  };
+  const send = async (name: string) => {
+    await title.fill(name);
+    await body.fill('보낸 본문');
+    const held = await hold(page, (r) => r.method() === 'POST' && r.url().endsWith('/api/board/posts') && r.postDataJSON().title === name);
+    await page.getByTestId('publish').click();
+    await expect.poll(() => held.asked.length).toBe(1);
+    return held;
+  };
+
+  await page.goto('/board/write');
+  const first = await send('E2E 먼저 보낸 글');
+  // Written on while it is being sent.
+  await body.fill('보낸 본문에 이어서 쓴 말');
+  await leave();
+  first.release(500);
+  await settle(page);
+  await tapPush(page, '/board/write');
+  await expect(title).toHaveValue('E2E 먼저 보낸 글');
+  await expect(body).toHaveValue('보낸 본문에 이어서 쓴 말');
+
+  // Two on their way at once, failing in the order they were sent.
+  const older = await send('E2E 둘 중 앞의 글');
+  await leave();
+  await tapPush(page, '/board/write');
+  await expect(title).toHaveValue('');
+  const newer = await send('E2E 둘 중 뒤의 글');
+  await leave();
+  older.release(500);
+  await settle(page);
+  newer.release(500);
+  await settle(page);
+  await tapPush(page, '/board/write');
+  await expect(title).toHaveValue('E2E 둘 중 뒤의 글');
+});

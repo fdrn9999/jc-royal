@@ -142,7 +142,8 @@ export function HandNotePanel({ handId, initial }: { handId: string; initial: Ha
   const [toggleErr, setToggleErr] = useState<string | null>(null);
   const [status, setStatus] = useState<Status>(moved ? 'conflict' : 'idle');
   const [saved, setSaved] = useState<HandNoteDto | null>(moved ? initial : null);
-  const dirty = draft.trim() !== base.memo;
+  // While another memo is shown beside it, unsaved is what differs from that one: it is what the server has.
+  const dirty = draft.trim() !== (saved ? (saved.memo ?? '') : base.memo);
   useEffect(() => kept.put(dirty ? { draft, memo: base.memo } : null), [kept, dirty, draft, base.memo]);
   // Read when a response lands: what is being written then, not when the request went out.
   const memoRef = useRef({ draft, dirty, rev: base.rev });
