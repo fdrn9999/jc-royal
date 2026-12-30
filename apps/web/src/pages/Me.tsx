@@ -71,6 +71,8 @@ function ledgerLabel(l: LedgerEntryDto): MsgKey {
 
 /** A panel's link beside its title: a 40 px target for a finger, laid out no taller than the title. */
 const panelLink = 'jc-tap -my-3 inline-flex min-h-10 min-w-10 items-center justify-center text-xs text-gold-300 hover:underline';
+/** A link of a header that has several: the row holds the margin, so links on two lines do not lie over each other. */
+const rowLink = 'jc-tap inline-flex min-h-11 min-w-11 items-center justify-center text-xs text-gold-300 hover:underline';
 
 const ME_TABS = ['dashboard', 'history', 'activity', 'account'] as const;
 type MeTab = (typeof ME_TABS)[number];
@@ -378,12 +380,13 @@ export function MePage() {
           )}
         </Panel>
 
-        <Panel title={t('me.recent')} actions={
-            <span className="flex flex-wrap justify-end gap-x-4">
-              <Link to="/me/sessions" className={panelLink} data-testid="me-play-sessions">{t('me.playSessions')} →</Link>
-              <Link to="/me/hands" className={panelLink} data-testid="me-all-hands">{t('me.allHands')} →</Link>
-            </span>
-          }>
+        <Panel title={t('me.recent')} className="[&>header]:flex-wrap" actions={(
+          <div className="-my-3 flex flex-wrap gap-x-4">
+            <Link to="/me/players" className={rowLink} data-testid="me-player-notes">{t('me.playerNotes')} →</Link>
+            <Link to="/me/sessions" className={rowLink} data-testid="me-play-sessions">{t('me.playSessions')} →</Link>
+            <Link to="/me/hands" className={rowLink} data-testid="me-all-hands">{t('me.allHands')} →</Link>
+          </div>
+        )}>
           {hands.data && hands.data.length === 0 && <Empty>{t('me.none')}</Empty>}
           <Waiting x={hands} />
           <ul className="divide-y divide-white/5">

@@ -8,6 +8,7 @@ import { ChipStack, cx, Logo, PlayingCard, RabbitIcon, Spinner } from '@jc/ui';
 import { memo, useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState, type ComponentProps, type CSSProperties, type ReactNode } from 'react';
 import { amounts as chipAmounts, type Amounts, type AmountUnit } from '../lib/amount';
 import { useI18n, type MsgKey } from '../lib/i18n';
+import { markOf, type PlayerMarks } from '../lib/playerNotes';
 import { serverNow } from '../lib/service';
 import { Flights, useCueStaging } from './CueLayer';
 import { planForText, planHeight, planTable, scalePlan, type Density, type PlanInput, type Point, type SeatGeometry, type TablePlan } from './layout';
@@ -280,6 +281,7 @@ export const TableScene = memo(function TableScene({
   showLocked = false,
   reactions,
   chats,
+  notes,
   nextIn,
   cues,
   consumeCues,
@@ -323,6 +325,8 @@ export const TableScene = memo(function TableScene({
   reactions?: SeatReaction[];
   /** Chat lines showing as speech bubbles now (the real table only), per seat index of the player who wrote them. */
   chats?: ReadonlyMap<number, ChatBubble>;
+  /** My private notes' marks (the real table only), shown on the other players' seats. */
+  notes?: PlayerMarks;
   nextIn: number | null;
   cues: CueEvent[];
   consumeCues: (upToId: number) => void;
@@ -615,6 +619,7 @@ export const TableScene = memo(function TableScene({
               chat={seat.userId ? (chats?.get(seat.seatIndex) ?? null) : null}
               chatAt={bubbles[seat.seatIndex]?.at}
               chatFrom={bubbles[seat.seatIndex]?.from}
+              note={seat.seatIndex === mySeat || seat.bot ? null : markOf(notes, seat.userId)}
               startCut={cut[seat.seatIndex]}
               density={density}
               amounts={amounts}

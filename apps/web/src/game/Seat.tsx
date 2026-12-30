@@ -3,10 +3,11 @@
  * last action, hole cards, dealer/blind badges, timer ring, winner state),
  * rebuilt for the server-projected SeatView and the JC ROYAL style.
  */
-import type { SeatView } from '@jc/types';
+import type { NoteColor, SeatView } from '@jc/types';
 import { CrownIcon, cx, holeOrder, HourglassIcon, PauseIcon, PlayingCard, PlusIcon, WifiOffIcon } from '@jc/ui';
 import { memo, useEffect, useState, type CSSProperties, type ReactNode } from 'react';
 import { BOT_LEVEL_LABEL, botLabel, MemberName } from '../components/MemberName';
+import { NoteMark, noteLabel } from '../components/NoteMark';
 import type { Amounts } from '../lib/amount';
 import type { Density } from './layout';
 import { cardsToShow } from './olderRooms';
@@ -205,6 +206,8 @@ export interface SeatProps {
   chat?: ChatBubble | null;
   chatAt?: BubblePlace['at'];
   chatFrom?: BubblePlace['from'];
+  /** My private note about this player (docs/SOCIAL.md): its colour, or 'memo' for a memo without one. Mine only. */
+  note?: NoteColor | 'memo' | null;
   /** Said in the status line in place of the rest (my turn's label on a phone upright, where the stack keeps no line). */
   turnNote?: ReactNode;
   /**
@@ -229,7 +232,7 @@ export interface SeatProps {
 export const Seat = memo(SeatPlace);
 
 function SeatPlace(p: SeatProps) {
-  const { t } = useI18n();
+  const { t, locale } = useI18n();
   const s = p.seat;
   const z = SIZE[p.density];
   const compact = p.density !== 'full';
@@ -313,6 +316,15 @@ function SeatPlace(p: SeatProps) {
   // The plate's button covers the robot mark, so it carries the mark's title (and the style): what a pointer resting on
   // a bot's seat reads. A tap opens the bot's card.
   const pickTitle = s.bot ? [botLabel(t, s.bot), s.botStyle && t(`bot.style.${s.botStyle}` as MsgKey)].filter(Boolean).join(' · ') : undefined;
+  // My note about the player: the button over the plate names it, so the mark itself is not read twice.
+  const noteColor = p.note === 'memo' ? null : (p.note ?? null);
+  const note = p.note ? noteLabel(locale, noteColor) : undefined;
+  const noteMark = (at: string) =>
+    note && (
+      <span className={cx('grid size-4 shrink-0 place-items-center rounded-full bg-ink-950', at)}>
+        <NoteMark color={noteColor} className="size-3" testId={`seat-note-${s.seatIndex}`} />
+      </span>
+    );
   const botLine = (
     <>
       {botLevel}
@@ -477,12 +489,14 @@ function SeatPlace(p: SeatProps) {
             >
               {s.avatarUrl ? <img src={s.avatarUrl} alt="" className="size-full object-cover" referrerPolicy="no-referrer" /> : initials(s.nickname)}
             </span>
+            {!p.startCut && noteMark('absolute -bottom-1 -right-1')}
             {p.reaction && <ReactionBubble key={p.reaction.id} r={p.reaction} compact={compact} />}
           </span>
           <span className="flex min-w-0 flex-col leading-tight">
             {/* The width cap sits on a wrapper: MemberName's own max-w-full comes later in the stylesheet and would win. */}
-            <span className={cx('flex min-w-0', z.name)}>
+            <span className={cx('flex min-w-0', p.startCut && note && 'items-center gap-1', z.name)}>
               <MemberName name={s.nickname ?? ''} role={s.role} vip={s.bot ? undefined : s.vip} bot={s.bot} botAfter={p.startCut} className={cx('font-semibold', z.nameText, p.isMe ? 'text-gold-300' : 'text-ink-100')} />
+              {p.startCut && noteMark('')}
             </span>
             <span className={cx('font-mono font-semibold text-ivory tabular-nums', z.stack)} data-testid={`stack-${s.seatIndex}`}>
               {p.amounts.fmt(s.stack, compact)}
@@ -506,7 +520,7 @@ function SeatPlace(p: SeatProps) {
             </span>
           )}
           {p.onPick && (
-            <button type="button" className="absolute inset-0 rounded-[inherit] focus-visible:outline-2 focus-visible:outline-gold-400" onClick={p.onPick} aria-label={s.nickname} title={pickTitle} data-testid={`seat-pick-${s.seatIndex}`} />
+            <button type="button" className="absolute inset-0 rounded-[inherit] focus-visible:outline-2 focus-visible:outline-gold-400" onClick={p.onPick} aria-label={note ? `${s.nickname}, ${note}` : s.nickname} title={pickTitle ?? note} data-testid={`seat-pick-${s.seatIndex}`} />
           )}
         </div>
         {/* status line: no wider than the seat (layout.ts); what does not fit is cut short, whole in its title. A dark tag

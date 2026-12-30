@@ -19,8 +19,10 @@ import { useEffect, useState, type MouseEvent } from 'react';
 import { Link, useParams } from 'react-router';
 import { isGone, LoadFailed, Loading } from '../components/Loading';
 import { MemberName } from '../components/MemberName';
+import { PlayerNote } from '../components/PlayerNote';
 import { Avatar } from '../components/Social';
 import { api } from '../lib/api';
+import { useAuth } from '../lib/auth';
 import { useBack } from '../lib/back';
 import { useI18n } from '../lib/i18n';
 
@@ -161,7 +163,8 @@ function OnlyMe({ text }: { text: string }) {
 export function PlayerCardPage() {
   const { id = '' } = useParams();
   const { tr, locale } = useText();
-  const back = useBack(/^\/(me|leaderboard|friends(\/[^/?#]+)?)(\?|$)/, '/leaderboard');
+  const { me } = useAuth();
+  const back = useBack(/^\/(me(\/players)?|leaderboard|friends(\/[^/?#]+)?)(\?|$)/, '/leaderboard');
   const [card, setCard] = useState<PlayerCardDto | null>(null);
   const [failed, setFailed] = useState<'gone' | 'error' | null>(null);
   const [attempt, setAttempt] = useState(0);
@@ -218,6 +221,12 @@ export function PlayerCardPage() {
             </div>
             {card.self && <p className="mt-3 text-xs text-ink-400">{tr('selfNote')}</p>}
           </Panel>
+
+          {!card.self && me && (
+            <Panel>
+              <PlayerNote key={`${me.id} ${card.user.id}`} me={me.id} player={card.user} as="h2" />
+            </Panel>
+          )}
 
           <Panel
             title={card.achievements ? tr('achievementsCount', { n: card.achievements.length, of: ACHIEVEMENTS.length }) : tr('achievements')}

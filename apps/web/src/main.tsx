@@ -111,6 +111,7 @@ function onDemand<M extends Record<string, unknown>>(load: () => Promise<M>, nam
 }
 const loadMe = () => import('./pages/Me');
 const loadHands = () => import('./pages/Hands');
+const loadPlayerNotes = () => import('./pages/PlayerNotes');
 const loadSessions = () => import('./pages/PlaySessions');
 const loadBoard = () => import('./pages/Board');
 const loadMaintenance = () => import('./pages/Maintenance');
@@ -336,6 +337,7 @@ const router = createBrowserRouter([
         children: [
           { path: '/', element: <LobbyPage /> },
           { path: '/me', element: onDemand(loadMe, 'MePage') },
+          { path: '/me/players', element: onDemand(loadPlayerNotes, 'PlayerNotesPage') },
           { path: '/me/hands', element: onDemand(loadHands, 'HandsPage') },
           { path: '/me/sessions', element: onDemand(loadSessions, 'PlaySessionsPage') },
           { path: '/me/sessions/:id', element: onDemand(loadSessions, 'PlaySessionPage') },
