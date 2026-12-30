@@ -121,9 +121,6 @@ export function AuthProvider({ children }: { children: ReactNode }) {
     };
   }, [refresh]);
 
-  // A request this page made for its member was refused, because another is signed in by now.
-  useEffect(() => setAccountListener(() => void refresh().catch(() => {})), [refresh]);
-
   // The realtime socket lives as long as this member's sign-in here. The wallet or the account changed (an admin grant,
   // a table's cash-out, VIP): the account is read again, once for a burst, never adjusted from the event. So it is when
   // the socket comes back, for what changed while it was down.
