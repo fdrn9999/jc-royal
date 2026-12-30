@@ -44,6 +44,7 @@ const BY_MESSAGE: Record<string, Key> = {
   'some recipients do not exist': 'errRecipients',
   'only posts and comments can be hidden': 'errHideKind',
   'saved, but the table did not confirm; try again': 'errSavedUnconfirmed',
+  'the table did not confirm the close; try again': 'errSavedUnconfirmed',
   'password is incorrect': 'errPassword',
   'only the author or a super admin can delete a note': 'errNoteAuthor',
   'another maintenance window is planned or under way': 'errMaintTaken',
@@ -55,6 +56,7 @@ const BY_MESSAGE: Record<string, Key> = {
   'the end must come after the start': 'errNoticeEnd',
   'the end has already passed': 'errNoticeEnd',
   'this notice has already ended': 'errNoticeEnded',
+  'this notice was already posted': 'errNoticePosted',
   'assignee must be an active administrator': 'errAssignee',
   'the report is not about this member': 'errReportUser',
   'no permission rule for this action': 'errNoRule',
@@ -195,6 +197,7 @@ interface AdminCtx {
   /** API call that asks for the admin password again when the server requires a fresh confirmation. */
   api: <T>(path: string, init?: { method?: string; body?: unknown }) => Promise<T>;
   reauthPrompt: { open: boolean; error: string | null; confirm: (password: string) => void; cancel: () => void };
+  /** Throws when the server did not confirm it: the administrator may still be signed in. */
   logout: () => Promise<void>;
   /** The browser reports no network; the last API request failed without an answer (cleared by the next answer). */
   net: { offline: boolean; unreachable: boolean };
@@ -301,7 +304,10 @@ export function AdminProvider({ children }: { children: ReactNode }) {
   );
 
   const logout = useCallback(async () => {
-    await rawApi('/api/admin/auth/logout', { body: {} }).catch(() => undefined);
+    // Already signed out is signed out; after any other failure the sign-in may still be there, so the console stays.
+    await rawApi('/api/admin/auth/logout', { body: {} }).catch((e: unknown) => {
+      if (!(e instanceof ApiError && e.status === 401)) throw e;
+    });
     setMe(null);
     setFailed(false);
   }, []);
@@ -318,6 +324,16 @@ export function useAdmin() {
 
 export { rawApi };
 
+/** Reads a list again when `rev` changes, in place: its filters, its page and an open row stay as they are. */
+export function useReloadOn(rev: number, reload: () => Promise<boolean>) {
+  const seen = useRef(rev);
+  useEffect(() => {
+    if (seen.current === rev) return;
+    seen.current = rev;
+    void reload();
+  }, [rev, reload]);
+}
+
 export function useData<T>(path: string | null) {
   const { api } = useAdmin();
   const { t } = useT();
@@ -327,8 +343,12 @@ export function useData<T>(path: string | null) {
   // Only the newest request may change what is shown: an answer for an earlier path (a filter since changed) that
   // arrives late is dropped instead of replacing the newer list.
   const seq = useRef(0);
+  // The path chosen now. An action that ends after the filter was changed still holds the reload of the earlier
+  // filter: it reads the list chosen now, not the one it was started from.
+  const now = useRef(path);
   // true when this request's answer is what is shown now (not when it failed or a newer request took over).
   const reload = useCallback(async (): Promise<boolean> => {
+    const path = now.current;
     if (!path) {
       setLoading(false);
       return false;
@@ -347,12 +367,16 @@ export function useData<T>(path: string | null) {
     } finally {
       if (mine === seq.current) setLoading(false);
     }
-  }, [api, path]);
+  }, [api]);
   useEffect(() => {
+    now.current = path;
     void reload();
     // Leaving the page (or a null path) also drops whatever is still on its way.
-    return () => void ++seq.current;
-  }, [reload]);
+    return () => {
+      now.current = null;
+      ++seq.current;
+    };
+  }, [reload, path]);
   // Worded at render time, so it follows a language switch.
   // loading is true while a request is out (the previous data stays shown meanwhile).
   return { data, error: error == null ? null : errText(error, t), reload, setData, loading };

@@ -22,6 +22,7 @@ import { PresenceCorner, PresenceLabel } from '../components/Presence';
 import { Avatar, BlockConfirm, ReportModal, type ReportSubject } from '../components/Social';
 import { api, ApiError } from '../lib/api';
 import { useAuth } from '../lib/auth';
+import { useNavHere } from '../lib/back';
 import { useI18n } from '../lib/i18n';
 import { entryOf, RESUME, RESUME_WAIT } from '../lib/lobby';
 import { useMemberVip, withHeardVip } from '../lib/memberVip';
@@ -68,10 +69,10 @@ function useVisiblePoll(fn: () => void, ms: number) {
   }, [ms]);
 }
 
-function RequestRow({ r, children }: { r: FriendRequestDto; children: React.ReactNode }) {
+function RequestRow({ r, note, children }: { r: FriendRequestDto; note: Note | null; children: React.ReactNode }) {
   const { locale } = useI18n();
   return (
-    <li className="flex items-center gap-3 py-2.5" data-testid="friend-request">
+    <li className="flex flex-wrap items-center gap-x-3 gap-y-1 py-2.5" data-testid="friend-request">
       <Avatar user={r} />
       <span className="min-w-0 flex-1">
         <span className="flex min-w-0">
@@ -80,6 +81,7 @@ function RequestRow({ r, children }: { r: FriendRequestDto; children: React.Reac
         <span className="text-xs text-ink-400">{shortTime(r.at, locale)}</span>
       </span>
       <span className="flex shrink-0 gap-1.5">{children}</span>
+      <Said note={note} className="w-full" />
     </li>
   );
 }
@@ -167,11 +169,17 @@ function InvitePicker({ friend, onClose, onSent }: { friend: FriendDto | null; o
   );
 }
 
+/** How an action went. `at`: where it was pressed (a member's row, a panel); it is said there, not at the top of a long page. */
+type Note = { ok: boolean; text: string; at?: string };
+function Said({ note, className }: { note: Note | null; className?: string }) {
+  return note && <p className={cx('text-sm', note.ok ? 'text-gold-300' : 'text-danger', className)} role={note.ok ? 'status' : 'alert'}>{note.text}</p>;
+}
+
 export function FriendsPage() {
   const { t, err, locale } = useI18n();
   const [data, setData] = useState<FriendsDto | null>(null);
   const [nick, setNick] = useState('');
-  const [note, setNote] = useState<{ ok: boolean; text: string } | null>(null);
+  const [note, setNote] = useState<Note | null>(null);
   const [busy, setBusy] = useState(false);
   const [inviting, setInviting] = useState<FriendDto | null>(null);
   const [failed, setFailed] = useState(false);
@@ -201,12 +209,12 @@ export function FriendsPage() {
   const presence = useFriendsPresence(data?.friends.map((f) => f.id).join(','));
   const lastOnline = useFriendsLastOnline();
 
-  async function act(fn: () => Promise<unknown>) {
+  async function act(fn: () => Promise<unknown>, at?: string) {
     setNote(null);
     try {
       await fn();
     } catch (x) {
-      setNote({ ok: false, text: err(x instanceof ApiError ? x.code : null) });
+      setNote({ ok: false, text: err(x instanceof ApiError ? x.code : null), at });
     }
     await load();
     void refreshUnread();
@@ -223,6 +231,9 @@ export function FriendsPage() {
     });
     setBusy(false);
   }
+  // A row that is gone by now cannot say it: then the top of the page does.
+  const inRow = !!note?.at && !!data && [data.incoming, data.friends, data.outgoing].some((l) => l.some((x) => x.id === note.at));
+  const noteAt = (id: string) => (note?.at === id ? note : null);
 
   return (
     <div className="mx-auto flex w-full max-w-3xl flex-col gap-5">
@@ -237,7 +248,7 @@ export function FriendsPage() {
           <Input value={nick} maxLength={32} onChange={(e) => setNick(e.target.value)} placeholder={t('friends.addPlaceholder')} aria-label={t('friends.add')} data-testid="friend-nickname" />
           <Button type="submit" disabled={!nick.trim()} loading={busy} data-testid="friend-add">{t('friends.send')}</Button>
         </div>
-        {note && <p className={cx('text-sm', note.ok ? 'text-gold-300' : 'text-danger')} role={note.ok ? 'status' : 'alert'}>{note.text}</p>}
+        {!inRow && <Said note={note} />}
       </form>
 
       {!data ? (
@@ -248,9 +259,9 @@ export function FriendsPage() {
             <Panel title={`${t('friends.incoming')} ${data.incoming.length}`}>
               <ul className="divide-y divide-white/5" data-testid="incoming-requests">
                 {data.incoming.map((r) => (
-                  <RequestRow key={r.id} r={r}>
-                    <Button size="sm" onClick={() => act(() => api(`/api/friends/${r.id}/accept`, { body: {} }))} data-testid="friend-accept">{t('friends.accept')}</Button>
-                    <Button size="sm" variant="ghost" onClick={() => act(() => api(`/api/friends/${r.id}`, { method: 'DELETE' }))}>{t('friends.decline')}</Button>
+                  <RequestRow key={r.id} r={r} note={noteAt(r.id)}>
+                    <Button size="sm" onClick={() => act(() => api(`/api/friends/${r.id}/accept`, { body: {} }), r.id)} data-testid="friend-accept">{t('friends.accept')}</Button>
+                    <Button size="sm" variant="ghost" onClick={() => act(() => api(`/api/friends/${r.id}`, { method: 'DELETE' }), r.id)}>{t('friends.decline')}</Button>
                   </RequestRow>
                 ))}
               </ul>
@@ -285,7 +296,7 @@ export function FriendsPage() {
             ) : (
               <ul className="-mx-2 divide-y divide-white/5" data-testid="friend-list">
                 {sortFriends(data.friends, prefs.friendSort === 'presence' ? presence : null).map((f) => (
-                  <li key={f.id} className="flex items-center gap-1" data-testid="friend-item">
+                  <li key={f.id} className="flex flex-wrap items-center gap-x-1" data-testid="friend-item">
                     <Link to={`/friends/${f.id}`} className="flex min-w-0 flex-1 items-center gap-3 rounded-lg px-2 py-2.5 hover:bg-white/[0.03]" data-testid="friend-row">
                       <PresenceCorner state={presence?.[f.id]}>
                         <Avatar user={f} />
@@ -317,6 +328,7 @@ export function FriendsPage() {
                     >
                       {t('invite.play')}
                     </Button>
+                    <Said note={noteAt(f.id)} className="w-full px-2 pb-2" />
                   </li>
                 ))}
               </ul>
@@ -327,8 +339,8 @@ export function FriendsPage() {
             <Panel title={`${t('friends.outgoing')} ${data.outgoing.length}`}>
               <ul className="divide-y divide-white/5" data-testid="outgoing-requests">
                 {data.outgoing.map((r) => (
-                  <RequestRow key={r.id} r={r}>
-                    <Button size="sm" variant="ghost" onClick={() => act(() => api(`/api/friends/${r.id}`, { method: 'DELETE' }))}>{t('friends.cancel')}</Button>
+                  <RequestRow key={r.id} r={r} note={noteAt(r.id)}>
+                    <Button size="sm" variant="ghost" onClick={() => act(() => api(`/api/friends/${r.id}`, { method: 'DELETE' }), r.id)}>{t('friends.cancel')}</Button>
                   </RequestRow>
                 ))}
               </ul>
@@ -340,7 +352,7 @@ export function FriendsPage() {
         friend={inviting}
         onClose={() => setInviting(null)}
         onSent={(tb) => {
-          setNote({ ok: true, text: `${t('invite.sentNote', { name: inviting?.nickname ?? '', table: tb.name })}${tb.isPrivate ? ` ${t('invite.private')}` : ''}` });
+          setNote({ ok: true, text: `${t('invite.sentNote', { name: inviting?.nickname ?? '', table: tb.name })}${tb.isPrivate ? ` ${t('invite.private')}` : ''}`, at: inviting?.id });
           setInviting(null);
           void load();
         }}
@@ -367,7 +379,7 @@ export function FriendSettingsPage() {
   const { me } = useAuth();
   const [settings, setSettings] = useState<SocialSettingsDto | null>(null);
   const [blocks, setBlocks] = useState<BlockedUserDto[] | null>(null);
-  const [note, setNote] = useState<{ ok: boolean; text: string } | null>(null);
+  const [note, setNote] = useState<Note | null>(null);
   // Each part offers its own retry. A block list that failed to load must not read as "nobody blocked".
   const [failed, setFailed] = useState({ settings: false, blocks: false });
   const [attempt, setAttempt] = useState({ settings: 0, blocks: 0 });
@@ -386,14 +398,15 @@ export function FriendSettingsPage() {
   useMemberVip(setBlocks);
   const retry = (k: 'settings' | 'blocks') => setAttempt((a) => ({ ...a, [k]: a[k] + 1 }));
 
-  async function save(patch: Partial<SocialSettingsDto>) {
+  const noteAt = (at: string) => (note?.at === at ? note : null);
+  async function save(patch: Partial<SocialSettingsDto>, at: 'receive' | 'privacy') {
     setNote(null);
     try {
       setSettings(await api<SocialSettingsDto>('/api/friends/settings', { method: 'PATCH', body: patch }));
-      setNote({ ok: true, text: t('social.saved') });
+      setNote({ ok: true, text: t('social.saved'), at });
       void refreshUnread();
     } catch (x) {
-      setNote({ ok: false, text: err(x instanceof ApiError ? x.code : null) });
+      setNote({ ok: false, text: err(x instanceof ApiError ? x.code : null), at });
     }
   }
   async function unblock(u: BlockedUserDto) {
@@ -401,9 +414,9 @@ export function FriendSettingsPage() {
     try {
       await unblockUser(u.id);
       setBlocks((b) => b?.filter((x) => x.id !== u.id) ?? null);
-      setNote({ ok: true, text: t('block.undone', { name: u.nickname }) });
+      setNote({ ok: true, text: t('block.undone', { name: u.nickname }), at: 'blocked' });
     } catch (x) {
-      setNote({ ok: false, text: err(x instanceof ApiError ? x.code : null) });
+      setNote({ ok: false, text: err(x instanceof ApiError ? x.code : null), at: u.id });
     }
   }
 
@@ -413,7 +426,6 @@ export function FriendSettingsPage() {
         <Link to="/friends" className="grid size-10 place-items-center rounded-full text-gold-300 hover:bg-white/5" aria-label={t('friends.title')}><ArrowLeftIcon className="size-5" /></Link>
         <h1 className="text-xl font-bold text-ivory">{t('social.settingsTitle')}</h1>
       </header>
-      {note && <p className={cx('text-sm', note.ok ? 'text-gold-300' : 'text-danger')} role={note.ok ? 'status' : 'alert'}>{note.text}</p>}
       <Panel title={t('social.receive')}>
         {!settings ? (
           failed.settings ? <LoadFailed className="py-6" onRetry={() => retry('settings')} testId="settings-failed" /> : <Loading className="py-6" />
@@ -423,18 +435,19 @@ export function FriendSettingsPage() {
               label={t('social.friendRequests')}
               hint={t('social.friendRequestsHint')}
               checked={settings.friendRequests === 'everyone'}
-              onChange={(v) => void save({ friendRequests: v ? 'everyone' : 'nobody' })}
+              onChange={(v) => void save({ friendRequests: v ? 'everyone' : 'nobody' }, 'receive')}
               testId="settings-friend-requests"
             />
             <SettingToggle
               label={t('social.dmNotifications')}
               hint={t('social.dmNotificationsHint')}
               checked={settings.dmNotifications}
-              onChange={(v) => void save({ dmNotifications: v })}
+              onChange={(v) => void save({ dmNotifications: v }, 'receive')}
               testId="settings-dm-notifications"
             />
           </div>
         )}
+        <Said note={noteAt('receive')} className="mt-3" />
       </Panel>
       <Panel title={t('social.privacy')} actions={meId && <Link to={`/players/${meId}`} state={{ from: '/friends/settings' }} className="text-xs font-semibold text-gold-300 hover:underline" data-testid="settings-my-card">{t('social.myCard')}</Link>}>
         {!settings ? (
@@ -445,20 +458,21 @@ export function FriendSettingsPage() {
               label={t('social.showAchievements')}
               hint={t('social.showAchievementsHint')}
               checked={settings.showAchievements}
-              onChange={(v) => void save({ showAchievements: v })}
+              onChange={(v) => void save({ showAchievements: v }, 'privacy')}
               testId="settings-show-achievements"
             />
-            <SettingToggle label={t('social.showStats')} hint={t('social.showStatsHint')} checked={settings.showStats} onChange={(v) => void save({ showStats: v })} testId="settings-show-stats" />
-            <SettingToggle label={t('social.shareTable')} hint={t('social.shareTableHint')} checked={settings.shareTable} onChange={(v) => void save({ shareTable: v })} testId="settings-share-table" />
+            <SettingToggle label={t('social.showStats')} hint={t('social.showStatsHint')} checked={settings.showStats} onChange={(v) => void save({ showStats: v }, 'privacy')} testId="settings-show-stats" />
+            <SettingToggle label={t('social.shareTable')} hint={t('social.shareTableHint')} checked={settings.shareTable} onChange={(v) => void save({ shareTable: v }, 'privacy')} testId="settings-share-table" />
             <SettingToggle
               label={t('social.showRanking')}
               hint={t('social.showRankingHint')}
               checked={settings.showRanking}
-              onChange={(v) => void save({ showRanking: v })}
+              onChange={(v) => void save({ showRanking: v }, 'privacy')}
               testId="settings-show-ranking"
             />
           </div>
         )}
+        <Said note={noteAt('privacy')} className="mt-3" />
       </Panel>
       <Panel title={t('social.blocked', { n: blocks?.length ?? '–' })}>
         {!blocks ? (
@@ -468,7 +482,7 @@ export function FriendSettingsPage() {
         ) : (
           <ul className="divide-y divide-white/5" data-testid="blocked-list">
             {blocks.map((u) => (
-              <li key={u.id} className="flex items-center gap-3 py-2.5" data-testid="blocked-row">
+              <li key={u.id} className="flex flex-wrap items-center gap-x-3 gap-y-1 py-2.5" data-testid="blocked-row">
                 <Avatar user={u} />
                 <span className="min-w-0 flex-1">
                   <span className="flex min-w-0">
@@ -480,10 +494,12 @@ export function FriendSettingsPage() {
                   <Link to={`/friends/${u.id}`} className="inline-flex h-9 items-center rounded-lg px-3 text-xs font-semibold text-ink-200 hover:bg-white/5">{t('social.viewConversation')}</Link>
                   <Button size="sm" variant="outline" onClick={() => void unblock(u)} data-testid="blocked-unblock">{t('block.unblock')}</Button>
                 </span>
+                <Said note={noteAt(u.id)} className="w-full" />
               </li>
             ))}
           </ul>
         )}
+        <Said note={noteAt('blocked')} className="mt-3" />
         <p className="mt-3 text-xs text-ink-400">{t('social.blockedHint')}</p>
         <p className="mt-1 text-xs text-ink-400">{t('social.muteHint')}</p>
       </Panel>
@@ -500,7 +516,7 @@ const dayKey = (ms: number) => new Date(ms).toDateString();
  */
 function InviteCard({ m }: { m: DirectMessageDto }) {
   const { t, err } = useI18n();
-  const nav = useNavigate();
+  const nav = useNavHere();
   const [state, setState] = useState<{ kind: 'idle' } | { kind: 'checking' } | { kind: 'seated' } | { kind: 'waiting'; position: number } | { kind: 'closed' } | { kind: 'full'; spectate: boolean } | { kind: 'error'; text: string }>({ kind: 'idle' });
   const [codeFor, setCodeFor] = useState<LobbyTableDto | null>(null);
   const expired = Date.now() - m.at > INVITE_FRESH_MS;

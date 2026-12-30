@@ -262,7 +262,7 @@ function MaintenancePanel() {
           ) : (
             form && endMs !== null && (
               <>
-                <p>{t('maintConfirmSave', { start: time(startMs ?? Date.now()), end: time(endMs) })}</p>
+                <p>{t('maintConfirmSave', { start: time(startMs ?? fromInput(form.start) ?? Date.now()), end: time(endMs) })}</p>
                 {form.blockLogin && <p className="text-danger">{t('maintConfirmLogin')}</p>}
               </>
             )
@@ -277,7 +277,10 @@ function MaintenancePanel() {
 
 // ------------------------------------------------------------------ notices
 interface NoticeForm {
+  /** The notice being edited. */
   id?: string;
+  /** A new notice's own id: saved again after an answer that never came, it is still one notice. */
+  newId?: string;
   kind: NoticeKind;
   titleKo: string;
   titleEn: string;
@@ -298,13 +301,13 @@ function NoticesPanel() {
   if (status) q.set('status', status);
   const { data, error, reload, loading } = useData<{ now: number; items: NoticeRow[] }>(`/api/admin/service/notices?${q}`);
   const [form, setForm] = useState<NoticeForm | null>(null);
-  const [confirm, setConfirm] = useState<{ kind: 'inbox' | 'delete'; row?: NoticeRow } | null>(null);
+  const [confirm, setConfirm] = useState<{ kind: 'inbox' | 'delete' | 'end'; row?: NoticeRow } | null>(null);
   const [msg, setMsg] = useState<Note>(null);
   const [busy, setBusy] = useState(false);
   const buttons = useButtonsInView(msg);
   const time = (ms: number) => formatDate(ms, locale);
 
-  const blank = (): NoticeForm => ({ kind: 'general', titleKo: '', titleEn: '', bodyKo: '', bodyEn: '', start: '', end: '', postToBoard: false, sendInbox: false });
+  const blank = (): NoticeForm => ({ newId: crypto.randomUUID(), kind: 'general', titleKo: '', titleEn: '', bodyKo: '', bodyEn: '', start: '', end: '', postToBoard: false, sendInbox: false });
   const fromRow = (n: NoticeRow): NoticeForm => ({ id: n.id, kind: n.kind, titleKo: n.titleKo, titleEn: n.titleEn, bodyKo: n.bodyKo ?? '', bodyEn: n.bodyEn ?? '', start: toInput(n.startsAt), end: toInput(n.endsAt), postToBoard: false, sendInbox: false });
   const tpl = useContentTemplate({
     templates: byKind(NOTICE_TEMPLATES, form?.kind ?? 'general', { suited: t('tplSuited'), others: t('tplOthers') }),
@@ -336,7 +339,11 @@ function NoticesPanel() {
       setMsg({ ok: true, text: await fn() });
       await reload();
     } catch (e) {
-      if (!(e instanceof ApiError && e.code === 'reauth_cancelled')) setMsg({ ok: false, text: errText(e, t) });
+      if (!(e instanceof ApiError && e.code === 'reauth_cancelled')) {
+        setMsg({ ok: false, text: errText(e, t) });
+        // What stands may not be what is on the screen: another administrator's change, or one whose answer never came.
+        void reload();
+      }
     } finally {
       setBusy(false);
       setConfirm(null);
@@ -352,7 +359,7 @@ function NoticesPanel() {
         setForm(null);
         return t('saved');
       }
-      const r = await api<{ sent: number }>('/api/admin/service/notices', { body: { ...body, startsAt: startMs ?? undefined, postToBoard: form.postToBoard, sendInbox: form.sendInbox } });
+      const r = await api<{ sent: number }>('/api/admin/service/notices', { body: { ...body, id: form.newId, startsAt: startMs ?? undefined, postToBoard: form.postToBoard, sendInbox: form.sendInbox } });
       setForm(null);
       return form.sendInbox ? `${t('saved')} ${t('sentTo', { n: r.sent })}` : t('saved');
     });
@@ -393,7 +400,7 @@ function NoticesPanel() {
                   {n.postId && <span>{t('noticeOnBoard')}</span>}
                   <span className="ml-auto flex flex-wrap gap-1.5">
                     {n.state !== 'deleted' && n.state !== 'ended' && <Button size="sm" variant="subtle" onClick={() => open(fromRow(n))}>{t('edit')}</Button>}
-                    {(n.state === 'live' || n.state === 'scheduled') && <Button size="sm" variant="outline" disabled={busy} onClick={() => void act(async () => (await api(`/api/admin/service/notices/${n.id}/end`, { body: {} }), t('saved')))} data-testid="notice-end">{t('noticeEnd')}</Button>}
+                    {(n.state === 'live' || n.state === 'scheduled') && <Button size="sm" variant="outline" disabled={busy} onClick={() => setConfirm({ kind: 'end', row: n })} data-testid="notice-end">{t('noticeEnd')}</Button>}
                     {n.state !== 'deleted' && <Button size="sm" variant="danger" onClick={() => setConfirm({ kind: 'delete', row: n })}>{t('delete')}</Button>}
                   </span>
                 </div>
@@ -489,7 +496,7 @@ function NoticesPanel() {
       <Modal
         open={confirm !== null}
         onClose={() => setConfirm(null)}
-        title={confirm?.kind === 'delete' ? t('delete') : t('noticeNew')}
+        title={confirm?.kind === 'delete' ? t('delete') : confirm?.kind === 'end' ? t('noticeEnd') : t('noticeNew')}
         footer={
           <>
             <Button variant="ghost" onClick={() => setConfirm(null)}>{t('cancel')}</Button>
@@ -499,6 +506,7 @@ function NoticesPanel() {
               onClick={() => {
                 const row = confirm?.row;
                 if (confirm?.kind === 'delete' && row) void act(async () => (await api(`/api/admin/service/notices/${row.id}`, { method: 'DELETE' }), t('saved')));
+                else if (confirm?.kind === 'end' && row) void act(async () => (await api(`/api/admin/service/notices/${row.id}/end`, { body: {} }), t('saved')));
                 else void save();
               }}
               data-testid="notice-confirm"
@@ -508,7 +516,9 @@ function NoticesPanel() {
           </>
         }
       >
-        <p className="text-sm">{confirm?.kind === 'delete' ? t('noticeDeleteConfirm', { title: confirm.row?.titleKo ?? '' }) : t('noticeInboxConfirm')}</p>
+        <p className="text-sm">
+          {confirm?.kind === 'delete' ? t('noticeDeleteConfirm', { title: confirm.row?.titleKo ?? '' }) : confirm?.kind === 'end' ? t('noticeEndConfirm', { title: confirm.row?.titleKo ?? '' }) : t('noticeInboxConfirm')}
+        </p>
         {confirm?.kind === 'inbox' && later && startMs !== null && <p className="mt-2 text-sm text-gold-200">{t('noticeLaterWarn', { at: time(startMs) })}</p>}
       </Modal>
     </Panel>
@@ -526,8 +536,9 @@ export function ServicePage() {
         {hasGrant(me, 'maintenance') && <Link to="/service/brand" className="text-sm text-gold-300 hover:underline" data-testid="brand-link">{t('brManage')} →</Link>}
       </div>
       <p className="text-xs text-ink-400">{t('serviceHint')}</p>
-      <MaintenancePanel />
-      <NoticesPanel />
+      {/* Each part goes with its own feature: the other one's reads would only be refused. */}
+      {hasGrant(me, 'maintenance') && <MaintenancePanel />}
+      {hasGrant(me, 'notices') && <NoticesPanel />}
     </div>
   );
 }

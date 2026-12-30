@@ -1,7 +1,7 @@
 import { Button, Field, Input, Modal } from '@jc/ui';
 import { useEffect, useState } from 'react';
-import { useNavigate } from 'react-router';
 import { api, ApiError } from '../lib/api';
+import { useNavHere } from '../lib/back';
 import { useI18n } from '../lib/i18n';
 
 /**
@@ -21,7 +21,7 @@ export function JoinCodeModal({
   onGranted?: () => void;
 }) {
   const { t, err } = useI18n();
-  const nav = useNavigate();
+  const nav = useNavHere();
   const [code, setCode] = useState('');
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);

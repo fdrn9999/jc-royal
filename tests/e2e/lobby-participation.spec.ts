@@ -1,5 +1,5 @@
 import { expect, type Locator, type Page, type Route } from '@playwright/test';
-import { balanceOf, signUp, sitWith, standUp, test } from './helpers';
+import { balanceOf, signUp, sitWith, standUp, switchMember, test } from './helpers';
 
 /**
  * The lobby knows the tables I sit at or wait for, and takes me back to them: my seat (same seat, stack and cards, no
@@ -263,7 +263,7 @@ test("participation: another tab switching this browser to another account never
 
   // Another tab of this browser signs out and signs in as B: the cookies are B's, and this tab learns it on focus.
   const b = await signUp(browser);
-  await a.page.context().addCookies(await b.page.context().cookies());
+  await switchMember(a.page, await b.page.context().cookies());
   const switched = a.page.waitForResponse((r) => r.url().endsWith('/api/auth/me'));
   await a.page.evaluate(() => window.dispatchEvent(new Event('focus')));
   await switched;

@@ -12,7 +12,7 @@ import { Link } from 'react-router';
 import { REASONS } from '../adminTemplates';
 import { useT, type Key } from '../i18n';
 import { ledgerTypeLabel, userStatusLabel, type Tr } from '../labels';
-import { ApiError, errText, useAdmin, useData } from '../lib';
+import { ApiError, errText, useAdmin, useData, useReloadOn } from '../lib';
 import { AdminReasonField } from '../templateFields';
 import { Feedback, ListState, LoadError, Modal, PageState, Pager, type Note } from '../ui';
 import { Table } from './Console';
@@ -97,18 +97,21 @@ export function RefillPage() {
   const overview = useData<Overview>('/api/admin/refill');
   const [note, setNote] = useState<Note>(null);
   const superAdmin = me?.user.role === 'super_admin';
-  // Every change reloads the policy and the lists under it.
+  // Every change, and the refresh button, reloads the policy and the lists under it (which keep their period and page).
   const [rev, setRev] = useState(0);
-  const changed = async (n: Note) => {
-    setNote(n);
+  const refresh = async () => {
     setRev((x) => x + 1);
     await overview.reload();
+  };
+  const changed = async (n: Note) => {
+    setNote(n);
+    await refresh();
   };
   const header = (
     <div className="flex flex-wrap items-center gap-3">
       <h1 className="text-xl font-extrabold">{t('refill')}</h1>
       <Link to="/economy" className="text-sm text-gold-300 hover:underline">{t('economy')} →</Link>
-      <Button className="ml-auto" size="sm" variant="subtle" onClick={() => void overview.reload()} loading={overview.loading} data-testid="refill-reload">{t('refresh')}</Button>
+      <Button className="ml-auto" size="sm" variant="subtle" onClick={() => void refresh()} loading={overview.loading} data-testid="refill-reload">{t('refresh')}</Button>
     </div>
   );
   if (!overview.data) return <div className="flex flex-col gap-4">{header}<PageState error={overview.error} onRetry={overview.reload} /></div>;
@@ -132,11 +135,11 @@ export function RefillPage() {
           )}
         </Panel>
       </div>
-      <RefillStats key={`s${rev}`} />
+      <RefillStats rev={rev} />
       <Panel title={t('refillVersions')}>
         <VersionTable rows={o.versions} />
       </Panel>
-      <ClaimList key={`c${rev}`} />
+      <ClaimList rev={rev} />
     </div>
   );
 }
@@ -370,15 +373,16 @@ function VersionTable({ rows }: { rows: Version[] }) {
   );
 }
 
-function RefillStats() {
+function RefillStats({ rev }: { rev: number }) {
   const { t, locale } = useT();
   const [days, setDays] = useState<(typeof PERIODS)[number]>(7);
   const { data, error, loading, reload } = useData<Stats>(`/api/admin/refill/stats?days=${days}`);
+  useReloadOn(rev, reload);
   const refusedTotal = data ? Object.values(data.refused).reduce((s, n) => s + n, 0) : 0;
   const max = data ? Math.max(1, ...data.series.map((s) => s.sum)) : 1;
   return (
     <Panel
-      title={t('refillStatsTitle', { n: days })}
+      title={t('refillStatsTitle', { n: data?.days ?? days })}
       actions={
         <div className="flex flex-wrap gap-1" role="group" aria-label={t('econPeriod')}>
           {PERIODS.map((n) => (
@@ -456,16 +460,17 @@ function RefillStats() {
   );
 }
 
-function ClaimList() {
+function ClaimList({ rev }: { rev: number }) {
   const { t, locale } = useT();
   const [offset, setOffset] = useState(0);
   const { data, error, loading, reload } = useData<{ items: Claim[]; hasMore: boolean }>(`/api/admin/refill/claims?limit=${PAGE}&offset=${offset}`);
+  useReloadOn(rev, reload);
   const rows = data?.items ?? [];
   return (
     <Panel title={t('refillClaims')} className={loading ? 'opacity-70 transition-opacity' : 'transition-opacity'}>
       <p className="mb-3 text-xs text-ink-400">{t('refillClaimsHint')}</p>
       {error && <LoadError error={error} onRetry={reload} />}
-      <ListState loading={loading} empty={rows.length === 0} />
+      {(data || !error) && <ListState loading={loading} empty={rows.length === 0} />}
       {rows.length > 0 && (
         <div data-testid="refill-claims">
           <Table head={[t('time'), t('colUser'), t('refillColSeq'), t('refillAmount'), t('refillColVersion'), t('refillColHeld'), t('refillNextAt')]}>

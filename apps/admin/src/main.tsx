@@ -1,7 +1,7 @@
 import { Button, Logo, PasswordInput, Spinner } from '@jc/ui';
 import { lazy, StrictMode, Suspense, useEffect, useRef, useState, type ComponentType, type ReactNode } from 'react';
 import { createRoot } from 'react-dom/client';
-import { createBrowserRouter, NavLink, Outlet, RouterProvider, useLocation } from 'react-router';
+import { createBrowserRouter, NavLink, Outlet, RouterProvider, useLocation, useParams } from 'react-router';
 import { setLocale, useT, type Key } from './i18n';
 import './index.css';
 import { roleLabel } from './labels';
@@ -96,6 +96,15 @@ const TablesPage = page(loadConsole, 'TablesPage');
 const UserDetailPage = page(loadConsole, 'UserDetailPage');
 const UsersPage = page(loadConsole, 'UsersPage');
 
+/**
+ * A page about one record, by the id in its address. Another id is another page: nothing that was shown, typed or
+ * still on its way for the record before stays on it.
+ */
+function PerId({ page: Page }: { page: ComponentType }) {
+  const { id } = useParams();
+  return <Page key={id} />;
+}
+
 /** Menu entries with the feature switches whose pages they open (any one; none: every administrator). */
 const NAV: [string, Key, string[]][] = [
   ['/', 'dashboard', ['dashboard']],
@@ -184,7 +193,20 @@ function Shell({ children }: { children: ReactNode }) {
   const { t, locale } = useT();
   const { me, logout } = useAdmin();
   // The control center fills a wide screen (its grid and the table opened beside it); every other page keeps the column.
-  const wide = useLocation().pathname === '/control-center' ? 'max-w-[1920px]' : 'max-w-7xl';
+  const { pathname } = useLocation();
+  const wide = pathname === '/control-center' ? 'max-w-[1920px]' : 'max-w-7xl';
+  // `failed`: said until the next try or page.
+  const [leaving, setLeaving] = useState<'busy' | 'failed' | null>(null);
+  useEffect(() => setLeaving((s) => (s === 'failed' ? null : s)), [pathname]);
+  const signOut = async () => {
+    setLeaving('busy');
+    try {
+      await logout();
+      setLeaving(null);
+    } catch {
+      setLeaving('failed');
+    }
+  };
   // The header's height (its menu wraps, the connection banner comes and goes) as --shell-h: a pinned result and a
   // jump link's panel stop under it.
   const header = useRef<HTMLElement>(null);
@@ -208,8 +230,11 @@ function Shell({ children }: { children: ReactNode }) {
           <span className="rounded bg-danger/20 px-1.5 py-0.5 text-[10px] font-bold text-[#f0a0a2]">ADMIN</span>
           <span className="ml-auto truncate text-xs text-ink-300">{me?.user.nickname} · {roleLabel(t, me?.user.role)}</span>
           <button className="shrink-0 whitespace-nowrap text-xs text-ink-300" onClick={() => setLocale(locale === 'ko' ? 'en' : 'ko')}>{locale === 'ko' ? 'EN' : '한국어'}</button>
-          <Button size="sm" variant="ghost" onClick={logout}>{t('logout')}</Button>
+          <Button size="sm" variant="ghost" onClick={signOut} disabled={leaving === 'busy'}>{t('logout')}</Button>
         </div>
+        {leaving === 'failed' && (
+          <p className={`mx-auto ${wide} px-4 pb-2 text-right text-xs text-[#f0a0a2]`} role="alert" data-testid="logout-failed">{t('logoutFailed')}</p>
+        )}
         <nav className={`mx-auto flex ${wide} gap-1 overflow-x-auto px-4 pb-2 md:flex-wrap`}>
           {NAV.filter(([, , g]) => g.length === 0 || g.some((x) => hasGrant(me, x))).map(([to, k]) => (
             <NavLink key={to} to={to} end={to === '/'} className={({ isActive }) => `shrink-0 rounded-full px-3 py-1 text-sm font-semibold ${isActive ? 'bg-gold-500/15 text-gold-300' : 'text-ink-300 hover:text-ivory'}`}>
@@ -267,21 +292,21 @@ const router = createBrowserRouter([
           { path: '/', element: <Home /> },
           { path: '/control-center', element: <ControlCenterPage /> },
           { path: '/ops', element: <OpsPage /> },
-          { path: '/ops/alerts/:id', element: <OpsIncidentPage /> },
+          { path: '/ops/alerts/:id', element: <PerId page={OpsIncidentPage} /> },
           { path: '/stats', element: <StatsPage /> },
           { path: '/users', element: <UsersPage /> },
-          { path: '/users/:id', element: <UserDetailPage /> },
+          { path: '/users/:id', element: <PerId page={UserDetailPage} /> },
           { path: '/tables', element: <TablesPage /> },
           { path: '/tables/time-bank', element: <TimeBankPage /> },
           { path: '/tables/social', element: <SocialPage /> },
-          { path: '/tables/:id', element: <TableDetailPage /> },
+          { path: '/tables/:id', element: <PerId page={TableDetailPage} /> },
           { path: '/bots', element: <BotsPage /> },
           { path: '/tournaments', element: <TournamentsPage /> },
           { path: '/tournaments/templates', element: <TournamentTemplatesPage /> },
-          { path: '/tournaments/:id', element: <TournamentDetailPage /> },
+          { path: '/tournaments/:id', element: <PerId page={TournamentDetailPage} /> },
           { path: '/referrals', element: <ReferralsPage /> },
           { path: '/hands', element: <HandsPage /> },
-          { path: '/hands/:id', element: <HandDetailPage /> },
+          { path: '/hands/:id', element: <PerId page={HandDetailPage} /> },
           { path: '/ledger', element: <LedgerPage /> },
           { path: '/economy', element: <EconomyPage /> },
           { path: '/economy/refill', element: <RefillPage /> },

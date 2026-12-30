@@ -24,7 +24,7 @@ import { Link, useSearchParams } from 'react-router';
 import { REASONS } from '../adminTemplates';
 import { useT, type Key } from '../i18n';
 import { auditActionLabel, contentStatusLabel, userStatusLabel, type Tr } from '../labels';
-import { ApiError, errText, useAdmin, useData } from '../lib';
+import { ApiError, canDo, errText, hasGrant, useAdmin, useData } from '../lib';
 import { AdminReasonField } from '../templateFields';
 import { contentTone, Feedback, LoadError, Modal, type Note } from '../ui';
 import { Table } from './Console';
@@ -280,6 +280,8 @@ function ReportItem({ r, staff, onDone }: { r: ReportDto; staff: Staff[]; onDone
   const pvSeq = useRef(0);
   const open = r.status === 'open';
   const canHide = r.targetType !== 'player' && r.contentStatus === 'visible';
+  const canSuspend =
+    r.target.status === 'active' && hasGrant(me, 'sanctions') && me?.user.id !== r.target.id && ((r.target.role ?? 'user') === 'user' || canDo(me, 'admins.manage'));
   const now = Date.now();
   // A former administrator stays visible as the assignee until someone changes it.
   const options = r.assignee && !staff.some((s) => s.id === r.assignee!.id) ? [...staff, { ...r.assignee, role: '' }] : staff;
@@ -428,7 +430,7 @@ function ReportItem({ r, staff, onDone }: { r: ReportDto; staff: Staff[]; onDone
           {t('reportLog')}
           {showLog ? <ChevronUpIcon className="size-4" /> : <ChevronDownIcon className="size-4" />}
         </Button>
-        {r.target.status === 'active' && (
+        {canSuspend && (
           <Button size="sm" variant="danger" disabled={busy} onClick={openSuspend} data-testid="report-suspend">{t('suspendFromReport')}</Button>
         )}
       </div>

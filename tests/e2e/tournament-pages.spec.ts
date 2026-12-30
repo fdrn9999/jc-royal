@@ -167,3 +167,19 @@ test('a private tournament’s join code is not shown on the next tournament ope
   await expect(page.getByTestId('tn-host-code')).toBeEnabled();
   await expect(page.getByTestId('tn-code-box')).toHaveCount(0);
 });
+
+test('private tournament: made after its page was left, it does not open over the page opened since', async ({ browser }) => {
+  const { page } = await signUp(browser);
+  hosts.push(await idOf(page));
+  await page.goto('/tournaments');
+  await page.getByTestId('tn-private-open').click();
+  await page.getByTestId('tn-private-template').first().click();
+  const held = await hold(page, (r) => r.method() === 'POST' && r.url().endsWith('/api/tournaments/private'));
+  await page.getByTestId('tn-private-create').click();
+  await expect.poll(() => held.asked.length).toBe(1);
+  await tapPush(page, '/friends');
+  await expect(page.getByTestId('friend-nickname')).toBeVisible();
+  held.release();
+  await settle(page);
+  await expect(page).toHaveURL('/friends');
+});

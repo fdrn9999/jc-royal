@@ -1,5 +1,5 @@
 import { expect, type Locator, type Page, type Route } from '@playwright/test';
-import { signUp, test } from './helpers';
+import { signUp, test, uid } from './helpers';
 import { call, hold, settle, tapPush } from './stale-helpers';
 
 test('board: write, comment, edit own content; others cannot edit', async ({ browser }) => {
@@ -248,4 +248,202 @@ test('board: a post published with two presses is written once, and one that fai
   await expect(page.getByTestId('post-title')).toHaveText('E2E 한 번만 쓴 글');
   await settle(page);
   expect(sent).toHaveLength(2);
+});
+
+test('board: a post opened from a search leads back to that search, and so does deleting it', async ({ browser }) => {
+  const { page } = await signUp(browser);
+  const tag = uid('검색');
+  const [kept, gone] = [await newPost(page, `${tag} 남길 글`), await newPost(page, `${tag} 지울 글`)];
+  const search = `/board?q=${encodeURIComponent(tag)}`;
+  const back = (p: Page) => p.getByRole('link', { name: /^← (게시판|Community)$/ });
+
+  await page.goto(search);
+  await page.getByTestId('post-row').filter({ hasText: '남길 글' }).click();
+  await expect(page).toHaveURL(`/board/${kept}`);
+  await back(page).click();
+  await expect(page).toHaveURL(search);
+  await expect(page.getByTestId('post-row')).toHaveCount(2);
+  // It was the browser's back, so forward leads to the post again.
+  await page.goForward();
+  await expect(page).toHaveURL(`/board/${kept}`);
+
+  await page.goto(search);
+  await page.getByTestId('post-row').filter({ hasText: '지울 글' }).click();
+  await expect(page).toHaveURL(`/board/${gone}`);
+  page.once('dialog', (d) => void d.accept());
+  await page.getByRole('button', { name: /^(삭제|Delete)$/ }).click();
+  await expect(page).toHaveURL(search);
+  await expect(page.getByTestId('post-row')).toHaveCount(1);
+
+  // Opened by its address, no search is behind it.
+  await page.goto(`/board/${kept}`);
+  await back(page).click();
+  await expect(page).toHaveURL('/board');
+});
+
+test('board: deleting, editing or publishing a post answered after its page was left does not lead away from the page opened since', async ({ browser }) => {
+  const { page } = await signUp(browser);
+  const [one, two] = [await newPost(page, 'E2E 늦게 지워질 글'), await newPost(page, 'E2E 늦게 고쳐질 글')];
+  const text = page.locator('form textarea');
+
+  for (const [at, act, request] of [
+    [`/board/${one}`, () => page.getByRole('button', { name: /^(삭제|Delete)$/ }).click(), `DELETE /api/board/posts/${one}`],
+    [`/board/${two}/edit`, () => page.getByTestId('publish').click(), `PATCH /api/board/posts/${two}`],
+    ['/board/write', () => page.getByTestId('publish').click(), 'POST /api/board/posts'],
+  ] as const) {
+    await page.goto(at);
+    if (at === '/board/write') {
+      await page.getByLabel(/^(제목|Title)$/).fill('E2E 늦게 올라갈 글');
+      await text.fill('본문');
+    }
+    page.once('dialog', (d) => void d.accept());
+    const held = await hold(page, (r) => `${r.method()} ${new URL(r.url()).pathname}` === request);
+    await act();
+    await expect.poll(() => held.asked.length, request).toBe(1);
+    await tapPush(page, '/friends');
+    await expect(page.getByTestId('friend-nickname')).toBeVisible();
+    held.release();
+    await settle(page);
+    expect(new URL(page.url()).pathname, request).toBe('/friends');
+    await page.unrouteAll({ behavior: 'wait' });
+  }
+});
+
+test('editor: a post being written is still there after another page was opened; cancelled or published, it is not', async ({ browser }) => {
+  const { page } = await signUp(browser);
+  const id = await newPost(page, 'E2E 고칠 글');
+  const title = page.getByLabel(/^(제목|Title)$/);
+  const text = page.locator('form textarea');
+
+  for (const [at, start] of [
+    ['/board/write', ['', '']],
+    [`/board/${id}/edit`, ['E2E 고칠 글', '본문']],
+  ] as const) {
+    await page.goto(at);
+    await expect(title).toHaveValue(start[0]);
+    await title.fill('E2E 쓰다 만 글');
+    await text.fill('쓰다 만 본문');
+    await tapPush(page, '/friends');
+    await expect(page.getByTestId('friend-nickname')).toBeVisible();
+    await page.goBack();
+    await expect(title, at).toHaveValue('E2E 쓰다 만 글');
+    await expect(text, at).toHaveValue('쓰다 만 본문');
+
+    await page.getByTestId('editor-cancel').click();
+    await expect(title).toHaveCount(0);
+    await tapPush(page, at);
+    await expect(title, at).toHaveValue(start[0]);
+    await expect(text, at).toHaveValue(start[1]);
+
+    await title.fill('E2E 다 쓴 글');
+    await text.fill('다 쓴 본문');
+    await page.getByTestId('publish').click();
+    await expect(page.getByTestId('post-title')).toHaveText('E2E 다 쓴 글');
+    await tapPush(page, '/board/write');
+    await expect(title, at).toHaveValue('');
+  }
+});
+
+test('editor: left while its post was on its way, it opens with the post again only if that failed and it was not cancelled', async ({ browser }) => {
+  const { page } = await signUp(browser);
+  const title = page.getByLabel(/^(제목|Title)$/);
+  await page.goto('/board/write');
+  const cancel = async () => {
+    await page.getByTestId('editor-cancel').click();
+    await expect(page).toHaveURL(/\/board$/);
+  };
+  const leave = async () => {
+    await tapPush(page, '/friends');
+    await expect(page.getByTestId('friend-nickname')).toBeVisible();
+  };
+  for (const [go, status, left] of [
+    [leave, 500, 'E2E 떠난 뒤 올라간 글'],
+    [cancel, 500, ''],
+    [leave, undefined, ''],
+  ] as const) {
+    await title.fill('E2E 떠난 뒤 올라간 글');
+    await page.locator('form textarea').fill('본문');
+    const held = await hold(page, (r) => r.method() === 'POST' && r.url().endsWith('/api/board/posts'));
+    await page.getByTestId('publish').click();
+    await expect.poll(() => held.asked.length).toBe(1);
+    await go();
+    held.release(status);
+    await settle(page);
+    await tapPush(page, '/board/write');
+    await expect(title).toHaveValue(left);
+    await page.unrouteAll();
+  }
+});
+
+// Cancel gives up what its editor shows. A post sent from an earlier visit was never on it: gone without a word, if it fails.
+test('editor: cancelling an empty editor does not discard a post that was sent before and failed', async ({ browser }) => {
+  const { page } = await signUp(browser);
+  const title = page.getByLabel(/^(제목|Title)$/);
+  await page.goto('/board/write');
+  for (const failsFirst of [false, true]) {
+    await title.fill('E2E 올라가지 않은 글');
+    await page.locator('form textarea').fill('본문');
+    const held = await hold(page, (r) => r.method() === 'POST' && r.url().endsWith('/api/board/posts'));
+    await page.getByTestId('publish').click();
+    await expect.poll(() => held.asked.length).toBe(1);
+    await tapPush(page, '/friends');
+    await expect(page.getByTestId('friend-nickname')).toBeVisible();
+    await tapPush(page, '/board/write');
+    await expect(title).toHaveValue('');
+    const fail = async () => {
+      held.release(500);
+      await settle(page);
+    };
+    if (failsFirst) await fail();
+    await page.getByTestId('editor-cancel').click();
+    // The list is drawn, not only its address: the editor is really gone.
+    await expect(page.getByTestId('write-post').first()).toBeVisible();
+    if (!failsFirst) await fail();
+    await tapPush(page, '/board/write');
+    await expect(title, failsFirst ? 'failed, then cancelled' : 'cancelled, then failed').toHaveValue('E2E 올라가지 않은 글');
+    await page.unrouteAll();
+  }
+});
+
+test('editor: a post that fails after its page was left comes back as it was last written, and the latest of two wins', async ({ browser }) => {
+  const { page } = await signUp(browser);
+  const title = page.getByLabel(/^(제목|Title)$/);
+  const body = page.locator('form textarea');
+  const leave = async () => {
+    await tapPush(page, '/friends');
+    await expect(page.getByTestId('friend-nickname')).toBeVisible();
+  };
+  const send = async (name: string) => {
+    await title.fill(name);
+    await body.fill('보낸 본문');
+    const held = await hold(page, (r) => r.method() === 'POST' && r.url().endsWith('/api/board/posts') && r.postDataJSON().title === name);
+    await page.getByTestId('publish').click();
+    await expect.poll(() => held.asked.length).toBe(1);
+    return held;
+  };
+
+  await page.goto('/board/write');
+  const first = await send('E2E 먼저 보낸 글');
+  // Written on while it is being sent.
+  await body.fill('보낸 본문에 이어서 쓴 말');
+  await leave();
+  first.release(500);
+  await settle(page);
+  await tapPush(page, '/board/write');
+  await expect(title).toHaveValue('E2E 먼저 보낸 글');
+  await expect(body).toHaveValue('보낸 본문에 이어서 쓴 말');
+
+  // Two on their way at once, failing in the order they were sent.
+  const older = await send('E2E 둘 중 앞의 글');
+  await leave();
+  await tapPush(page, '/board/write');
+  await expect(title).toHaveValue('');
+  const newer = await send('E2E 둘 중 뒤의 글');
+  await leave();
+  older.release(500);
+  await settle(page);
+  newer.release(500);
+  await settle(page);
+  await tapPush(page, '/board/write');
+  await expect(title).toHaveValue('E2E 둘 중 뒤의 글');
 });

@@ -9,12 +9,12 @@
  * member's network, which alone never refuses a referral.
  */
 import { Badge, Button, Empty, Field, formatChips, formatDate, Input, Panel, Stat } from '@jc/ui';
-import { useState, type FormEvent } from 'react';
+import { useEffect, useState, type FormEvent } from 'react';
 import { Link, useSearchParams } from 'react-router';
 import { REASONS } from '../adminTemplates';
 import { useT, type Key } from '../i18n';
 import { userStatusLabel, type Tr } from '../labels';
-import { ApiError, canDo, errText, useAdmin, useData } from '../lib';
+import { ApiError, canDo, errText, useAdmin, useData, useReloadOn } from '../lib';
 import { AdminReasonField } from '../templateFields';
 import { Feedback, ListState, LoadError, Modal, PageState, Pager, type Note } from '../ui';
 import { Table } from './Console';
@@ -169,20 +169,23 @@ export function ReferralsPage() {
   const overview = useData<Overview>(`/api/admin/referrals?days=${days}`);
   const [note, setNote] = useState<Note>(null);
   const [params] = useSearchParams();
-  const [user, setUser] = useState(params.get('user')?.trim() ?? '');
+  const [who, setWho] = useState<Who>({ user: params.get('user')?.trim() ?? '' });
   const superAdmin = canDo(me, 'referral.policy');
-  // Every change reloads the policy, the totals and the list.
+  // Every change, and the refresh button, reloads the policy, the totals and the list (which keeps its filters and page).
   const [rev, setRev] = useState(0);
-  const changed = async (n: Note) => {
-    setNote(n);
+  const refresh = async () => {
     setRev((x) => x + 1);
     await overview.reload();
+  };
+  const changed = async (n: Note) => {
+    setNote(n);
+    await refresh();
   };
   const header = (
     <div className="flex flex-wrap items-center gap-3">
       <h1 className="text-xl font-extrabold">{t('referralTitle')}</h1>
       <Link to="/economy" className="text-sm text-gold-300 hover:underline">{t('economy')} →</Link>
-      <Button className="ml-auto" size="sm" variant="subtle" onClick={() => void overview.reload()} loading={overview.loading} data-testid="referral-reload">{t('refresh')}</Button>
+      <Button className="ml-auto" size="sm" variant="subtle" onClick={() => void refresh()} loading={overview.loading} data-testid="referral-reload">{t('refresh')}</Button>
     </div>
   );
   if (!overview.data) return <div className="flex flex-col gap-4">{header}<PageState error={overview.error} onRetry={overview.reload} /></div>;
@@ -207,8 +210,8 @@ export function ReferralsPage() {
         </Panel>
       </div>
       <Totals o={o} />
-      <Period o={o} days={days} setDays={setDays} loading={overview.loading} onPick={setUser} />
-      <ReferralList key={`l${rev}`} user={user} setUser={setUser} onChanged={changed} />
+      <Period o={o} days={days} setDays={setDays} loading={overview.loading} onPick={(user) => setWho({ user })} />
+      <ReferralList rev={rev} who={who} setWho={setWho} onChanged={changed} />
       <Panel title={t('refillVersions')}>
         <VersionTable rows={o.versions} />
       </Panel>
@@ -455,7 +458,7 @@ function Period({ o, days, setDays, loading, onPick }: { o: Overview; days: numb
   const failures = Object.entries(p.failures).filter(([, n]) => n > 0).sort((a, b) => b[1] - a[1]);
   return (
     <Panel
-      title={t('referralPeriodTitle', { n: days })}
+      title={t('referralPeriodTitle', { n: p.days })}
       actions={
         <div className="flex flex-wrap gap-1" role="group" aria-label={t('econPeriod')}>
           {PERIODS.map((n) => (
@@ -513,7 +516,11 @@ function Period({ o, days, setDays, loading, onPick }: { o: Overview; days: numb
 
 type Act = { kind: 'approve' | 'reject'; item: Item };
 
-function ReferralList({ user, setUser, onChanged }: { user: string; setUser: (u: string) => void; onChanged: (n: Note) => Promise<void> }) {
+/** Whose referrals the list shows ('' for everyone's). A new object each time, so that picking the same member again starts their list again. */
+type Who = { user: string };
+
+function ReferralList({ rev, who, setWho, onChanged }: { rev: number; who: Who; setWho: (w: Who) => void; onChanged: (n: Note) => Promise<void> }) {
+  const { user } = who;
   const { t, locale } = useT();
   const { api } = useAdmin();
   const [status, setStatus] = useState('');
@@ -521,12 +528,24 @@ function ReferralList({ user, setUser, onChanged }: { user: string; setUser: (u:
   const [sameIp, setSameIp] = useState(false);
   const [text, setText] = useState(user);
   const [offset, setOffset] = useState(0);
+  // Another member (searched for here or picked among the top referrers): from their first page, and named in the box.
+  const [shown, setShown] = useState(who);
+  if (shown !== who) {
+    setShown(who);
+    setText(user);
+    setOffset(0);
+  }
   const q = new URLSearchParams({ limit: String(PAGE), offset: String(offset) });
   if (status) q.set('status', status);
   if (failure) q.set('failure', failure);
   if (user) q.set('user', user);
   if (sameIp) q.set('sameIp', '1');
   const { data, error, loading, reload } = useData<{ items: Item[]; hasMore: boolean }>(`/api/admin/referrals/list?${q}`);
+  useReloadOn(rev, reload);
+  // The last row of a page was dealt with: the page before it, not an empty one. Only when an answer arrives.
+  useEffect(() => {
+    if (data && data.items.length === 0) setOffset((x) => Math.max(0, x - PAGE));
+  }, [data]);
   const rows = data?.items ?? [];
   const filter = <T,>(set: (v: T) => void) => (v: T) => {
     set(v);
@@ -537,8 +556,7 @@ function ReferralList({ user, setUser, onChanged }: { user: string; setUser: (u:
     setStatus('');
     setFailure('');
     setSameIp(false);
-    setText('');
-    setUser('');
+    setWho({ user: '' });
     setOffset(0);
   };
   const [act, setAct] = useState<Act | null>(null);
@@ -567,7 +585,7 @@ function ReferralList({ user, setUser, onChanged }: { user: string; setUser: (u:
     <Panel title={t('referralList')} className={loading ? 'opacity-70 transition-opacity' : 'transition-opacity'}>
       <div className="flex flex-col gap-3">
         <p className="text-xs text-ink-400">{t('referralListHint')}</p>
-        <form className="flex flex-wrap gap-2" onSubmit={(e) => { e.preventDefault(); filter(setUser)(text.trim()); }}>
+        <form className="flex flex-wrap gap-2" onSubmit={(e) => { e.preventDefault(); setWho({ user: text.trim() }); }}>
           <select aria-label={t('status')} value={status} onChange={(e) => filter(setStatus)(e.target.value)} className={selectCls} data-testid="referral-filter-status">
             <option value="">{t('status')}: {t('statusAll')}</option>
             {STATUSES.map((s) => <option key={s} value={s}>{t('status')}: {t(STATUS[s])}</option>)}
@@ -585,7 +603,7 @@ function ReferralList({ user, setUser, onChanged }: { user: string; setUser: (u:
           {filtered && <Button type="button" variant="ghost" onClick={reset} data-testid="referral-filter-reset">{t('auditReset')}</Button>}
         </form>
         {error && <LoadError error={error} onRetry={reload} />}
-        <ListState loading={loading} empty={rows.length === 0} />
+        {(data || !error) && <ListState loading={loading} empty={rows.length === 0} />}
         {rows.length > 0 && (
           <div data-testid="referral-list">
             <Table head={[t('time'), t('referralReferrer'), t('referralInvitee'), t('status'), t('referralRewards'), t('referralSignals'), t('referralReview'), '']}>

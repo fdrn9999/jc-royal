@@ -1,7 +1,7 @@
 import type { AuthorDto, CommentDto, HandSummaryDto, PostDetailDto, PostListItemDto, PostPageDto, PublicUserDto } from '@jc/types';
-import { Badge, Button, buttonClass, Empty, Field, formatDate, inHoleOrder, Input, Modal, Panel, PinIcon, PlayingCard } from '@jc/ui';
-import { useCallback, useEffect, useRef, useState, type FormEvent } from 'react';
-import { Link, useLocation, useNavigate, useParams, useSearchParams } from 'react-router';
+import { Badge, Button, buttonClass, createTranslator, Empty, Field, formatDate, inHoleOrder, Input, Modal, Panel, PinIcon, PlayingCard } from '@jc/ui';
+import { useCallback, useEffect, useRef, useState, type FormEvent, type MouseEvent } from 'react';
+import { Link, useLocation, useParams, useSearchParams } from 'react-router';
 import { HandReview } from '../components/HandReview';
 import { isGone, LoadFailed, Loading } from '../components/Loading';
 import { MemberName, RoleBadge, VipBadge, vipOf } from '../components/MemberName';
@@ -9,7 +9,8 @@ import { MaintenanceNote } from '../components/MaintenanceNote';
 import { PlayerCard, ReportModal, type ReportSubject } from '../components/Social';
 import { api, ApiError } from '../lib/api';
 import { useAuth } from '../lib/auth';
-import { useBack } from '../lib/back';
+import { useBack, useNavHere } from '../lib/back';
+import { useKeptDraft } from '../lib/drafts';
 import { useI18n } from '../lib/i18n';
 import { useMemberVip, withHeardVip } from '../lib/memberVip';
 import { useMaintenance, when } from '../lib/service';
@@ -48,9 +49,10 @@ function AuthorName({ a, onPick }: { a: PostListItemDto['author']; onPick?: (a: 
 
 function PostRow({ p, notice }: { p: PostListItemDto; notice?: boolean }) {
   const { t, locale } = useI18n();
+  const here = useLocation();
   return (
     <li>
-      <Link to={`/board/${p.id}`} className={`flex flex-col gap-1 px-3 py-3 transition hover:bg-white/[0.03] sm:flex-row sm:items-center sm:gap-4 ${notice ? 'bg-gold-500/[0.06]' : ''}`} data-testid={notice ? 'notice-row' : 'post-row'}>
+      <Link to={`/board/${p.id}`} state={{ from: here.pathname + here.search }} className={`flex flex-col gap-1 px-3 py-3 transition hover:bg-white/[0.03] sm:flex-row sm:items-center sm:gap-4 ${notice ? 'bg-gold-500/[0.06]' : ''}`} data-testid={notice ? 'notice-row' : 'post-row'}>
         <span className="flex min-w-0 flex-1 items-center gap-2">
           {notice && <Badge tone="gold"><PinIcon className="size-3" />{t('board.notice')}</Badge>}
           <span className={`truncate ${notice ? 'font-extrabold text-gold-300' : 'font-medium text-ivory'}`}>{p.title}</span>
@@ -143,13 +145,15 @@ function Post({ id }: { id: string }) {
   const { t, locale } = useI18n();
   const why = useWhy();
   const paused = useMaintenance().posting;
-  const nav = useNavigate();
+  const nav = useNavHere();
+  const back = useBack(/^\/board(\?|$)/, '/board');
   const [post, setPost] = useState<PostDetailDto | null>(null);
   const [missing, setMissing] = useState(false);
   const [failed, setFailed] = useState(false);
   const [comment, setComment] = useState('');
   const [replyTo, setReplyTo] = useState<string | null>(null);
-  const [error, setError] = useState<string | null>(null);
+  /** What failed, and at which comment (null: the form below them; the post's id: its own buttons). Shown right there. */
+  const [error, setError] = useState<{ text: string; at: string | null } | null>(null);
   const [busy, setBusy] = useState(false);
   const [picked, setPicked] = useState<PublicUserDto | null>(null);
   const [reporting, setReporting] = useState<ReportSubject | null>(null);
@@ -172,7 +176,7 @@ function Post({ id }: { id: string }) {
   // One action at a time, until the post is read again. The buttons are off meanwhile; the ref also stops a second press
   // that comes before they are drawn so.
   const running = useRef(false);
-  async function run(fn: () => Promise<unknown>) {
+  async function run(fn: () => Promise<unknown>, at: string | null = null) {
     if (running.current) return;
     running.current = true;
     setBusy(true);
@@ -181,7 +185,7 @@ function Post({ id }: { id: string }) {
       await fn();
       await load();
     } catch (e) {
-      setError(why(e));
+      setError({ text: why(e), at });
     } finally {
       running.current = false;
       setBusy(false);
@@ -191,7 +195,7 @@ function Post({ id }: { id: string }) {
   if (!post) return failed ? <LoadFailed onRetry={() => void load()} /> : <Loading />;
   return (
     <div className="flex flex-col gap-5">
-      <Link to="/board" className="jc-tap -my-2.5 inline-flex min-h-10 items-center self-start text-sm text-gold-300 hover:underline">← {t('board.title')}</Link>
+      <Link to={back.to} onClick={back.onClick} className="jc-tap -my-2.5 inline-flex min-h-10 items-center self-start text-sm text-gold-300 hover:underline">← {t('board.title')}</Link>
       <article className="jc-panel p-5 sm:p-6">
         <header className="mb-4 border-b border-white/5 pb-4">
           <h1 className={`text-xl sm:text-2xl ${post.isNotice ? 'font-extrabold text-gold-300' : 'font-bold'}`} data-testid="post-title">
@@ -209,7 +213,7 @@ function Post({ id }: { id: string }) {
                 ) : (
                   <Link to={`/board/${post.id}/edit`} state={{ from: `/board/${post.id}` }} className="text-gold-300 hover:underline" data-testid="post-edit">{t('board.edit')}</Link>
                 )}
-                <button className="text-[#f0a0a2] hover:underline disabled:cursor-not-allowed disabled:opacity-40" disabled={busy} onClick={() => confirm(t('board.deleteConfirm')) && run(async () => { await api(`/api/board/posts/${post.id}`, { method: 'DELETE' }); nav('/board'); })}>{t('board.delete')}</button>
+                <button className="text-[#f0a0a2] hover:underline disabled:cursor-not-allowed disabled:opacity-40" disabled={busy} onClick={() => confirm(t('board.deleteConfirm')) && run(async () => { await api(`/api/board/posts/${post.id}`, { method: 'DELETE' }); nav(back.to); }, post.id)}>{t('board.delete')}</button>
               </span>
             )}
             {!post.isMine && !post.isNotice && post.author.role !== 'super_admin' && (
@@ -218,6 +222,7 @@ function Post({ id }: { id: string }) {
               </button>
             )}
           </div>
+          {error?.at === post.id && <p className="mt-2 text-sm text-danger" role="alert">{error.text}</p>}
         </header>
         {/* Rendered as plain text: no HTML from users is ever interpreted. */}
         <div className="whitespace-pre-wrap break-words leading-relaxed text-ink-100">{post.body}</div>
@@ -228,11 +233,11 @@ function Post({ id }: { id: string }) {
         <ul className="divide-y divide-white/5">
           {post.comments.filter((c) => !c.parentId).map((root) => (
             <li key={root.id} className="py-3">
-              <CommentItem c={root} onRun={run} onReply={setReplyTo} replyTo={replyTo} postId={post.id} onPick={setPicked} onReport={setReporting} paused={!!paused} busy={busy} />
+              <CommentItem c={root} onRun={(fn) => run(fn, root.id)} error={error?.at === root.id ? error.text : null} onReply={setReplyTo} replyTo={replyTo} postId={post.id} onPick={setPicked} onReport={setReporting} paused={!!paused} busy={busy} />
               {post.comments.filter((r) => r.parentId === root.id).length > 0 && (
                 <ul className="mt-2 flex flex-col gap-2 border-l-2 border-gold-500/20 pl-3 sm:ml-4">
                   {post.comments.filter((r) => r.parentId === root.id).map((r) => (
-                    <li key={r.id}><CommentItem c={r} onRun={run} onReply={setReplyTo} replyTo={replyTo} postId={post.id} onPick={setPicked} onReport={setReporting} paused={!!paused} busy={busy} /></li>
+                    <li key={r.id}><CommentItem c={r} onRun={(fn) => run(fn, r.id)} error={error?.at === r.id ? error.text : null} onReply={setReplyTo} replyTo={replyTo} postId={post.id} onPick={setPicked} onReport={setReporting} paused={!!paused} busy={busy} /></li>
                   ))}
                 </ul>
               )}
@@ -244,7 +249,7 @@ function Post({ id }: { id: string }) {
           <Input value={comment} maxLength={1000} disabled={!!paused} onChange={(e) => setComment(e.target.value)} placeholder={t('board.commentPlaceholder')} aria-label={t('board.commentPlaceholder')} data-testid="comment-input" />
           <Button type="submit" disabled={!comment.trim() || !!paused || busy} data-testid="comment-submit">{t('board.addComment')}</Button>
         </form>
-        {error && <p className="mt-2 text-sm text-danger" role="alert">{error}</p>}
+        {error && error.at === null && <p className="mt-2 text-sm text-danger" role="alert">{error.text}</p>}
       </Panel>
       <PlayerCard user={picked} onClose={() => setPicked(null)} />
       <ReportModal subject={reporting} onClose={() => setReporting(null)} />
@@ -253,7 +258,7 @@ function Post({ id }: { id: string }) {
 }
 
 /** One comment or reply with author controls and an inline reply form. */
-function CommentItem({ c, onRun, onReply, replyTo, postId, onPick, onReport, paused, busy }: { c: CommentDto; onRun: (fn: () => Promise<unknown>) => Promise<void>; onReply: (id: string | null) => void; replyTo: string | null; postId: string; onPick: (a: AuthorDto) => void; onReport: (s: ReportSubject) => void; paused: boolean; busy: boolean }) {
+function CommentItem({ c, onRun, error, onReply, replyTo, postId, onPick, onReport, paused, busy }: { c: CommentDto; onRun: (fn: () => Promise<unknown>) => Promise<void>; error: string | null; onReply: (id: string | null) => void; replyTo: string | null; postId: string; onPick: (a: AuthorDto) => void; onReport: (s: ReportSubject) => void; paused: boolean; busy: boolean }) {
   const { t, locale } = useI18n();
   const [editing, setEditing] = useState<string | null>(null);
   const [reply, setReply] = useState('');
@@ -297,8 +302,20 @@ function CommentItem({ c, onRun, onReply, replyTo, postId, onPick, onReport, pau
           <Button type="submit" size="sm" disabled={!reply.trim() || paused || busy} data-testid="reply-submit">{t('board.reply')}</Button>
         </form>
       )}
+      {error && <p className="mt-2 text-sm text-danger" role="alert">{error}</p>}
     </div>
   );
+}
+
+const translate = createTranslator({
+  ko: { left: '저장하지 않고 나갔던 내용을 이어서 씁니다. 취소하면 지워집니다.' },
+  en: { left: 'This is what you left here unsaved. Cancel discards it.' },
+});
+
+interface PostDraft {
+  title: string;
+  body: string;
+  handIds: string[];
 }
 
 // Another post to edit, or a new one, starts the form anew: nothing typed for the post before is published as it.
@@ -307,15 +324,23 @@ export function PostEditorPage() {
   return <PostEditor key={id ?? ''} id={id} />;
 }
 
+/** Editors opened so far: of two posts that fail after their pages were left, the one from the later editor is kept. */
+let editors = 0;
+
 function PostEditor({ id }: { id?: string }) {
   const { t, locale } = useI18n();
   const why = useWhy();
   const paused = useMaintenance().posting;
-  const nav = useNavigate();
+  const nav = useNavHere();
   const back = useBack(/^\/(me|board(\/[^/?#]+)?)(\?|$)/, id ? `/board/${id}` : '/board');
-  const [title, setTitle] = useState('');
-  const [body, setBody] = useState('');
-  const [handIds, setHandIds] = useState<string[]>([]);
+  // What was typed here before and neither published nor cancelled.
+  const kept = useKeptDraft<PostDraft & { editor: number }>(`post ${id ?? ''}`);
+  const [editor] = useState(() => ++editors);
+  const [left] = useState(() => kept.get());
+  const [saved, setSaved] = useState<PostDraft>({ title: '', body: '', handIds: [] });
+  const [title, setTitle] = useState(left?.title ?? '');
+  const [body, setBody] = useState(left?.body ?? '');
+  const [handIds, setHandIds] = useState(left?.handIds ?? []);
   const [picker, setPicker] = useState(false);
   const [myHands, setMyHands] = useState<HandSummaryDto[] | null>(null);
   const [error, setError] = useState<string | null>(null);
@@ -330,14 +355,27 @@ function PostEditor({ id }: { id?: string }) {
     setFailed(null);
     void api<PostDetailDto>(`/api/board/posts/${id}`).then(
       (p) => {
-        setTitle(p.title);
-        setBody(p.body);
-        setHandIds(p.hands.map((h) => h.id));
+        const post = { title: p.title, body: p.body, handIds: p.hands.map((h) => h.id) };
+        setSaved(post);
+        if (!left) {
+          setTitle(post.title);
+          setBody(post.body);
+          setHandIds(post.handIds);
+        }
         setLoaded(true);
       },
       () => setFailed('post'),
     );
-  }, [id, attempt]);
+  }, [id, attempt, left]);
+  const changed = title !== saved.title || body !== saved.body || handIds.join() !== saved.handIds.join();
+  // Read when a failure comes: the form can be written on while the post is being sent.
+  const now = useRef({ title, body, handIds });
+  now.current = { title, body, handIds };
+  // Cancelled: this page is on its way out, and a failure that comes meanwhile brings nothing back.
+  const cancelled = useRef(false);
+  useEffect(() => {
+    if (loaded && !busy && !cancelled.current) kept.put(changed ? { title, body, handIds, editor } : null);
+  }, [kept, loaded, busy, changed, title, body, handIds, editor]);
   useEffect(() => {
     if (!picker || myHands) return;
     setFailed(null);
@@ -350,28 +388,43 @@ function PostEditor({ id }: { id?: string }) {
     e.preventDefault();
     if (sending.current) return;
     sending.current = true;
+    cancelled.current = false;
     setBusy(true);
     setError(null);
+    const post = { title, body, handIds };
+    // On its way: not unfinished, unless it fails (its page may be left by then). Cancelling an editor opened after that
+    // does not count: this post was not in it.
+    kept.put(null);
     try {
       if (id) {
-        await api(`/api/board/posts/${id}`, { method: 'PATCH', body: { title, body, handIds } });
+        await api(`/api/board/posts/${id}`, { method: 'PATCH', body: post });
         nav(`/board/${id}`);
       } else {
-        const r = await api<{ id: string }>('/api/board/posts', { body: { title, body, handIds } });
+        const r = await api<{ id: string }>('/api/board/posts', { body: post });
         nav(`/board/${r.id}`);
       }
     } catch (x) {
+      if (!cancelled.current && (kept.get()?.editor ?? 0) < editor) kept.put({ ...now.current, editor });
       setError(why(x));
       sending.current = false;
       setBusy(false);
     }
   }
+  const cancel = (e: MouseEvent) => {
+    // In a new tab: this page stays as it is.
+    if (e.metaKey || e.ctrlKey || e.shiftKey || e.altKey) return;
+    cancelled.current = true;
+    // Only what this editor shows is given up: a post sent from an earlier visit may have failed and been kept meanwhile.
+    if (changed) kept.put(null);
+    back.onClick(e);
+  };
   if (!loaded) return failed === 'post' ? <LoadFailed onRetry={() => setAttempt((n) => n + 1)} /> : <Loading />;
   const toggle = (hid: string) => setHandIds((cur) => (cur.includes(hid) ? cur.filter((x) => x !== hid) : cur.length >= 3 ? cur : [...cur, hid]));
   return (
     <div className="mx-auto flex w-full max-w-3xl flex-col gap-5">
       <h1 className="text-xl font-extrabold">{id ? t('board.edit') : t('board.write')}</h1>
       <form className="jc-panel flex flex-col gap-4 p-5" onSubmit={submit}>
+        {left && changed && <p className="text-sm text-ink-300" role="status" data-testid="editor-left">{translate(locale)('left')}</p>}
         <Field label={t('board.postTitle')}>{(fid) => <Input id={fid} required minLength={2} maxLength={100} value={title} onChange={(e) => setTitle(e.target.value)} />}</Field>
         <Field label={t('board.postBody')}>
           {(fid) => <textarea id={fid} required maxLength={10000} rows={10} value={body} onChange={(e) => setBody(e.target.value)} className="w-full rounded-lg border border-white/10 bg-ink-850 p-3 text-ivory focus:border-gold-500/70 focus:outline-none" />}
@@ -386,7 +439,7 @@ function PostEditor({ id }: { id?: string }) {
         {error && <p className="text-sm text-danger" role="alert">{error}</p>}
         {paused && <MaintenanceNote m={paused} what="posting" />}
         <div className="flex justify-end gap-2">
-          <Link to={back.to} onClick={back.onClick} className={buttonClass('ghost')} data-testid="editor-cancel">{t('common.cancel')}</Link>
+          <Link to={back.to} onClick={cancel} className={buttonClass('ghost')} data-testid="editor-cancel">{t('common.cancel')}</Link>
           <Button type="submit" loading={busy} disabled={!!paused} data-testid="publish">{t('board.publish')}</Button>
         </div>
       </form>

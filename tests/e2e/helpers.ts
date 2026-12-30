@@ -1,4 +1,4 @@
-import { test as base, expect, type Browser, type Locator, type Page } from '@playwright/test';
+import { test as base, expect, type Browser, type BrowserContext, type Locator, type Page, type Request } from '@playwright/test';
 
 /**
  * Closes the contexts a test opened with browser.newContext() (signUp, admin) when it ends. The worker keeps one
@@ -33,6 +33,37 @@ export async function widerThanDevice(page: Page) {
   return page.evaluate((w) => document.documentElement.scrollWidth > w + 1, width);
 }
 
+/** Each page's reads of who is signed in that have no answer yet: signUp counts them from the start. */
+const looks = new WeakMap<Page, Set<Request>>();
+function countLooks(page: Page) {
+  const waiting = new Set<Request>();
+  looks.set(page, waiting);
+  page.on('request', (r) => {
+    if (r.method() === 'GET' && new URL(r.url()).pathname === '/api/auth/me') waiting.add(r);
+  });
+  const ended = (r: Request) => void waiting.delete(r);
+  page.on('requestfinished', ended).on('requestfailed', ended);
+  // Those of a document the page has left are cut off, and nothing tells of their end.
+  let next = false;
+  page.on('response', (r) => {
+    if (r.request().isNavigationRequest() && r.frame() === page.mainFrame()) next = true;
+  });
+  page.on('framenavigated', (f) => {
+    if (!next || f !== page.mainFrame()) return;
+    next = false;
+    waiting.clear();
+  });
+}
+
+/**
+ * Another member signs in in this browser, as in another tab: their cookies replace those of the member signUp made.
+ * The answer to a read of the member before renews that member's cookie, so one still on its way is waited for first.
+ */
+export async function switchMember(page: Page, cookies: Awaited<ReturnType<BrowserContext['cookies']>>) {
+  await expect.poll(() => looks.get(page)!.size).toBe(0);
+  await page.context().addCookies(cookies);
+}
+
 /**
  * Signs up through the real UI and lands on the lobby. `ref` opens a referral link (/register?ref=…) instead, and
  * `beforeSubmit` looks at the filled form before it is sent. `nick`: what the nickname starts with (8 letters at most:
@@ -42,6 +73,7 @@ export async function widerThanDevice(page: Page) {
 export async function signUp(browser: Browser, opts: { mobile?: boolean; ref?: string; nick?: string; asked?: string; beforeSubmit?: (page: Page) => Promise<void> } = {}) {
   const ctx = await browser.newContext(opts.mobile ? { viewport: { width: 390, height: 844 }, isMobile: true, hasTouch: true } : { viewport: { width: 1440, height: 900 } });
   const page = await ctx.newPage();
+  countLooks(page);
   const nickname = uid(opts.nick ?? 'p');
   const local = opts.nick ? uid('p') : nickname;
   const email = `${local}@e2e.dev`;

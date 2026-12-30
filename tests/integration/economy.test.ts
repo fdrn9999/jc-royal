@@ -29,7 +29,7 @@ function plainAdmin() {
   return plain;
 }
 
-type Ev = { id: string; scope: string; subjectId: string; expected: number; actual: number; resolvedAt: number | null; resolution: string | null; detail: string | null };
+type Ev = { id: string; scope: string; subjectId: string; expected: number; actual: number; resolvedAt: number | null; resolution: string | null; detail: string | null; createdAt: number };
 const events = async (subject: string) => ((await admin.get('/api/admin/reconcile')).body as Ev[]).filter((e) => e.subjectId === subject);
 const openEvents = async (subject: string) => (await events(subject)).filter((e) => !e.resolvedAt);
 const key = () => `k-${crypto.randomUUID()}`;
@@ -366,5 +366,26 @@ describe('mismatch evidence and correction', () => {
     expect(below.body.error.code).toBe('insufficient_balance');
     expect(await balance(low.me.id)).toBe(low.me.balance);
     expect((await admin.get(`/api/admin/reconcile/nope-${crypto.randomUUID()}`)).status).toBe(404);
+  });
+
+  it('the list of mismatches holds the open ones first, however many were closed since', async () => {
+    const tag = uniq('econ-old');
+    const now = Date.now();
+    cleanup.push(`DELETE FROM reconciliation_events WHERE id LIKE '${tag}%'`);
+    // One found long ago and never dealt with; then more than the list holds, each one closed.
+    await d1(`INSERT INTO reconciliation_events (id, scope, subject_id, expected, actual, created_at) VALUES ('${tag}-open', 'table', 'nowhere', 1, 0, ${now - 90 * 86_400_000})`);
+    await d1(
+      `WITH RECURSIVE n(i) AS (SELECT 1 UNION ALL SELECT i + 1 FROM n WHERE i < 210)
+       INSERT INTO reconciliation_events (id, scope, subject_id, expected, actual, created_at, resolved_at)
+       SELECT '${tag}-' || i, 'table', 'nowhere', 1, 0, ${now} - i * 1000, ${now} FROM n`,
+    );
+    const list = (await admin.get('/api/admin/reconcile')).body as Ev[];
+    expect(list).toHaveLength(200);
+    const open = list.map((e) => e.resolvedAt === null);
+    expect(list.map((e) => e.id)).toContain(`${tag}-open`);
+    // Open ones first, each part newest first.
+    expect(open.indexOf(false)).toBe(open.filter(Boolean).length);
+    const closed = list.filter((e) => e.resolvedAt !== null).map((e) => e.createdAt);
+    expect(closed).toEqual([...closed].sort((a, b) => b - a));
   });
 });

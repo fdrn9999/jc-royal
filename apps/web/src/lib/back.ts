@@ -5,8 +5,8 @@
  *
  * On its way to the sign-in page `state.from` is another thing: the page asked for (askedPage).
  */
-import type { MouseEvent } from 'react';
-import { useLocation, useNavigate } from 'react-router';
+import { useCallback, useEffect, useRef, type MouseEvent } from 'react';
+import { useLocation, useNavigate, type NavigateOptions } from 'react-router';
 
 /** A hand's own page, as `state.from` names it. */
 export const HAND_PAGE = /^\/me\/hands\/[^/?#]+$/;
@@ -23,6 +23,27 @@ export function useBack(accept: RegExp, fallback: string) {
     void nav(-1);
   };
   return { to: from ?? fallback, from, onClick };
+}
+
+/**
+ * `nav` for what follows an answer (a post deleted, a seat found): it leads on only while the page that asked is still
+ * the one open. The router would lead away from the page opened since. For pages drawn anew when their address changes.
+ */
+export function useNavHere() {
+  const nav = useNavigate();
+  const here = useRef<string | null>(null);
+  useEffect(() => {
+    here.current = window.location.pathname;
+    return () => {
+      here.current = null;
+    };
+  }, []);
+  return useCallback(
+    (to: string, options?: NavigateOptions) => {
+      if (here.current === window.location.pathname) void nav(to, options);
+    },
+    [nav],
+  );
 }
 
 /** An address of this site: from the root, with no empty part, backslash or space a browser could read as another host. */
