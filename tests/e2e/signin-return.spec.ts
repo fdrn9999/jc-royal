@@ -84,6 +84,14 @@ test('the page asked for is still opened after signing up, and after a password 
   await page.getByLabel('비밀번호 확인', { exact: true }).fill(next);
   await page.getByRole('button', { name: '저장' }).click();
   await expect(page).toHaveURL('/login');
+  const done = page.getByText('비밀번호가 변경되었습니다. 다시 로그인해 주세요.');
+  await expect(done).toBeVisible();
+  // Said once: back from the sign-up form it is gone, and the page asked for is not.
+  await page.getByRole('link', { name: '회원가입' }).click();
+  await expect(page).toHaveURL('/register');
+  await page.getByRole('link', { name: '로그인' }).click();
+  await expect(page).toHaveURL('/login');
+  await expect(done).toHaveCount(0);
   await logIn(page, email, next);
   await expect(page).toHaveURL('/friends/settings');
 });

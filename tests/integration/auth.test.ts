@@ -206,6 +206,17 @@ describe('auth & sessions', () => {
     expect(ok.body).toMatchObject({ avatarUrl: 'https://example.com/a.png', locale: 'en' });
   });
 
+  it('a profile change named for one member is refused once another is signed in', async () => {
+    const a = await newUser();
+    const b = await newUser();
+    b.client.headers['x-jc-member'] = a.me.id;
+    const refused = await b.client.patch('/api/auth/me', { locale: 'en' });
+    expect(refused).toMatchObject({ status: 409, body: { error: { code: 'account_changed' } } });
+    expect((await b.client.get('/api/auth/me')).body.locale).toBe('ko');
+    b.client.headers['x-jc-member'] = b.me.id;
+    expect((await b.client.patch('/api/auth/me', { locale: 'en' })).body).toMatchObject({ id: b.me.id, locale: 'en' });
+  });
+
   it('account deletion requires password and blocks future login', async () => {
     const { client, email } = await newUser();
     expect((await client.post('/api/auth/me/delete', { password: 'nope' })).status).toBe(400);

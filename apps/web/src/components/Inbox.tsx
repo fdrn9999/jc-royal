@@ -25,7 +25,7 @@ import {
 import { useCallback, useEffect, useRef, useState } from 'react';
 import { Link, useNavigate } from 'react-router';
 import { useI18n, type MsgKey } from '../lib/i18n';
-import { fetchInbox, markInboxRead } from '../lib/inbox';
+import { fetchInbox, markInboxRead, readAllInbox } from '../lib/inbox';
 import { lastOnlineAgo, useMinuteNow } from '../lib/lastOnline';
 import { LoadFailed } from './Loading';
 
@@ -308,6 +308,7 @@ export function BellPanel({ count: notifications, close }: { count: number; clos
   const { t, tr } = useInboxText();
   const [items, setItems] = useState<InboxItemDto[] | null>(null);
   const [failed, setFailed] = useState(false);
+  const [readFailed, setReadFailed] = useState(false);
   const now = useMinuteNow();
   const asks = useRef(0);
   const load = useCallback(async () => {
@@ -327,8 +328,8 @@ export function BellPanel({ count: notifications, close }: { count: number; clos
   }, [notifications, load]);
   const openItem = useOpenInboxItem(close);
   async function readAll() {
-    setItems((l) => l?.map((i) => (i.readAt ? i : { ...i, readAt: Date.now() })) ?? null);
-    await markInboxRead({ all: true }).catch(() => undefined);
+    setReadFailed(false);
+    setReadFailed(!(await readAllInbox(setItems)));
     void load();
   }
   return (
@@ -339,6 +340,7 @@ export function BellPanel({ count: notifications, close }: { count: number; clos
           {tr('readAll')}
         </button>
       </div>
+      {readFailed && <p className="border-b border-white/5 px-3 py-2 text-sm text-danger" role="alert">{t('common.error')}</p>}
       <div className="min-h-0 flex-1 overflow-y-auto overscroll-contain">
         {!items ? (
           failed ? (
