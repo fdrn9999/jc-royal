@@ -141,7 +141,7 @@ export function TrustPage() {
         </div>
       </header>
       <main className="mx-auto max-w-3xl break-keep px-4 pb-16 pt-8" data-testid="trust-page">
-        <h1 className="font-display text-2xl font-bold text-ivory">{doc.title}</h1>
+        <h1 className="text-2xl font-bold text-ivory">{doc.title}</h1>
         <p className="mt-5 text-sm leading-relaxed text-ink-200">{doc.intro}</p>
         {doc.sections.map((s) => (
           <section key={s.id} id={s.id} className="mt-8 scroll-mt-6">
