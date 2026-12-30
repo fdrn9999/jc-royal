@@ -1,5 +1,5 @@
 import { expect, type Locator, type Page } from '@playwright/test';
-import { setAccountPrefs, signUp, sitWith, standUp, test, widerThanDevice } from './helpers';
+import { returnAndStandUp, setAccountPrefs, signUp, sitWith, test, widerThanDevice } from './helpers';
 import { measureTable } from './table-layout';
 
 /**
@@ -238,8 +238,7 @@ test('beginner aids: nothing in the dock is cut or off the screen, nothing cover
     });
   }
 
-  await page.goto(`/table/${TABLE}`);
-  await standUp(page);
+  await returnAndStandUp(page, TABLE);
   await page.context().close();
   console.log(`beginner dock report (${report.length}):\n${report.join('\n')}`);
   // Not the aids': reported for the table's layout (TEST_REPORT), not failed here.
