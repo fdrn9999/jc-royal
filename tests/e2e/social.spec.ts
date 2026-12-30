@@ -1,4 +1,4 @@
-import { expect, type Browser, type Page, type Route } from '@playwright/test';
+import { expect, type Browser, type Page, type Request, type Route } from '@playwright/test';
 import { signUp, standUp, test } from './helpers';
 import { hold, settle } from './stale-helpers';
 
@@ -580,9 +580,14 @@ test('1:1 chat: a message whose read was still out when the conversation was lef
 
   await go('/friends');
   await expect(page.getByTestId('friend-row').first()).toBeVisible();
-  const read = page.waitForResponse((r) => isPoll(new URL(r.url())));
+  // Not response.finished(): it never ends when the browser reports the request as aborted.
+  const ended = new Promise<void>((done) => {
+    const on = (r: Request) => void (isPoll(new URL(r.url())) && done());
+    page.on('requestfinished', on);
+    page.on('requestfailed', on);
+  });
   release();
-  await (await read).finished();
+  await ended;
   await page.waitForTimeout(1_000);
   expect(reads).toEqual([]);
   await expect(page.getByTestId('friends-badge')).toHaveText('1');
