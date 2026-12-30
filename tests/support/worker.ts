@@ -91,6 +91,8 @@ export const TABLES: TestTable[] = [
   // heads-up table.
   ...Array.from({ length: 15 }, (_, i) => ({ id: `it-fold-${i}`, maxSeats: 6 as const, sb: 5, bb: 10, min: 100, max: 1000, turnSeconds: 60 })),
   { id: 'it-fold-hu', maxSeats: 2, sb: 5, bb: 10, min: 100, max: 1000, turnSeconds: 60 },
+  // play-sessions.test.ts
+  { id: 'it-play-sessions', maxSeats: 6, sb: 5, bb: 10, min: 100, max: 1000, turnSeconds: 60 },
   // Administrator permissions: a table whose settings a plain administrator changes.
   { id: 'it-perm-0', maxSeats: 6, sb: 5, bb: 10, min: 100, max: 1000, turnSeconds: 60 },
   // Staff marks: a member whose role changes while seated, heads-up so one fold ends a hand for the history.

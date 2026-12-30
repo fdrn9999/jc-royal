@@ -330,9 +330,11 @@ export const TOURNAMENT_RECOVERY_MS = {
   startStuck: 2 * 60_000,
   /** No operator's pause, and the clock stopped this long ago (everyone still in away, or a long maintenance). */
   stalled: 15 * 60_000,
+  /** A multi-table tournament's table that has finished no hand for this long while the clock runs (or longer: longestHandMs). */
+  tableStuck: 15 * 60_000,
 } as const;
 
-export const TOURNAMENT_RECOVERY_CODES = ['room_silent', 'pause_stuck', 'resume_stuck', 'stalled', 'table_open', 'start_stuck'] as const;
+export const TOURNAMENT_RECOVERY_CODES = ['room_silent', 'pause_stuck', 'resume_stuck', 'stalled', 'table_open', 'start_stuck', 'table_stuck'] as const;
 export type TournamentRecoveryCode = (typeof TOURNAMENT_RECOVERY_CODES)[number];
 
 export interface TournamentRecoveryInput {
@@ -351,7 +353,12 @@ export interface TournamentRecoveryInput {
   registered: number;
   capacity: number;
   updatedAt: number;
+  /** A multi-table tournament's: when the table that has waited longest finished its last hand (null: no table in play). */
+  mtt?: { idleSince: number | null; tableSeats: number; turnSeconds: number };
 }
+
+/** One hand in which every seat uses its whole turn on each of the four streets (raises and time banks aside). */
+const longestHandMs = (t: { tableSeats: number; turnSeconds: number }) => t.tableSeats * 4 * t.turnSeconds * 1000;
 
 /** Why a tournament needs an operator now (the same rules as the admin list's SQL filter). */
 export function tournamentRecovery(t: TournamentRecoveryInput, now: number): TournamentRecoveryCode[] {
@@ -367,6 +374,8 @@ export function tournamentRecovery(t: TournamentRecoveryInput, now: number): Tou
     if (!t.pauseRequested && t.pauseChangedAt !== null && t.pauseChangedAt < now - R.resumeStuck && t.pausedAt !== null && t.pausedAt <= t.pauseChangedAt)
       codes.push('resume_stuck');
     if (!t.pauseRequested && t.roomSeenAt !== null && t.pausedAt !== null && t.pausedAt < now - R.stalled) codes.push('stalled');
+    if (t.mtt && !t.pauseRequested && t.pausedAt === null && t.mtt.idleSince !== null && t.mtt.idleSince < now - Math.max(R.tableStuck, longestHandMs(t.mtt)))
+      codes.push('table_stuck');
   }
   if ((t.status === 'finished' || t.status === 'aborted') && t.endedAt !== null && t.endedAt < now - R.tableOpen && t.tableStatus !== null && t.tableStatus !== 'closed')
     codes.push('table_open');

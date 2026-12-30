@@ -47,7 +47,7 @@ import { outcomeFor } from '../game/showdown';
 import { wonFrom } from '../game/won';
 import { EndingNote, RecoveryNote } from '../game/RecoveryNote';
 import { realTableOptions, useShortScreen } from '../game/short';
-import { amountChars, TableScene, useBoxSize, useTableLayout, useTableStatus } from '../game/TableScene';
+import { amountChars, StatusText, TableScene, useBoxSize, useTableLayout, useTableStatus } from '../game/TableScene';
 import { RequestError, useTableSocket } from '../game/useTableSocket';
 import { api, ApiError } from '../lib/api';
 import { useAuth } from '../lib/auth';
@@ -165,7 +165,7 @@ export function TablePage() {
   const quickPlay = useQuickPlay();
   const [quickMissed, setQuickMissed] = useState(false);
   const { t, err, locale } = useI18n();
-  const { me, refresh, keepSignedOut } = useAuth();
+  const { me, refresh, setMe, keepSignedOut } = useAuth();
   const nav = useNavigate();
   const prefs = usePrefs();
   const sock = useTableSocket(id);
@@ -384,6 +384,10 @@ export function TablePage() {
   // Ended by an administrator, who signs the member out with it: this page keeps saying so (and offers the lobby, which
   // asks to sign in again) rather than becoming the sign-in page a moment later.
   useEffect(() => (sock.status === 'kicked' ? keepSignedOut(loc.pathname) : undefined), [sock.status, loc.pathname, keepSignedOut]);
+  // The sign-in is over, the server said so: the page asks to sign in, and to come back here after (RequireAuth).
+  useEffect(() => {
+    if (sock.status === 'unauthorized') setMe(null);
+  }, [sock.status, setMe]);
   const resume = useRef(resumeOf(loc.state));
   useEffect(() => {
     if (!resume.current) return;
@@ -695,10 +699,7 @@ export function TablePage() {
   const notesFit = useNotesFit(notesBox, prefs.beginner && hand ? 3 : 0, notesKey);
 
   // After every hook: a draw that returned before them would run fewer hooks than the one before, which React refuses.
-  if (sock.status === 'unauthorized') {
-    nav('/login', { replace: true, state: { from: `/table/${id}` } });
-    return null;
-  }
+  if (sock.status === 'unauthorized') return null;
 
   return (
     <div className="jc-sd-page fixed inset-0 flex flex-col overflow-hidden" style={{ background: 'var(--t-bg)' }}>
@@ -1010,7 +1011,7 @@ export function TablePage() {
               // Kept while empty (out of the column's flow, so it takes no gap), so a screen reader hears it as it changes.
               <div className={cx('pointer-events-none rounded-xl text-center text-ink-200', tableStatus.status || tableStatus.sidePots ? 'bg-black/45 px-2 py-1' : 'sr-only')} data-testid="table-status" aria-live="polite">
                 {tableStatus.status ? (
-                  <span className="text-xs tracking-[0.06em]">{tableStatus.status}</span>
+                  <StatusText status={tableStatus.status} counting={tableStatus.counting} />
                 ) : tableStatus.sidePots ? (
                   <span className="block text-[10px] leading-3" data-testid="side-pots">
                     {tableStatus.sidePots}

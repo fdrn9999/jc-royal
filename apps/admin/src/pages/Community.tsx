@@ -6,7 +6,7 @@ import { categoryLabel, contentStatusLabel, type Tr } from '../labels';
 import { ApiError, canDo, errText, useAdmin, useData } from '../lib';
 import { PurgeDialog } from '../purge';
 import { ContentTemplateFields, TemplateMissing, TemplatePreview, TemplateTooLong, useContentTemplate } from '../templateFields';
-import { contentTone, Feedback, ListState, LoadError, Modal, Pager, type Note } from '../ui';
+import { contentTone, Feedback, ListState, LoadError, Modal, Pager, useButtonsInView, type Note } from '../ui';
 import { LangBadge } from './Console';
 
 const BOARD_PAGE = 50;
@@ -62,6 +62,12 @@ export function BoardAdminPage() {
     apply: (patch) => setNotice((n) => n && { ...n, ...patch }),
     limits: { title: 100, body: 10_000 },
   });
+  const buttons = useButtonsInView(note);
+  // A refusal belongs to the try it answers: it goes with the dialog.
+  const closeNotice = () => {
+    setNote(null);
+    setNotice(null);
+  };
   const act = async (fn: () => Promise<unknown>) => {
     setBusy(true);
     setNote(null);
@@ -108,7 +114,7 @@ export function BoardAdminPage() {
         </select>
         {filtered && <Button size="sm" variant="ghost" onClick={() => { setFilter(''); setText(''); setQ(''); setOffset(0); }} data-testid="board-reset">{t('auditReset')}</Button>}
       </div>
-      <Feedback note={note} pin />
+      {!notice && <Feedback note={note} pin />}
       {error && <LoadError error={error} onRetry={reload} />}
       <Panel className={loading ? 'opacity-70 transition-opacity' : 'transition-opacity'}>
         <ul className="divide-y divide-white/5">
@@ -208,12 +214,12 @@ export function BoardAdminPage() {
       )}
       <Modal
         open={!!notice}
-        onClose={() => setNotice(null)}
+        onClose={closeNotice}
         title={notice?.id ? t('edit') : t('newNotice')}
         wide
         footer={
-          <>
-            <Button variant="ghost" onClick={() => setNotice(null)}>{t('cancel')}</Button>
+          <div ref={buttons} className="flex scroll-mb-3 justify-end gap-2">
+            <Button variant="ghost" onClick={closeNotice}>{t('cancel')}</Button>
             <Button
               disabled={!notice || notice.title.trim().length < 2 || !notice.body.trim() || tpl.blocked}
               loading={busy}
@@ -230,7 +236,7 @@ export function BoardAdminPage() {
             >
               {t('save')}
             </Button>
-          </>
+          </div>
         }
       >
         {notice && (
@@ -241,6 +247,7 @@ export function BoardAdminPage() {
             <TemplatePreview testid="board-preview" items={[{ title: notice.title, body: notice.body }]} />
             <TemplateMissing tpl={tpl} testid="board-missing" />
             <TemplateTooLong tpl={tpl} testid="board-too-long" />
+            <Feedback note={note} testid="board-notice-error" />
           </div>
         )}
       </Modal>

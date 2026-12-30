@@ -189,6 +189,8 @@ export function hasGrant(me: AdminMe | null, grant: string): boolean {
 interface AdminCtx {
   me: AdminMe | null;
   loading: boolean;
+  /** The last read of the administrator failed: with no `me`, it is not known whether anyone is signed in. */
+  failed: boolean;
   refresh: () => Promise<void>;
   /** API call that asks for the admin password again when the server requires a fresh confirmation. */
   api: <T>(path: string, init?: { method?: string; body?: unknown }) => Promise<T>;
@@ -204,8 +206,10 @@ export function AdminProvider({ children }: { children: ReactNode }) {
   const { t } = useT();
   const [me, setMe] = useState<AdminMe | null>(null);
   const [loading, setLoading] = useState(true);
+  const [failed, setFailed] = useState(false);
   const [prompt, setPrompt] = useState<{ open: boolean; error: unknown }>({ open: false, error: null });
-  const waiter = useRef<{ resolve: () => void; reject: (e: unknown) => void } | null>(null);
+  // Every request that waits for the password: the one dialog answers them all.
+  const waiters = useRef<{ resolve: () => void; reject: (e: unknown) => void }[]>([]);
   const [offline, setOffline] = useState(() => typeof navigator !== 'undefined' && navigator.onLine === false);
   const [unreachable, setUnreachable] = useState(false);
   useEffect(() => {
@@ -222,8 +226,13 @@ export function AdminProvider({ children }: { children: ReactNode }) {
   const refresh = useCallback(async () => {
     try {
       setMe(await rawApi<AdminMe>('/api/admin/auth/me'));
-    } catch {
-      setMe(null);
+      setFailed(false);
+    } catch (e) {
+      // Only a refusal ends the sign-in here: signed out (401), or no longer an administrator (403). Any other failure
+      // leaves an open page, and what was typed in it, as it is.
+      const refused = e instanceof ApiError && (e.status === 401 || e.status === 403);
+      if (refused) setMe(null);
+      setFailed(!refused);
     } finally {
       setLoading(false);
     }
@@ -235,7 +244,7 @@ export function AdminProvider({ children }: { children: ReactNode }) {
   const askReauth = useCallback(
     () =>
       new Promise<void>((resolve, reject) => {
-        waiter.current = { resolve, reject };
+        waiters.current.push({ resolve, reject });
         setPrompt({ open: true, error: null });
       }),
     [],
@@ -243,16 +252,23 @@ export function AdminProvider({ children }: { children: ReactNode }) {
 
   const api = useCallback(
     async <T,>(path: string, init?: { method?: string; body?: unknown }): Promise<T> => {
+      const send = async () => {
+        try {
+          const r = await rawApi<T>(path, init);
+          setUnreachable(false);
+          return r;
+        } catch (e) {
+          // fetch rejects with a TypeError only when no answer came back at all; any HTTP answer means the API is reachable.
+          setUnreachable(e instanceof TypeError);
+          throw e;
+        }
+      };
       try {
-        const r = await rawApi<T>(path, init);
-        setUnreachable(false);
-        return r;
+        return await send();
       } catch (e) {
-        // fetch rejects with a TypeError only when no answer came back at all; any HTTP answer means the API is reachable.
-        setUnreachable(e instanceof TypeError);
         if (e instanceof ApiError && e.code === 'reauth_required') {
           await askReauth();
-          return rawApi<T>(path, init);
+          return send();
         }
         // A role or status changed elsewhere applies at once: signed out, or the console's own view of what it may do.
         if (e instanceof ApiError && (e.code === 'unauthorized' || e.code === 'permission_off' || e.message === 'not an administrator' || e.message === 'super admin only')) void refresh();
@@ -270,7 +286,7 @@ export function AdminProvider({ children }: { children: ReactNode }) {
         try {
           await rawApi('/api/admin/auth/reauth', { body: { password } });
           setPrompt({ open: false, error: null });
-          waiter.current?.resolve();
+          for (const w of waiters.current.splice(0)) w.resolve();
           void refresh();
         } catch (e) {
           setPrompt({ open: true, error: e });
@@ -278,7 +294,7 @@ export function AdminProvider({ children }: { children: ReactNode }) {
       },
       cancel: () => {
         setPrompt({ open: false, error: null });
-        waiter.current?.reject(new ApiError(401, 'reauth_cancelled', 'cancelled'));
+        for (const w of waiters.current.splice(0)) w.reject(new ApiError(401, 'reauth_cancelled', 'cancelled'));
       },
     }),
     [prompt, refresh, t],
@@ -287,10 +303,11 @@ export function AdminProvider({ children }: { children: ReactNode }) {
   const logout = useCallback(async () => {
     await rawApi('/api/admin/auth/logout', { body: {} }).catch(() => undefined);
     setMe(null);
+    setFailed(false);
   }, []);
 
   const net = useMemo(() => ({ offline, unreachable }), [offline, unreachable]);
-  return <Ctx.Provider value={{ me, loading, refresh, api, reauthPrompt, logout, net }}>{children}</Ctx.Provider>;
+  return <Ctx.Provider value={{ me, loading, failed, refresh, api, reauthPrompt, logout, net }}>{children}</Ctx.Provider>;
 }
 
 export function useAdmin() {
