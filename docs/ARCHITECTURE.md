@@ -95,7 +95,7 @@
 
 ## 데이터 모델 (D1)
 
-정의는 `packages/db/src/schema.ts`, 마이그레이션은 `packages/db/migrations/`(`0000`–`0047`, 배포 순서는 `docs/DEPLOYMENT.md` 3절).
+정의는 `packages/db/src/schema.ts`, 마이그레이션은 `packages/db/migrations/`(`0000`–`0049`, 배포 순서는 `docs/DEPLOYMENT.md` 3절).
 
 | 영역 | 테이블 |
 |---|---|
