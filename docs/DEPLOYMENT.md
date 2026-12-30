@@ -104,7 +104,7 @@ pnpm exec wrangler deploy --env production -c apps/admin/wrangler.jsonc         
   - 0044: 새 테이블 `challenge_completions`(도전 과제).
   - 0045: `hands`·`hand_players`·`tournaments`의 열(대회 핸드 기록, `record_hands` 기본 꺼짐).
   - 0046: `tables`·`tournaments`의 `bgm_id`(기본값 `black-table-rhythm`).
-  - 0047: 스키마는 그대로이고 데이터를 한 번 바꾼다. 봇 지갑의 칩을 기금이 나가 있는 만큼까지 돌려받아 음수 `bot_fund` 원장 행(`botreturn:0047:<봇>`)으로 쓴다. 회원의 지갑은 바뀌지 않는다(`docs/BOT_AI.md`).
+  - 0047: 스키마는 그대로이고 데이터를 한 번 바꾼다. 봇 지갑의 칩을 기금이 나가 있는 만큼까지 돌려받아 음수 `bot_fund` 원장 행(`botreturn:0047:<봇>`)으로 쓴다. 회원의 지갑은 바뀌지 않는다(`docs/BOT_AI.md`, `docs/ARCHITECTURE.md`).
 - **원장과 맞춰 보기(feat/ledger-consistency, D1 마이그레이션 0049)**: 마이그레이션 → api → admin. game-worker는 바뀌지 않았다(방의 `monitor` 답을 그대로 읽는다). 0049는 새 테이블 `ledger_watch`(한 행), `table_chips`(칩이 있는 테이블마다 한 행), `ledger_unlike`(캐시아웃이 원장과 다른 착석마다 한 행, 처음에는 비어 있음)를 만들고, 열려 있거나 앉은 사람이 있는 테이블의 합을 원장에서 한 번 더해 넣는다. 기존 테이블·행은 바뀌지 않는다. 이때 `chip_ledger`를 한 번 전부 읽는다(원장 50만 행일 때 53만 행을 읽고 로컬에서 0.1초). 마이그레이션이 도는 사이 생긴 원장 행은 첫 점검이 더한다. 0049 없이 새 api가 먼저 나가면 이 비교만 실패해 매분 `ledger watch failed`를 로그에 남기고, 다른 경고와 크론의 나머지 일은 계속된다. 새 크론·시크릿·바인딩은 없다. 배포한 뒤 `ledger_mismatch` 경고가 열리면 실제로 다른 것이다. 오래된 공식 테이블에서는 배포 전에 생긴 차이일 수 있고, 저절로 사라지지 않는다. `docs/CONTROL_CENTER.md` '원장과 다르다는 경고가 열렸을 때'의 순서로 살펴보고, 까닭을 아는 차이는 거기 적힌 대로 받아들인다. 되돌리기: 이전 api는 이 표를 읽지도 쓰지도 않고, 열린 `ledger_mismatch` 경고는 첫 점검에서 해소로 바꾼다. 표는 남겨도 된다. 다시 배포하면 멈춘 곳부터 이어서 더한다. 지우려면 `DROP TABLE table_chips; DROP TABLE ledger_watch; DROP TABLE ledger_unlike;`.
 - **승인 단계(선택)**: 배포 작업은 GitHub 환경 `production`을 쓴다. Settings → Environments → production에서 Required reviewers를 켜면 배포 전에 승인을 받는다.
 

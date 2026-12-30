@@ -140,7 +140,7 @@ describe('the action bar', () => {
   it('where only a call or a fold is left (every opponent all in), shows those two and no sizing', () => {
     for (const column of [false, true]) {
       const html = markup(column, [{ type: 'fold' }, { type: 'call', amount: 5_000 }]);
-      const buttons = [...html.matchAll(/<button[^>]*>([\s\S]*?)<\/button>/g)].map((m) => m[1]!.replace(/<[^>]+>/g, '').trim());
+      const buttons = [...html.matchAll(/<button[^>]*>([\s\S]*?)<\/button>/g)].map((m) => [...m[1]!.matchAll(/(?:^|>)([^<]+)/g)].map((t) => t[1]).join('').trim());
       expect(buttons).toEqual([expect.stringMatching(/^폴드/), expect.stringMatching(/^콜.*5,000/)]);
     }
   });
