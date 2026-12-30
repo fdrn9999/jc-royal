@@ -1,6 +1,6 @@
 import { expect, type Locator, type Page } from '@playwright/test';
 import { formatMoment, formatPeriod } from '../../apps/admin/src/adminTemplates';
-import { ADMIN, adminLogin, sql } from './analytics-helpers';
+import { ADMIN, adminLogin, openMember, sql } from './analytics-helpers';
 import { PASSWORD, signUp, test, uid } from './helpers';
 import { promoteSql } from '../support/grants';
 
@@ -34,9 +34,7 @@ test('reason templates: a chip memo follows the amount’s sign and reaches the 
   const page = await adminLogin(browser, op.email);
 
   await page.getByRole('link', { name: /^회원$|^Users$/ }).click();
-  await page.getByPlaceholder(/검색|Search/).fill(member.nickname);
-  await page.getByPlaceholder(/검색|Search/).press('Enter');
-  await page.getByRole('link', { name: /상세|Details/ }).first().click();
+  await openMember(page, member.nickname);
 
   // No amount yet: nothing to offer, and the list says why.
   const memoList = page.getByTestId('chip-memo-template');
