@@ -1,5 +1,5 @@
 import { expect } from '@playwright/test';
-import { ADMIN, sql } from './analytics-helpers';
+import { ADMIN, openMember, sql } from './analytics-helpers';
 import { PASSWORD, signUp, test } from './helpers';
 import { eyeKeepsField, leftNowhere, SHOW } from './password-helpers';
 
@@ -27,9 +27,7 @@ test('password fields: the eye button shows and hides what was typed without los
   await expect(a.getByTestId('dashboard')).toBeVisible();
 
   await a.getByRole('link', { name: /^회원$|^Users$/ }).click();
-  await a.getByPlaceholder(/검색|Search/).fill(member.nickname);
-  await a.getByPlaceholder(/검색|Search/).press('Enter');
-  await a.getByRole('link', { name: /상세|Details/ }).first().click();
+  await openMember(a, member.nickname);
   await a.getByLabel(/금액|Amount/).fill('25');
   await a.getByLabel(/^메모$|^Memo$/).fill('E2E 비밀번호 보기');
   const askAgain = async () => {

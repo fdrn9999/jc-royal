@@ -1,4 +1,4 @@
-import { Fragment, useEffect, useId, useLayoutEffect, useRef, useState, type ComponentProps, type ReactNode } from 'react';
+import { createContext, Fragment, useContext, useEffect, useId, useLayoutEffect, useRef, useState, type ComponentProps, type ReactNode } from 'react';
 import logo128 from '../../assets/logo-128.webp';
 import logo192 from '../../assets/logo-192.webp';
 import { XIcon } from '../icons';
@@ -273,17 +273,21 @@ function focusIn(box: HTMLElement, last: boolean) {
   });
 }
 
+/** What a dialog calls its ✕ when it is not told: an app gives the word in the page's language once, for all of them. */
+export const DialogCloseLabel = createContext('close');
+
 /**
  * Accessible modal: Escape closes, focus moves into the dialog and back, and Tab goes round inside it instead of out
- * to the page behind. `closeLabel` names the ✕ button in the page's language.
+ * to the page behind. `closeLabel` names the ✕ button in place of the app's own word for it (DialogCloseLabel).
  */
-export function Modal({ open, onClose, title, children, footer, wide, closeLabel = 'close' }: { open: boolean; onClose: () => void; title: ReactNode; children: ReactNode; footer?: ReactNode; wide?: boolean; closeLabel?: string }) {
+export function Modal({ open, onClose, title, children, footer, wide, closeLabel }: { open: boolean; onClose: () => void; title: ReactNode; children: ReactNode; footer?: ReactNode; wide?: boolean; closeLabel?: string }) {
   const ref = useRef<HTMLDivElement>(null);
   // Callers pass inline onClose functions; reading it through a ref keeps the
   // focus effect from re-running (and stealing focus) on every parent render.
   const closeRef = useRef(onClose);
   closeRef.current = onClose;
   const titleId = useId();
+  const usual = useContext(DialogCloseLabel);
   useEffect(() => {
     const box = ref.current;
     if (!open || !box) return;
@@ -318,7 +322,7 @@ export function Modal({ open, onClose, title, children, footer, wide, closeLabel
         <div className="flex items-center justify-between border-b border-line px-5 py-4">
           <h3 id={titleId} className="text-base font-semibold text-ivory">{title}</h3>
           {/* A 40 px target for a finger, laid out as the 26 px button it was. */}
-          <button onClick={onClose} className="-m-[7px] grid size-10 shrink-0 place-items-center rounded text-ink-300 hover:text-ivory" aria-label={closeLabel}>
+          <button onClick={onClose} className="-m-[7px] grid size-10 shrink-0 place-items-center rounded text-ink-300 hover:text-ivory" aria-label={closeLabel ?? usual}>
             <XIcon />
           </button>
         </div>

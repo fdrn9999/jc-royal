@@ -127,7 +127,7 @@ const en: typeof ko = {
   unranked: 'Not ranked yet ({n}/{min})',
   empty: 'Nobody is ranked in this season yet.',
   hidden: 'You chose not to appear on the leaderboard.',
-  rankedOf: '{n} players ranked',
+  rankedOf: 'Players ranked: {n}',
 };
 const translate = createTranslator({ ko, en });
 

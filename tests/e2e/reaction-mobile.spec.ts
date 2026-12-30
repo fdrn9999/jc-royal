@@ -94,7 +94,7 @@ test('mobile: a seated player sends a quick reaction from the status line, every
   const box = b.page.getByTestId('settings-reactions');
   await box.scrollIntoViewIfNeeded();
   await box.uncheck();
-  await b.page.getByRole('dialog').getByRole('button', { name: 'close' }).click();
+  await b.page.getByRole('dialog').getByRole('button', { name: '닫기' }).click();
   await opener.tap();
   await a.page.getByTestId('react-gg').tap();
   await expect(a.page.getByTestId(`reaction-${index}`)).toHaveAttribute('data-reaction', 'gg');
@@ -114,7 +114,7 @@ test('mobile: a seated player sends a quick reaction from the status line, every
   await expect(a.page.getByText('빠른 반응 이모지')).toBeVisible();
   await mine.tap();
   await expect(mine).not.toBeChecked();
-  await a.page.getByRole('dialog').getByRole('button', { name: 'close' }).tap();
+  await a.page.getByRole('dialog').getByRole('button', { name: '닫기' }).tap();
   await expect(a.page.getByTestId('react-open')).toHaveCount(0);
 });
 

@@ -1,4 +1,4 @@
-import { readFileSync } from 'node:fs';
+import { readdirSync, readFileSync } from 'node:fs';
 import { describe, expect, it } from 'vitest';
 
 const repo = new URL('../../../', import.meta.url);
@@ -26,4 +26,12 @@ it('Korean words among the amounts are drawn in the font of the interface', () =
   const mono = stack('--font-mono');
   expect(mono).toContain('Pretendard Variable');
   expect(mono.indexOf('Pretendard Variable')).toBeLessThan(mono.indexOf('monospace'));
+});
+
+// Cinzel has no Hangul: a Korean heading in it comes in whatever serif the system has.
+it('no heading of a page is set in the display font: it is for the wordmark, the card ranks and the winner titles', () => {
+  const files = readdirSync(new URL('apps/web/src/', repo), { recursive: true, encoding: 'utf8' }).filter((f) => f.endsWith('.tsx'));
+  expect(files.length).toBeGreaterThan(50);
+  const headings = files.flatMap((f) => [...read(`apps/web/src/${f.replaceAll('\\', '/')}`).matchAll(/<h[1-6]\b[^>]*font-display[^>]*>/g)].map((m) => `${f}: ${m[0]}`));
+  expect(headings).toEqual([]);
 });
