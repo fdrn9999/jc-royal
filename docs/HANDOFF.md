@@ -11,7 +11,7 @@
   - 관리자 콘솔: https://admin.jc-royal.site
   - 두 도메인은 대시보드에서 커스텀 도메인으로 붙였다. workers.dev 주소(https://play.jcroyal.workers.dev, https://admin.jcroyal.workers.dev)는 개발·미리보기용으로 남겼고, 관리자 로그인은 새 도메인에서만 된다(`docs/DEPLOYMENT.md` 운영 주소, 4절).
   - Worker: `jc-royal-game-prod` → `play` → `admin`
-  - D1: `jc-royal-db-prod`(APAC), 마이그레이션은 배포할 때마다 `deploy.yml`이 남은 것을 모두 적용한다(2026-12-30 기준 `0000`~`0047`, `0049` 적용)@@PENDING:0048@@
+  - D1: `jc-royal-db-prod`(APAC), 마이그레이션은 배포할 때마다 `deploy.yml`이 남은 것을 모두 적용한다(2026-12-30 기준 `0000`~`0049` 적용. `0048`은 `0049`보다 뒤에 적용되었다)
   - 시크릿: 두 Worker에 `INTERNAL_SECRET`, `play`에 `RESEND_API_KEY`와 웹 푸시용 `VAPID_PUBLIC_KEY`·`VAPID_PRIVATE_KEY`
 - 최초 슈퍼관리자: ckato9173@gmail.com(부트스트랩 완료, `ADMIN_BOOTSTRAP_TOKEN` 삭제함). 다른 관리자는 이 계정이 콘솔에서 권한을 준다.
 - **배포 자동화**: `main`에 push하고 CI가 통과하면 GitHub Actions가 운영에 배포한다(`docs/DEPLOYMENT.md` 3절). 저장소 시크릿 `CLOUDFLARE_API_TOKEN`, `CLOUDFLARE_ACCOUNT_ID`가 있어야 동작한다.
@@ -88,9 +88,9 @@
   - 검증과 한계는 `docs/TEST_REPORT.md` '플랫폼 신뢰성·신규 기능'과 `docs/STATUS.md` 67번에 있다. 휴대폰은 Chrome 에뮬레이션에서만 쟀고 실기기·운영에서는 확인하지 않았다.
 - **그 뒤 2026-12-09까지(PR #49–#77)**: V3 통합 고도화 1–8단계(PR #57), 래빗헌팅 신뢰성과 HUD 막대(PR #59), V4 감사(PR #60)와 대회 핸드 기록(PR #61, 기본 꺼짐), 쇼다운 연출과 배경음악(PR #62–#64), 안정화 감사(PR #66), 효과음(PR #67, #72), 신뢰 배지(PR #73), JC-ROYAL 2.0·3.0 화면(PR #74, #76), 봇 기금 한도(PR #77). PR #57·#59·#77은 `docs/STATUS.md` 68–76번, 화면은 `docs/design/`, 나머지는 각 PR의 본문에 있다.
 - **V4 플랫폼 감사·개선(PR #78부터, 2026-12-29–30)**: 저장소를 다시 감사하고 작은 PR로 나누어 고쳤다. PR마다 Codex의 독립 리뷰와 CI를 통과한 뒤 병합했다.
-  - 새 기능: 핸드 기록 내보내기(PR #109), 통계의 게임 종류·블라인드 필터(PR #110), 내 핸드로 연습(PR #115), 원장 정합성 모니터(PR #116), 세션 리포트(PR #119)@@PENDING:player-notes@@.
+  - 새 기능: 핸드 기록 내보내기(PR #109), 통계의 게임 종류·블라인드 필터(PR #110), 내 핸드로 연습(PR #115), 원장 정합성 모니터(PR #116), 세션 리포트(PR #119), 다른 플레이어에게 남기는 비공개 메모(PR #130)
   - 고친 것: 칩과 핸드 기록의 정확성, 테이블 연결과 액션, 봇의 판단, 대회 복구, 첫 화면 JS(662 KB → 502 KB), 통계 쿼리, 키보드와 화면 낭독, 관리 콘솔, 시험의 경합.
-  - 운영은 `5e9ae0c`이다(2026-12-30 15:59 배포)@@PENDING:최종 운영@@. 그 뒤에 병합된 것과 배포 기록은 릴리스 보고서에 있다.
+  - 운영은 `7f2b262`이다(2026-12-30 20:01 배포)@@PENDING:최종 운영@@. 그 뒤에 병합된 것과 배포 기록은 릴리스 보고서에 있다.
   - 어디를 볼까: 전체 결과와 남은 일 `docs/V4_RELEASE_REPORT.md`, 기능별 상태 `docs/V4_FEATURE_MATRIX.md`, 시험 `docs/V4_TEST_REPORT.md`, Codex 리뷰 `docs/V4_CODEX_REVIEW.md`, 성능 `docs/V4_PERFORMANCE_REPORT.md`, 다음 작업 `docs/V4_ROADMAP.md`.
 
 ## 꼭 알아야 할 결정 사항
