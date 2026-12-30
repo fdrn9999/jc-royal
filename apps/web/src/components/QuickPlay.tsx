@@ -9,6 +9,7 @@ import { Button, formatChips, PlayIcon, PlusIcon, ZapIcon } from '@jc/ui';
 import { useCallback, useMemo, useState } from 'react';
 import { Link, useNavigate } from 'react-router';
 import { api, ApiError } from '../lib/api';
+import { useNavHere } from '../lib/back';
 import { useI18n } from '../lib/i18n';
 import { RESUME } from '../lib/lobby';
 import { RefillHintLazy } from './RefillHintLazy';
@@ -42,7 +43,7 @@ export function parseQuick(v: string | null): { filters: QuickFilters; tried: st
 }
 
 export function useQuickPlay() {
-  const nav = useNavigate();
+  const nav = useNavHere();
   const [busy, setBusy] = useState(false);
   const [miss, setMiss] = useState<QuickMiss | null>(null);
   const run = useCallback(

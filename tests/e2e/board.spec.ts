@@ -1,5 +1,5 @@
 import { expect, type Locator, type Page, type Route } from '@playwright/test';
-import { signUp, test } from './helpers';
+import { signUp, test, uid } from './helpers';
 import { call, hold, settle, tapPush } from './stale-helpers';
 
 test('board: write, comment, edit own content; others cannot edit', async ({ browser }) => {
@@ -248,4 +248,63 @@ test('board: a post published with two presses is written once, and one that fai
   await expect(page.getByTestId('post-title')).toHaveText('E2E 한 번만 쓴 글');
   await settle(page);
   expect(sent).toHaveLength(2);
+});
+
+test('board: a post opened from a search leads back to that search, and so does deleting it', async ({ browser }) => {
+  const { page } = await signUp(browser);
+  const tag = uid('검색');
+  const [kept, gone] = [await newPost(page, `${tag} 남길 글`), await newPost(page, `${tag} 지울 글`)];
+  const search = `/board?q=${encodeURIComponent(tag)}`;
+  const back = (p: Page) => p.getByRole('link', { name: /^← (게시판|Community)$/ });
+
+  await page.goto(search);
+  await page.getByTestId('post-row').filter({ hasText: '남길 글' }).click();
+  await expect(page).toHaveURL(`/board/${kept}`);
+  await back(page).click();
+  await expect(page).toHaveURL(search);
+  await expect(page.getByTestId('post-row')).toHaveCount(2);
+  // It was the browser's back, so forward leads to the post again.
+  await page.goForward();
+  await expect(page).toHaveURL(`/board/${kept}`);
+
+  await page.goto(search);
+  await page.getByTestId('post-row').filter({ hasText: '지울 글' }).click();
+  await expect(page).toHaveURL(`/board/${gone}`);
+  page.once('dialog', (d) => void d.accept());
+  await page.getByRole('button', { name: /^(삭제|Delete)$/ }).click();
+  await expect(page).toHaveURL(search);
+  await expect(page.getByTestId('post-row')).toHaveCount(1);
+
+  // Opened by its address, no search is behind it.
+  await page.goto(`/board/${kept}`);
+  await back(page).click();
+  await expect(page).toHaveURL('/board');
+});
+
+test('board: deleting, editing or publishing a post answered after its page was left does not lead away from the page opened since', async ({ browser }) => {
+  const { page } = await signUp(browser);
+  const [one, two] = [await newPost(page, 'E2E 늦게 지워질 글'), await newPost(page, 'E2E 늦게 고쳐질 글')];
+  const text = page.locator('form textarea');
+
+  for (const [at, act, request] of [
+    [`/board/${one}`, () => page.getByRole('button', { name: /^(삭제|Delete)$/ }).click(), `DELETE /api/board/posts/${one}`],
+    [`/board/${two}/edit`, () => page.getByTestId('publish').click(), `PATCH /api/board/posts/${two}`],
+    ['/board/write', () => page.getByTestId('publish').click(), 'POST /api/board/posts'],
+  ] as const) {
+    await page.goto(at);
+    if (at === '/board/write') {
+      await page.getByLabel(/^(제목|Title)$/).fill('E2E 늦게 올라갈 글');
+      await text.fill('본문');
+    }
+    page.once('dialog', (d) => void d.accept());
+    const held = await hold(page, (r) => `${r.method()} ${new URL(r.url()).pathname}` === request);
+    await act();
+    await expect.poll(() => held.asked.length, request).toBe(1);
+    await tapPush(page, '/friends');
+    await expect(page.getByTestId('friend-nickname')).toBeVisible();
+    held.release();
+    await settle(page);
+    expect(new URL(page.url()).pathname, request).toBe('/friends');
+    await page.unrouteAll({ behavior: 'wait' });
+  }
 });

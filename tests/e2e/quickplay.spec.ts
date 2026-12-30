@@ -1,5 +1,6 @@
 import { expect, type Page } from '@playwright/test';
 import { balanceOf, signUp, test } from './helpers';
+import { hold, settle, tapPush } from './stale-helpers';
 
 /** The tables quick play has sent this page to so far, from the table page's URL. */
 const triedIn = (page: Page) => (new URL(page.url()).searchParams.get('quick') ?? '').split(',').slice(2);
@@ -59,4 +60,16 @@ test('quick play: filters find a free seat, nothing is paid before the buy-in, a
   await expect(missed.getByTestId('quick-miss')).toHaveAttribute('data-code', 'no_table');
   await expect(missed).toContainText(/조건에 맞는 공개 테이블이 없습니다|No public table matches/);
   expect(await balanceOf(b.page)).toBe(8600);
+});
+
+test('quick play: a table found after the lobby was left does not open over the page opened since', async ({ browser }) => {
+  const { page } = await signUp(browser);
+  const held = await hold(page, (r) => r.url().endsWith('/api/tables/quick'));
+  await page.getByTestId('quick-go').click();
+  await expect.poll(() => held.asked.length).toBe(1);
+  await tapPush(page, '/friends');
+  await expect(page.getByTestId('friend-nickname')).toBeVisible();
+  held.release();
+  await settle(page);
+  await expect(page).toHaveURL('/friends');
 });

@@ -1,5 +1,7 @@
 import { expect, type Page } from '@playwright/test';
-import { playOneHand, signUp, sitWith, test, widerThanDevice } from './helpers';
+import { previousSeason, seasonOf, seasonRange } from '@jc/types';
+import { sql } from './analytics-helpers';
+import { playOneHand, signUp, sitWith, test, uid, widerThanDevice } from './helpers';
 
 /** Same-origin JSON call with the page's session. */
 async function call<T = any>(page: Page, path: string, body?: unknown): Promise<T> {
@@ -150,5 +152,49 @@ test('profile: the arrow of a card opened by its address leads to the leaderboar
     // It was the browser's back, so forward leads to the card again.
     await page.goForward();
     await expect(page).toHaveURL(`/players/${id}`);
+  }
+});
+
+test('leaderboard: the season chosen is in the address, so a card opened from it and a reload lead back to that season', async ({ browser }) => {
+  const [a, b, c] = [await signUp(browser), await signUp(browser), await signUp(browser)];
+  const page = a.page;
+  const ids: string[] = [];
+  for (const m of [a, b, c]) ids.push((await call<{ id: string }>(m.page, '/api/auth/me')).id);
+  const now = seasonOf(Date.now());
+  const last = previousSeason(now);
+  const at = seasonRange(last).from + 86_400_000;
+  const tn = uid('lb').toLowerCase();
+  sql(
+    `INSERT INTO tournaments (id, name, status, capacity, min_players, start_stack, levels, level_ms, turn_seconds, tb_enabled, tb_initial_ms, tb_max_ms, tb_unit_ms,
+                              tb_refill_hands, tb_refill_ms, min_hands, require_verified, auto_start, created_at, updated_at, finished_at, winner_id)
+     VALUES ('${tn}', '${tn}', 'finished', 6, 2, 1500, '[]', 60000, 20, 0, 0, 0, 0, 0, 0, 0, 0, 0, ${at}, ${at}, ${at}, '${ids[0]}');
+     INSERT INTO tournament_entries (tournament_id, user_id, status, place, registered_at)
+     VALUES ${ids.map((id, i) => `('${tn}', '${id}', '${i === 0 ? 'won' : 'eliminated'}', ${i + 1}, ${at - 60_000})`).join(', ')};`,
+  );
+  const season = page.getByTestId('board-season');
+  const mine = page.getByTestId('leaderboard').locator(`a[href="/players/${ids[0]}"]`);
+
+  await page.goto('/leaderboard');
+  const current = (await season.textContent())!;
+  await page.getByTestId('board-prev').click();
+  await expect(page).toHaveURL(`/leaderboard?season=${last}`);
+  await expect(season).not.toHaveText(current);
+  const chosen = (await season.textContent())!;
+  await mine.first().click();
+  await expect(page).toHaveURL(`/players/${ids[0]}`);
+  await page.getByTestId('player-card').locator('header').locator('a, button').click();
+  await expect(page).toHaveURL(`/leaderboard?season=${last}`);
+  await expect(season).toHaveText(chosen);
+  await page.reload();
+  await expect(season).toHaveText(chosen);
+
+  // This month needs no season in the address, and one that is none, or still to come, is this month.
+  await page.getByRole('button', { name: /^(다음 시즌|Next season)$/ }).click();
+  await expect(page).toHaveURL('/leaderboard');
+  await expect(season).toHaveText(current);
+  for (const bad of ['2026-13', 'x', '9999-01']) {
+    await page.goto(`/leaderboard?season=${bad}`);
+    await expect(season, bad).toHaveText(current);
+    await expect(page.getByTestId('board-failed'), bad).toHaveCount(0);
   }
 });

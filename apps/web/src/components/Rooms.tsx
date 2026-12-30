@@ -6,9 +6,9 @@ import { sound } from '@jc/audio';
 import { BGM_IDS, BGM_TITLES, DEFAULT_BGM, MAX_ACTIVE_ROOMS, ROOM_BIG_BLINDS, SUPPORTED_MAX_SEATS, type BgmId, type TableView } from '@jc/types';
 import { Button, cx, Field, formatChips, Input, Modal } from '@jc/ui';
 import { useEffect, useState, type ReactNode } from 'react';
-import { useNavigate } from 'react-router';
 import { api, ApiError } from '../lib/api';
 import { useAuth } from '../lib/auth';
+import { useNavHere } from '../lib/back';
 import { useI18n } from '../lib/i18n';
 import { useMaintenance } from '../lib/service';
 import { copyText } from '../lib/share';
@@ -30,7 +30,7 @@ function Check({ checked, onChange, children, testid }: { checked: boolean; onCh
 export function CreateRoomModal({ open, onClose }: { open: boolean; onClose: () => void }) {
   const { t, err } = useI18n();
   const { me } = useAuth();
-  const nav = useNavigate();
+  const nav = useNavHere();
   const [name, setName] = useState('');
   const [maxSeats, setMaxSeats] = useState<(typeof SUPPORTED_MAX_SEATS)[number]>(6);
   const [bigBlind, setBigBlind] = useState<(typeof ROOM_BIG_BLINDS)[number]>(20);

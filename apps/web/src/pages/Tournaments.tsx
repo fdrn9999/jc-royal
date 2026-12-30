@@ -23,11 +23,12 @@ import {
 } from '@jc/types';
 import { Badge, Button, cx, Empty, Field, formatChips, Input, Modal, Panel, Spinner, Tabs, TrophyIcon } from '@jc/ui';
 import { useCallback, useEffect, useRef, useState } from 'react';
-import { Link, useLocation, useNavigate, useParams } from 'react-router';
+import { Link, useLocation, useParams } from 'react-router';
 import { Loading, LoadFailed } from '../components/Loading';
 import { MemberName } from '../components/MemberName';
 import { Avatar } from '../components/Social';
 import { api, ApiError } from '../lib/api';
+import { useNavHere } from '../lib/back';
 import { useI18n, type MsgKey } from '../lib/i18n';
 import { onRealtime, onRealtimeResync, useRealtimeStatus, wantTopic } from '../lib/realtime';
 import { when } from '../lib/service';
@@ -414,7 +415,7 @@ interface PrivateTemplatesDto {
 function CreatePrivate({ open, onClose }: { open: boolean; onClose: () => void }) {
   const { t, err } = useI18n();
   const tr = useTn();
-  const nav = useNavigate();
+  const nav = useNavHere();
   const [data, setData] = useState<PrivateTemplatesDto | null>(null);
   const [pick, setPick] = useState<string | null>(null);
   const [name, setName] = useState('');
@@ -533,7 +534,7 @@ function CreatePrivate({ open, onClose }: { open: boolean; onClose: () => void }
 function JoinByCode({ open, onClose }: { open: boolean; onClose: () => void }) {
   const { t, err } = useI18n();
   const tr = useTn();
-  const nav = useNavigate();
+  const nav = useNavHere();
   const [code, setCode] = useState('');
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
@@ -694,7 +695,7 @@ export function TournamentPage() {
 function Tournament({ id }: { id: string }) {
   const { t, err, locale } = useI18n();
   const tr = useTn();
-  const nav = useNavigate();
+  const nav = useNavHere();
   const [d, setD] = useState<TournamentDetailDto | null>(null);
   const [skew, setSkew] = useState(0);
   const [error, setError] = useState<string | null>(null);
