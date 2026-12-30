@@ -29,11 +29,8 @@ export type PlayerNoteSave =
   | { ok: false; code: 'player_not_found' | 'note_limit' }
   | { ok: false; code: 'note_conflict'; note: PlayerNoteDto };
 
-/** A memo's revision: a random number of 48 bits, never 0. Only ever compared for being the same. */
-function newRev(): number {
-  const [a = 0, b = 0] = crypto.getRandomValues(new Uint32Array(2));
-  return (a % 2 ** 16) * 2 ** 32 + b + 1;
-}
+/** A memo's revision: 48 random bits (the last part of a random UUID) as a number, never 0. Only compared for being the same. */
+const newRev = (): number => parseInt(crypto.randomUUID().slice(-12), 16) + 1;
 
 /**
  * Saves what `input` changes, in one statement: the colour as sent, the memo only over the revision it was written on.
