@@ -509,8 +509,13 @@ export function MePage() {
   );
 }
 
+// Another hand opened in place starts the page anew: nothing of the hand before is shown as it.
 export function HandDetailPage() {
   const { id = '' } = useParams();
+  return <HandDetail key={id} id={id} />;
+}
+
+function HandDetail({ id }: { id: string }) {
   const { t, locale } = useI18n();
   // Back to the list it was opened from (with its filters), the session report, or My Page's play history; a lesson opened from here comes back here.
   const back = useBack(/^\/me(\/hands|\/sessions\/[^/?]+)?(\?|$)/, '/me?tab=history');

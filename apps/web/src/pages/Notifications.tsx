@@ -30,9 +30,11 @@ export function NotificationsPage() {
   const filter = tab === 'all' ? undefined : tab;
 
   // The first page again (a tab or the toggle changed, or the count did: an item came or was read elsewhere). An answer
-  // to an earlier ask than the last changes nothing, and neither does one while a later page is being read.
+  // to an earlier ask than the last changes nothing, and neither does one while a later page is being read. Until the
+  // first page is there, the button would ask for a page of the list before, so it waits for it.
   const load = useCallback(async () => {
     const ask = ++asks.current;
+    setMore(true);
     try {
       const r = await fetchInbox({ filter, unread: unreadOnly });
       if (ask !== asks.current) return;
@@ -41,6 +43,8 @@ export function NotificationsPage() {
       setFailed(false);
     } catch {
       if (ask === asks.current) setFailed(true);
+    } finally {
+      if (ask === asks.current) setMore(false);
     }
   }, [filter, unreadOnly]);
   useEffect(() => {
@@ -59,7 +63,7 @@ export function NotificationsPage() {
     } catch {
       if (ask === asks.current) setFailed(true);
     } finally {
-      setMore(false);
+      if (ask === asks.current) setMore(false);
     }
   }
 

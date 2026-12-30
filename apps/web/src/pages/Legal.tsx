@@ -28,7 +28,7 @@ export function LegalPage({ kind }: { kind: 'privacy' | 'terms' }) {
         </div>
       </header>
       <main className="mx-auto max-w-3xl break-keep px-4 pb-16 pt-8" data-testid={`legal-${kind}`}>
-        <h1 className="font-display text-2xl font-bold text-ivory">{doc.title}</h1>
+        <h1 className="text-2xl font-bold text-ivory">{doc.title}</h1>
         <p role="note" className="mt-4 rounded-lg border border-warning/40 bg-warning/10 px-4 py-3 text-sm leading-relaxed text-ink-100" data-testid="legal-draft">
           {LEGAL_DRAFT[locale]}
         </p>
