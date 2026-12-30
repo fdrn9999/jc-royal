@@ -332,7 +332,7 @@ export function OpsIncidentPage() {
   const { data, error, reload } = useData<OpsIncidentResponse>(`/api/admin/monitor/alerts/${encodeURIComponent(id)}`);
   const [note, setNote] = useState<Note>(null);
   const [busy, setBusy] = useState(false);
-  // Kept by table: an answer about the table of the alert before (this page moved on to another) is not this one's.
+  // Kept by table: an answer belongs to the table it was asked about.
   const [rooms, setRooms] = useState<ReadonlyMap<string, RoomEntry>>(() => new Map());
   const [, tick] = useState(0);
   const tableId = data?.table?.id ?? null;
@@ -384,6 +384,7 @@ export function OpsIncidentPage() {
 
   return (
     <div className="flex flex-col gap-4" data-testid="ops-incident">
+      {error && <LoadError error={error} onRetry={reload} />}
       <div className="flex flex-wrap items-center gap-2">
         <Link to="/ops" className="text-sm font-semibold text-gold-300 hover:underline">
           {t('opsBack')}
