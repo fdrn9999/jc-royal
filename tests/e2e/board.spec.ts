@@ -344,21 +344,29 @@ test('editor: a post being written is still there after another page was opened;
   }
 });
 
-test('editor: left while its post was on its way, it opens with the post again only if that failed', async ({ browser }) => {
+test('editor: left while its post was on its way, it opens with the post again only if that failed and it was not cancelled', async ({ browser }) => {
   const { page } = await signUp(browser);
   const title = page.getByLabel(/^(제목|Title)$/);
   await page.goto('/board/write');
-  await title.fill('E2E 떠난 뒤 올라간 글');
-  await page.locator('form textarea').fill('본문');
-  for (const [status, left] of [
-    [500, 'E2E 떠난 뒤 올라간 글'],
-    [undefined, ''],
+  const cancel = async () => {
+    await page.getByTestId('editor-cancel').click();
+    await expect(page).toHaveURL(/\/board$/);
+  };
+  const leave = async () => {
+    await tapPush(page, '/friends');
+    await expect(page.getByTestId('friend-nickname')).toBeVisible();
+  };
+  for (const [go, status, left] of [
+    [leave, 500, 'E2E 떠난 뒤 올라간 글'],
+    [cancel, 500, ''],
+    [leave, undefined, ''],
   ] as const) {
+    await title.fill('E2E 떠난 뒤 올라간 글');
+    await page.locator('form textarea').fill('본문');
     const held = await hold(page, (r) => r.method() === 'POST' && r.url().endsWith('/api/board/posts'));
     await page.getByTestId('publish').click();
     await expect.poll(() => held.asked.length).toBe(1);
-    await tapPush(page, '/friends');
-    await expect(page.getByTestId('friend-nickname')).toBeVisible();
+    await go();
     held.release(status);
     await settle(page);
     await tapPush(page, '/board/write');

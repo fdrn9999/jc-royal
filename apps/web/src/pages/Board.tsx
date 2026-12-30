@@ -1,6 +1,6 @@
 import type { AuthorDto, CommentDto, HandSummaryDto, PostDetailDto, PostListItemDto, PostPageDto, PublicUserDto } from '@jc/types';
 import { Badge, Button, buttonClass, createTranslator, Empty, Field, formatDate, inHoleOrder, Input, Modal, Panel, PinIcon, PlayingCard } from '@jc/ui';
-import { useCallback, useEffect, useRef, useState, type FormEvent } from 'react';
+import { useCallback, useEffect, useRef, useState, type FormEvent, type MouseEvent } from 'react';
 import { Link, useLocation, useParams, useSearchParams } from 'react-router';
 import { HandReview } from '../components/HandReview';
 import { isGone, LoadFailed, Loading } from '../components/Loading';
@@ -361,8 +361,10 @@ function PostEditor({ id }: { id?: string }) {
     );
   }, [id, attempt, left]);
   const changed = title !== saved.title || body !== saved.body || handIds.join() !== saved.handIds.join();
+  // Cancelled: this page is on its way out, and a failure that comes meanwhile brings nothing back.
+  const cancelled = useRef(false);
   useEffect(() => {
-    if (loaded && !busy) kept.put(changed ? { title, body, handIds } : null);
+    if (loaded && !busy && !cancelled.current) kept.put(changed ? { title, body, handIds } : null);
   }, [kept, loaded, busy, changed, title, body, handIds]);
   useEffect(() => {
     if (!picker || myHands) return;
@@ -376,6 +378,7 @@ function PostEditor({ id }: { id?: string }) {
     e.preventDefault();
     if (sending.current) return;
     sending.current = true;
+    cancelled.current = false;
     setBusy(true);
     setError(null);
     const post = { title, body, handIds };
@@ -390,12 +393,19 @@ function PostEditor({ id }: { id?: string }) {
         nav(`/board/${r.id}`);
       }
     } catch (x) {
-      if (!kept.get()) kept.put(post);
+      if (!cancelled.current && !kept.get()) kept.put(post);
       setError(why(x));
       sending.current = false;
       setBusy(false);
     }
   }
+  const cancel = (e: MouseEvent) => {
+    // In a new tab: this page stays as it is.
+    if (e.metaKey || e.ctrlKey || e.shiftKey || e.altKey) return;
+    cancelled.current = true;
+    kept.put(null);
+    back.onClick(e);
+  };
   if (!loaded) return failed === 'post' ? <LoadFailed onRetry={() => setAttempt((n) => n + 1)} /> : <Loading />;
   const toggle = (hid: string) => setHandIds((cur) => (cur.includes(hid) ? cur.filter((x) => x !== hid) : cur.length >= 3 ? cur : [...cur, hid]));
   return (
@@ -417,7 +427,7 @@ function PostEditor({ id }: { id?: string }) {
         {error && <p className="text-sm text-danger" role="alert">{error}</p>}
         {paused && <MaintenanceNote m={paused} what="posting" />}
         <div className="flex justify-end gap-2">
-          <Link to={back.to} onClick={(e) => { kept.put(null); back.onClick(e); }} className={buttonClass('ghost')} data-testid="editor-cancel">{t('common.cancel')}</Link>
+          <Link to={back.to} onClick={cancel} className={buttonClass('ghost')} data-testid="editor-cancel">{t('common.cancel')}</Link>
           <Button type="submit" loading={busy} disabled={!!paused} data-testid="publish">{t('board.publish')}</Button>
         </div>
       </form>
