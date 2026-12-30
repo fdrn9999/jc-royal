@@ -18,7 +18,7 @@
 | 6 봇 AI | bot-ai-2.2: 봇이 따거나 잃을 수 있는 칩만 센다(#85), 짧은 블라인드에서 콜 값(#86) | 시뮬레이션을 손으로 돌린다. CI에서 돌리고 지난 결과와 견주는 일은 하지 않았다 |
 | 7 페어플레이 | 신호 화면과 검토 흐름은 이전부터 있다. 자동 제재는 하지 않는다 | 같은 사람의 여러 계정, 되풀이해서 연결을 끊는 행동은 신호로 세지 않는다 |
 | 8 경험 | 연결이 끊긴 화면(#97), 되돌리는 액션(#98), 로그인 뒤 돌아가기(#102), 대화상자와 키보드(#107, #111), 큰 글자의 말풍선(#114) | 관전 전용 화면, 친구의 공개 테이블, 상태 페이지 |
-| 9 릴리스 | 시험 결과는 [V4_TEST_REPORT.md](V4_TEST_REPORT.md), 독립 리뷰는 [V4_CODEX_REVIEW.md](V4_CODEX_REVIEW.md), 성능은 [V4_PERFORMANCE_REPORT.md](V4_PERFORMANCE_REPORT.md)에 있다 | @@PENDING:릴리스 보고서@@ |
+| 9 릴리스 | 시험 결과는 [V4_TEST_REPORT.md](V4_TEST_REPORT.md), 독립 리뷰는 [V4_CODEX_REVIEW.md](V4_CODEX_REVIEW.md), 성능은 [V4_PERFORMANCE_REPORT.md](V4_PERFORMANCE_REPORT.md)에 있다 | [V4_RELEASE_REPORT.md](V4_RELEASE_REPORT.md) |
 
 ## 다음에 할 일
 
