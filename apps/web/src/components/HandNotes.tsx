@@ -188,12 +188,13 @@ export function HandNotePanel({ handId, initial }: { handId: string; initial: Ha
 
   async function saveMemo() {
     const sent = draft;
+    const unsaved = kept.get();
     setStatus('saving');
     try {
       // The bookmark and tags stay as the toggles left them; this answer may be older than a toggle's.
       const n = await saveNote(handId, { memo: sent, rev: base.rev });
-      // Saved after the hand was left: it is not unsaved any more.
-      if (kept.get()?.draft === sent) kept.put(null);
+      // Saved after the hand was left: it is not unsaved any more. A draft kept since then is another one.
+      if (kept.get() === unsaved) kept.put(null);
       setNote((cur) => ({ ...cur, memo: n.memo, rev: n.rev, updatedAt: n.updatedAt }));
       setBase({ memo: n.memo ?? '', rev: n.rev });
       // Typing that went on while saving stays, as unsaved.
