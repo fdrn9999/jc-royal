@@ -112,17 +112,17 @@ MTT를 켜기 전에 남은 시험과 기능은 [TOURNAMENT_MTT.md](TOURNAMENT_M
 | 기능 | 상태 | 코드 위치 | 플래그·운영 | PR | 시험 |
 |---|---|---|---|---|---|
 | 대시보드: 회원, 접속, 테이블, 최근 24시간 핸드, 서버 상태 | 있음 | `/`, `admin/pages/Dashboard.tsx`, `GET /dashboard`, `GET /ops/live` | 플래그 없음, 운영에 있음. 분당 핸드 수는 없다 | 이전 #2 | `int/ops.test.ts`, `api/lib/ops.test.ts` |
-| 실시간 관제 | 있음 | `/control-center`, `api/routes/admin-monitor.ts`, `/ws/admin/monitor` | 플래그 없음, 운영에 있음 | 이전 #44 | `int/admin-monitor.test.ts`, `int/admin-monitor-socket.test.ts`, `e2e/control-center.spec.ts`, `e2e/control-center-mobile.spec.ts` |
+| 실시간 관제 | 이번에 개선 | `/control-center`, `api/routes/admin-monitor.ts`, `/ws/admin/monitor` | 플래그 없음, 운영에 있음. 읽지 못한 값을 0으로 보이지 않고, 보고 있는 동안 운영 경고를 1분마다 다시 읽는다(#140) | 이전 #44, 이번 #140 | `int/admin-monitor.test.ts`, `int/admin-monitor-socket.test.ts`, `e2e/control-center.spec.ts`, `e2e/control-center-mobile.spec.ts`, `e2e/console-watch.spec.ts` |
 | 운영 경고와 사건 기록 | 이번에 개선 | `/ops`, `/ops/alerts/:id`, `api/lib/ops-watch.ts`, `api/routes/admin-ops.ts` | 플래그 없음, 배포됨. 테이블이 비거나 닫힌 뒤에도 기록되지 않은 핸드를 찾고(#78), 멈춘 대회(#89)와 멈춘 MTT 테이블(#105)도 찾는다 | 이전 #48, 이번 #78, #89, #105 | `api/lib/ops-watch.test.ts`, `int/ops-log.test.ts`, `e2e/ops-log.spec.ts`, `e2e/ops-log-mobile.spec.ts` |
-| 테이블 비상 조작: 일시정지, 입장 막기, 안전하게 닫기 | 있음 | `admin/pages/Console.tsx`, `admin/pages/ControlCenter.tsx` | 플래그 없음, 운영에 있음 | 이전 #2 | `int/emergency.test.ts`, `int/admin-concurrency.test.ts`, `e2e/emergency.spec.ts` |
-| 회원 관리: 검색, 활동 흐름, 메모, 정지, 칩 조정 | 이번에 개선 | `/users`, `/users/:id`, `api/routes/admin.ts` | 플래그 없음, 배포됨. 긴 검색어(#79)와 100개가 넘는 목록(#80)도 처리한다 | 이전 #2, 이번 #79, #80 | `int/admin.test.ts`, `int/admin-lists.test.ts`, `int/admin-bulk.test.ts`, `int/search.test.ts`, `int/members.test.ts` |
+| 테이블 비상 조작: 일시정지, 입장 막기, 안전하게 닫기 | 이번에 개선 | `admin/pages/Console.tsx`, `admin/pages/ControlCenter.tsx` | 플래그 없음, 운영에 있음. 답을 받지 못한 조작을 같은 요청으로 다시 보낸다(#138, 배포됨) | 이전 #2, 이번 #138 | `int/emergency.test.ts`, `int/admin-concurrency.test.ts`, `e2e/emergency.spec.ts`, `e2e/console-table.spec.ts` |
+| 회원 관리: 검색, 활동 흐름, 메모, 정지, 칩 조정 | 이번에 개선 | `/users`, `/users/:id`, `api/routes/admin.ts` | 플래그 없음, 배포됨. 긴 검색어(#79)와 100개가 넘는 목록(#80)도 처리한다. 상세 화면은 주소에 있는 회원만 보인다(#134, 배포됨) | 이전 #2, 이번 #79, #80, #134 | `int/admin.test.ts`, `int/admin-lists.test.ts`, `int/admin-bulk.test.ts`, `int/search.test.ts`, `int/members.test.ts` |
 | 회원 목록 CSV | 있음 | `POST /users/export`, `api/lib/csv.ts` | 플래그 없음, 운영에 있음 | 이전 | `api/lib/csv.test.ts`, `int/admin.test.ts`, `e2e/admin.spec.ts` |
-| 칩 경제와 원장 대조 | 있음 | `/economy`, `/reconcile`, `/ledger`, `api/lib/economy.ts` | 플래그 없음, 운영에 있음 | 이전 #2 | `int/economy.test.ts`, `api/lib/economy.test.ts`, `e2e/economy.spec.ts` |
+| 칩 경제와 원장 대조 | 이번에 개선 | `/economy`, `/reconcile`, `/ledger`, `api/lib/economy.ts` | 플래그 없음, 운영에 있음. 목록이 처리한 뒤에도 필터와 페이지를 지킨다(#137, 배포됨) | 이전 #2, 이번 #137, #139 | `int/economy.test.ts`, `api/lib/economy.test.ts`, `e2e/economy.spec.ts`, `e2e/console-lists.spec.ts`, `e2e/console-details.spec.ts` |
 | 원장 정합성 모니터(돈 기록은 읽기만 하고, 어긋나면 운영 경고) | 이번에 추가 | `api/lib/ledger-watch.ts`, `api/lib/ops-watch.ts`, 마이그레이션 `0049_ledger_watch.sql`, 콘솔의 경고 목록 | 플래그 없음. 운영에 배포됨(12-30 10:47) | #116 | `api/lib/ledger-watch.test.ts`, `api/lib/ops-watch.test.ts`, `int/ops-log.test.ts`, `e2e/ops-log.spec.ts`, `e2e/ops-log-mobile.spec.ts` |
 | 관리 이력 | 이번에 개선 | `/audit`, `api/lib/audit.ts` | 플래그 없음, 배포됨. 관리자 작업 32가지를 그 기록과 한 번에 저장한다(#93) | 이전 #2, 이번 #79, #93 | `api/routes/admin-records.test.ts`, `int/admin-permissions.test.ts`, `int/admin-bulk.test.ts` |
 | 관리자 권한과 세션 | 있음 | `/security`, `api/routes/admin-security.ts` | 플래그 없음, 운영에 있음 | 이전 #2 | `int/admin-permissions.test.ts`, `e2e/admin-grants-mobile.spec.ts` |
 | 콘솔 2단계 인증 | 없음 | 코드가 없다. 방식과 도입은 오너가 정한다 | – | – | – |
-| 서비스 공지와 점검 안내 | 있음 | `/service`, `api/routes/admin-service.ts`, 회원 화면 `/maintenance` | 플래그 없음, 운영에 있음 | 이전 #2 | `int/service.test.ts`, `e2e/service.spec.ts` |
+| 서비스 공지와 점검 안내 | 이번에 개선 | `/service`, `api/routes/admin-service.ts`, 회원 화면 `/maintenance` | 플래그 없음, 운영에 있음. 답을 받지 못한 공지를 다시 보내도 한 번만 올라간다(#136) | 이전 #2, 이번 #136 | `int/service.test.ts`, `e2e/service.spec.ts`, `e2e/console-notices.spec.ts` |
 | 운영 통계(가입, 활동, 핸드) | 있음 | `/stats`, `api/routes/admin-stats.ts` | 플래그 없음, 운영에 있음 | 이전 #2 | `int/admin-analytics.test.ts`, `e2e/analytics.spec.ts`, `e2e/analytics-mobile.spec.ts` |
 | 콘솔의 창과 단추: 겹친 요청, 창 안의 거절 이유 | 이번에 개선 | `admin/lib.tsx`, `admin/ui.tsx`, `admin/pages/Console.tsx` | 플래그 없음. 배포됨 | #108 | `e2e/console-actions.spec.ts`, `e2e/admin-sync-mobile.spec.ts` |
 | 서비스 상태 페이지 | 없음 | – | – | – | – |
