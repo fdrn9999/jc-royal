@@ -5,6 +5,7 @@
  */
 import { styleFor } from '@jc/poker-engine';
 import {
+  avatarPath,
   bgmOf,
   blindsAt,
   reactionRulesOf,
@@ -52,7 +53,7 @@ export function tableView(n: RoomNow, a: Identity, connected: Set<string>, now: 
       state,
       userId: s.userId,
       nickname: s.nickname,
-      avatarUrl: s.avatarUrl,
+      avatarUrl: avatarPath(s.userId, s.avatarUrl),
       ...(role ? { role } : {}),
       ...(vip ? { vip } : {}),
       // Once the hand is settled the seat holds its final stack plus any top-up made since.

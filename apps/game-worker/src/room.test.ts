@@ -3,6 +3,7 @@ import { randomToken, sha256 } from '../../api/src/lib/crypto';
 import { loadSqlite } from '../../api/src/lib/test-sqlite';
 import { challengeWindows } from '@jc/db';
 import { HandEngine } from '@jc/poker-engine';
+import { avatarPath } from '@jc/types';
 import { mttAnswer, mttCall, mttClock, mttSeed, mttStale, type MttCall, type MttState } from './mtt';
 import { flush, roomClock, RoomHarness, type Player } from './room-harness';
 import { toTournamentRow, tournamentJson } from './tournament';
@@ -263,6 +264,18 @@ describe('the alarm', () => {
     await h.alarm();
     expect(me.state.hand?.actorSeat).not.toBe(seat);
   });
+});
+
+it("a seat carries its member's picture as an address of ours", async () => {
+  const address = 'https://img.test/me.png';
+  const me = h.member('a');
+  me.ws.serializeAttachment({ ...(me.ws.deserializeAttachment() as object), avatarUrl: address });
+  await me.send({ t: 'sit', seatIndex: 0, buyIn: 500, reqId: 'sit-with-picture-1' });
+  const other = await h.seat('b', 1);
+  for (const p of [me, other]) {
+    expect(p.state.seats.map((s) => s.avatarUrl ?? null).slice(0, 2)).toEqual([avatarPath('a', address), null]);
+    expect(JSON.stringify(p.ws.sent)).not.toContain('img.test');
+  }
 });
 
 describe('a wallet movement whose answer was lost', () => {

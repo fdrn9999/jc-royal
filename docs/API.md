@@ -203,7 +203,7 @@
 
 ## 프로필 이미지 `/api/avatars` (로그인 필요)
 
-회원이 저장한 https 주소의 그림을 서버가 받아 와 사이트의 주소로 준다(`apps/api/src/routes/avatars.ts`, `apps/api/src/lib/avatar.ts`). 다른 회원에게 가는 REST 응답의 `avatarUrl`(프로필 카드, 친구, 게시판, 리더보드 등)과 내 `avatarSrc`는 이 경로다(`packages/types/src/avatar.ts`의 `avatarPath`).
+회원이 저장한 https 주소의 그림을 서버가 받아 와 사이트의 주소로 준다(`apps/api/src/routes/avatars.ts`, `apps/api/src/lib/avatar.ts`). 다른 회원에게 가는 REST 응답의 `avatarUrl`(프로필 카드, 친구, 게시판, 리더보드 등), 테이블 상태의 `avatarUrl`, 내 `avatarSrc`는 이 경로다(`packages/types/src/avatar.ts`의 `avatarPath`). 그림의 사이트에는 서버가 묻고, 회원의 정보는 보내지 않는다. 플레이어 사이트의 CSP는 `img-src 'self' data:`다(`apps/web/public/_headers`).
 
 | 메서드 | 경로 | 설명 |
 |---|---|---|
