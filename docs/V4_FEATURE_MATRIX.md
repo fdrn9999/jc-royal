@@ -1,6 +1,6 @@
 # JC-ROYAL V4 기능표
 
-기준: main `77124bf`, 운영 `77124bf`, 2026-12-30 11:00(KST) @@PENDING:기준 커밋@@. V4 지시서 7.1–7.9의 기능 영역마다 무엇이 있고 무엇이 없는지 적는다. 다른 문서를 옮기지 않고 라우트, 화면, 시험 파일을 이 커밋에서 찾아 확인했다. 이 문서를 쓰면서 시험을 다시 돌리지는 않았다. "시험" 칸은 그 기능을 다루는 파일이고, 이번 작업에서 바꾼 기능의 실행 결과는 해당 PR에 있다.
+기준: main `77124bf`(2026-12-30 11:00 KST)에서 조사했고, #144(`4e7d6af`)까지의 변경을 2026-12-31에 반영했다. V4 지시서 7.1–7.9의 기능 영역마다 무엇이 있고 무엇이 없는지 적는다. 다른 문서를 옮기지 않고 라우트, 화면, 시험 파일을 이 커밋에서 찾아 확인했다. 이 문서를 쓰면서 시험을 다시 돌리지는 않았다. "시험" 칸은 그 기능을 다루는 파일이고, 이번 작업에서 바꾼 기능의 실행 결과는 해당 PR에 있다.
 
 ## 읽는 법
 
@@ -12,7 +12,7 @@
 | 일부 | 일부만 있거나, 있지만 운영에서 꺼져 있다 |
 | 없음 | main에 코드가 없다 |
 
-- **병합, 배포, 켜짐은 다르다.** 운영은 `7f2b262`이다(2026-12-30 20:01 배포). #78–#130이 들어 있다. @@PENDING:배포 상태@@
+- **병합, 배포, 켜짐은 다르다.** 운영은 `faeba20`이다(2026-12-31 09:31 배포). #78–#143이 들어 있다.
 - `332b860`을 배포한 뒤 운영에서 확인한 것은 버전, 상태 점검 응답, 로그인 전 화면뿐이다. 로그인한 뒤의 화면은 운영에서 확인하지 않았다. 그래서 "운영에 있음"과 "배포됨"은 코드가 운영 버전에 들어 있다는 뜻이지, 운영에서 눌러 보았다는 뜻이 아니다.
 - 환경 변수로 된 기능 플래그는 둘이다: `MTT_ENABLED`, `TOURNAMENT_HANDS_ENABLED`. 값이 정확히 `1`일 때만 켜지고(`apps/api/src/lib/tournament.ts`), 운영에서는 둘 다 꺼져 있다. 봇, 소셜, 타임뱅크, 칩 리필, 추천은 환경 변수가 아니라 관리자 콘솔의 정책으로 조절한다.
 - "플래그 없음"은 배포되면 바로 쓰인다는 뜻이다. "운영에 있음"과 "배포됨"은 둘 다 운영 버전에 들어 있다는 뜻이고, "배포됨"은 이번 작업의 변경까지 들어 있을 때 썼다.
@@ -30,7 +30,7 @@
 | 통계를 게임 종류(일반 테이블·SNG·MTT)와 블라인드로 나누기 | 이번에 추가 | `GET /api/me/stats`와 `/api/me/stats/trend`의 `scope`, `bb`(`api/routes/me.ts`), `web/components/PlayStats.tsx`, `web/pages/Me.tsx` | 플래그 없음, 배포됨(07:28). 대회 핸드 기록이 운영에서 꺼져 있어 지금 표본은 일반 테이블뿐이다 | #110 | `api/routes/me.test.ts`, `apps/web/test/play-stats.test.ts`, `int/stats.test.ts`, `e2e/stats-filter.spec.ts`, `e2e/stats-mobile.spec.ts` |
 | 헤즈업과 멀티웨이 나누기 | 없음 | – | – | – | – |
 | 핸드 목록과 필터(기간, 포지션, 결과, 팟 크기, 태그, 북마크) | 이번에 개선 | `/me/hands`, `web/pages/Hands.tsx`, `GET /api/me/hands` | 플래그 없음, 운영에 있음. 팟 크기는 실제로 겨룬 팟으로 거른다(#91) | 이전 #6, 이번 #91 | `int/hand-notes.test.ts`, `e2e/hand-review.spec.ts`, `e2e/hand-review-mobile.spec.ts` |
-| 핸드 메모, 태그, 북마크 | 이번에 개선 | `web/components/HandNotes.tsx`, `api/lib/handNotes.ts`, `PUT /api/me/hands/:id/note` | 플래그 없음, 운영에 있음. 쓰다 만 메모를 다른 화면에 다녀와도 지킨다(#142 배포됨, #143 @@PENDING:#143 배포@@) | 이전 #6, 이번 #142, #143 | 위와 같음, `api/lib/handNotes.test.ts` |
+| 핸드 메모, 태그, 북마크 | 이번에 개선 | `web/components/HandNotes.tsx`, `api/lib/handNotes.ts`, `PUT /api/me/hands/:id/note` | 플래그 없음, 운영에 있음. 쓰다 만 메모를 다른 화면에 다녀와도 지킨다(#142, #143) | 이전 #6, 이번 #142, #143 | 위와 같음, `api/lib/handNotes.test.ts` |
 | 핸드 기록 내보내기(CSV·JSON) | 이번에 추가 | `web/components/HandExport.tsx`, `api/lib/handExport.ts`, `GET /api/me/hands/export` | 플래그 없음. 배포됨 | #109 | `api/lib/handExport.test.ts`, `int/hand-export.test.ts`, `e2e/hand-export.spec.ts`, `e2e/hand-export-mobile.spec.ts` |
 | 세션 리포트: 앉았다 일어난 한 번마다 결과, 손익 곡선, 포지션, 큰 팟 | 이번에 추가 | `/me/sessions`, `/me/sessions/:id`, `GET /api/me/play-sessions(/:id)`, `web/pages/PlaySessions.tsx`, `web/components/PlaySession.tsx`, `api/lib/playSessions.ts` | 플래그 없음, 배포됨(08:23). 이미 저장된 기록만으로 계산한다 | #119 | `int/play-sessions.test.ts`, `api/lib/playSessions.test.ts`, `apps/web/test/play-sessions.test.ts`, `e2e/play-sessions.spec.ts`, `e2e/play-sessions-mobile.spec.ts` |
 | 테이블 HUD(좌석을 누르면 열리는 카드 안의 통계) | 있음 | `web/game/SeatHud.tsx`, `GET /api/players/:id/hud` (`api/routes/players.ts`) | 플래그 없음, 운영에 있음. 대회 범위는 `TOURNAMENT_HANDS_ENABLED`가 꺼져 있어 운영에서는 표본이 없다 | 이전 #57 | `int/players.test.ts`, `e2e/hud.spec.ts`, `apps/web/test/seat-hud.test.ts` |
