@@ -46,6 +46,8 @@ export interface Env {
   VAPID_SUBJECT?: string;
   /** Local tests only: pushes go to this http://127.0.0.1 address instead of the push service (ignored in production). */
   PUSH_SINK_URL?: string;
+  /** Local tests only: profile pictures are read from this http://127.0.0.1 address instead (ignored in production). */
+  AVATAR_SINK_URL?: string;
   /** `1` opens multi-table tournaments (docs/TOURNAMENT_MTT.md): off unless set, and Sit & Gos never depend on it. */
   MTT_ENABLED?: string;
   /**
@@ -89,6 +91,8 @@ export type AppEnv = {
     session?: AuthSession;
     /** An admin_audit_log row was written for this request (lib/audit.ts). */
     audited?: boolean;
+    /** What the browser may keep of this answer (Cache-Control). Without it, and for every error, nothing. */
+    browserCache?: string;
     /** A plain administrator's features switched on, read once per request (lib/permissions.ts grantsOf). */
     grants?: import('./lib/permissions').Grant[];
   };

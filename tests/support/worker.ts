@@ -256,6 +256,8 @@ export async function startWorker(port: number, state: string, vars: Record<stri
   const vapid = await vapidKeys();
   // Pushes go to the local stand-in global-setup started (tests/support/push-sink.ts), never to a push service.
   const sink = process.env.TEST_PUSH_SINK;
+  // Profile pictures come from the local stand-in for their hosts (tests/support/picture-host.mjs).
+  const pictures = process.env.TEST_PICTURE_HOST;
   const child = spawn(
     process.execPath,
     [
@@ -273,6 +275,7 @@ export async function startWorker(port: number, state: string, vars: Record<stri
       '--var', `VAPID_PUBLIC_KEY:${vapid.publicKey}`,
       '--var', `VAPID_PRIVATE_KEY:${vapid.privateKey}`,
       ...(sink ? ['--var', `PUSH_SINK_URL:${sink}`] : []),
+      ...(pictures ? ['--var', `AVATAR_SINK_URL:${pictures}`] : []),
       // The load runs read each response's D1 row counts (apps/api/src/lib/d1-stats.ts).
       ...(process.env.TEST_D1_STATS === '1' ? ['--var', 'D1_STATS:1'] : []),
       ...Object.entries(vars).flatMap(([k, v]) => ['--var', `${k}:${v}`]),

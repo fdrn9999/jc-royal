@@ -1,0 +1,250 @@
+/**
+ * Members' profile pictures, read from the address they saved and given to other members from our own (routes/avatars.ts).
+ * What comes from outside is only bytes: their type and size are read from the bytes themselves.
+ */
+import type { Env } from '../env';
+import { sha256 } from './crypto';
+
+export const MAX_PICTURE_BYTES = 5 * 1024 * 1024;
+/** Drawn at 80 px at most, but a browser unpacks all of it: 25 million pixels are 100 MB. */
+const MAX_PIXELS = 25_000_000;
+const MAX_REDIRECTS = 3;
+/** For the whole of it: every redirect, the headers and the bytes. */
+const READ_MS = 5_000;
+/** All requests of one isolate share its memory: how much of outside pictures they may hold together. */
+const MAX_HELD_BYTES = 24 * 1024 * 1024;
+
+export interface PictureInfo {
+  type: 'image/png' | 'image/jpeg' | 'image/gif' | 'image/webp' | 'image/avif';
+  width: number;
+  height: number;
+}
+
+/** Type and size as the file's own first bytes give them, or null if it is none of the types we show. */
+export function pictureInfo(b: Uint8Array): PictureInfo | null {
+  const view = new DataView(b.buffer, b.byteOffset, b.byteLength);
+  const ascii = (at: number, size: number) => String.fromCharCode(...b.subarray(at, at + size));
+  const found = (type: PictureInfo['type'], width: number, height: number): PictureInfo | null => (width > 0 && height > 0 ? { type, width, height } : null);
+  try {
+    if (view.getUint32(0) === 0x89504e47 && view.getUint32(4) === 0x0d0a1a0a) {
+      return ascii(12, 4) === 'IHDR' ? found('image/png', view.getUint32(16), view.getUint32(20)) : null;
+    }
+    if (ascii(0, 6) === 'GIF87a' || ascii(0, 6) === 'GIF89a') return gifSize(view, found);
+    if (view.getUint16(0) === 0xffd8) return jpegSize(view, found);
+    if (ascii(0, 4) === 'RIFF' && ascii(8, 4) === 'WEBP') {
+      const u24 = (at: number) => view.getUint16(at, true) | (view.getUint8(at + 2) << 16);
+      switch (ascii(12, 4)) {
+        case 'VP8 ':
+          return found('image/webp', view.getUint16(26, true) & 0x3fff, view.getUint16(28, true) & 0x3fff);
+        case 'VP8L': {
+          const bits = view.getUint32(21, true);
+          return found('image/webp', (bits & 0x3fff) + 1, ((bits >>> 14) & 0x3fff) + 1);
+        }
+        case 'VP8X':
+          return found('image/webp', u24(24) + 1, u24(27) + 1);
+      }
+      return null;
+    }
+    if (ascii(4, 4) === 'ftyp') return avifSize(view, ascii, found);
+  } catch (e) {
+    if (!(e instanceof RangeError)) throw e; // the file ends before its size
+  }
+  return null;
+}
+
+type Found = (type: PictureInfo['type'], width: number, height: number) => PictureInfo | null;
+
+/** The screen, or the first frame where that is larger: browsers make the screen as large as it. */
+function gifSize(view: DataView, found: Found) {
+  const table = (flags: number) => (flags & 0x80 ? 3 << ((flags & 7) + 1) : 0);
+  let at = 13 + table(view.getUint8(10));
+  while (view.getUint8(at) === 0x21) {
+    at += 2;
+    while (view.getUint8(at) !== 0) at += view.getUint8(at) + 1;
+    at += 1;
+  }
+  if (view.getUint8(at) !== 0x2c) return null;
+  const u16 = (i: number) => view.getUint16(i, true);
+  return found('image/gif', Math.max(u16(6), u16(at + 1) + u16(at + 5)), Math.max(u16(8), u16(at + 3) + u16(at + 7)));
+}
+
+function jpegSize(view: DataView, found: Found) {
+  for (let at = 2; ; ) {
+    if (view.getUint8(at) !== 0xff) return null;
+    const marker = view.getUint8(at + 1);
+    if (marker === 0xff) at += 1;
+    else if (marker >= 0xc0 && marker <= 0xcf && marker !== 0xc4 && marker !== 0xc8 && marker !== 0xcc) return found('image/jpeg', view.getUint16(at + 7), view.getUint16(at + 5));
+    else at += 2 + view.getUint16(at + 2);
+  }
+}
+
+/** A still AVIF: the largest size named in its `meta` box (tiles and transparency have their own beside the picture's). */
+function avifSize(view: DataView, ascii: (at: number, size: number) => string, found: Found) {
+  const brands = ascii(8, Math.min(view.getUint32(0), 256) - 8);
+  if (!brands.includes('avif') || brands.startsWith('avis')) return null;
+  for (let at = 0; ; ) {
+    const size = view.getUint32(at);
+    if (size < 8) return null;
+    if (ascii(at + 4, 4) !== 'meta') {
+      at += size;
+      continue;
+    }
+    let width = 0;
+    let height = 0;
+    for (let i = at + 8; i < at + size - 15; i++) {
+      if (view.getUint32(i) !== 0x69737065) continue; // 'ispe'
+      width = Math.max(width, view.getUint32(i + 8));
+      height = Math.max(height, view.getUint32(i + 12));
+    }
+    return found('image/avif', width, height);
+  }
+}
+
+/** The address as a URL if a picture may be read from it: a public host's name, https, nothing of our own. */
+function targetOf(address: string, ownHosts: string[]): URL | null {
+  if (!URL.canParse(address)) return null;
+  const url = new URL(address);
+  const labels = url.hostname.split('.');
+  const top = labels.at(-1)!;
+  if (url.protocol !== 'https:' || url.port || url.username || url.password) return null;
+  // An IPv4 address, however it was written, is four numbers here; an IPv6 one is in brackets.
+  if (labels.length < 2 || labels.includes('') || !/^[a-z][a-z0-9-]*$/.test(top)) return null;
+  if (['localhost', 'local', 'internal', 'invalid'].includes(top) || url.hostname.endsWith('.home.arpa')) return null;
+  return ownHosts.some((own) => url.hostname === own || url.hostname.endsWith(`.${own}`)) ? null : url;
+}
+
+export const addressAllowed = (address: string, ownHosts: string[]) => targetOf(address, ownHosts) !== null;
+
+/** `lasting`: this address will not do until somebody changes something. `passing`: it may work in a minute. */
+export type ReadResult = { result: 'picture'; type: string; bytes: Uint8Array<ArrayBuffer> } | { result: 'lasting' | 'passing' } | { result: 'busy' };
+export type Get = (url: string, init: RequestInit) => Promise<Response>;
+
+/** What the requests of this isolate hold right now. `until`: a request cut off by its caller never says it is done. */
+const holding = new Set<{ bytes: number; until: number }>();
+function heldBytes(): number {
+  let sum = 0;
+  for (const h of holding) {
+    if (h.until < Date.now()) holding.delete(h);
+    else sum += h.bytes;
+  }
+  return sum;
+}
+
+/**
+ * Cloudflare puts the address of whoever made our request into these headers, unless the Worker sets them. This is the
+ * address it uses itself between two sites.
+ */
+const NO_VIEWER = '2a06:98c0:3600::103';
+const HEADERS = {
+  accept: 'image/avif,image/webp,image/png,image/jpeg,image/gif',
+  'user-agent': 'Mozilla/5.0 (compatible; avatar-fetch)',
+  'cf-connecting-ip': NO_VIEWER,
+  'x-forwarded-for': NO_VIEWER,
+};
+
+/** Reads the picture at a member's address, checking every address on the way to it. */
+export async function readPicture(address: string, ownHosts: string[], get: Get): Promise<ReadResult> {
+  const signal = AbortSignal.timeout(READ_MS);
+  const held = { bytes: 0, until: Date.now() + READ_MS + 1_000 };
+  holding.add(held);
+  try {
+    let next = address;
+    for (let hop = 0; hop <= MAX_REDIRECTS; hop++) {
+      const url = targetOf(next, ownHosts);
+      if (!url) return { result: 'lasting' };
+      const res = await get(url.href, { headers: HEADERS, redirect: 'manual', cache: 'no-store', signal });
+      const location = res.headers.get('location');
+      if (res.status >= 300 && res.status < 400 && location) {
+        await res.body?.cancel();
+        if (!URL.canParse(location, url.href)) return { result: 'lasting' };
+        next = new URL(location, url.href).href;
+        continue;
+      }
+      if (res.status !== 200 || !res.body) {
+        await res.body?.cancel();
+        return { result: res.status >= 500 || res.status === 408 || res.status === 429 ? 'passing' : 'lasting' };
+      }
+      return await readBody(res.body, Number(res.headers.get('content-length')), held);
+    }
+    return { result: 'lasting' };
+  } catch {
+    // Not reached, cut off or too slow: the host's side, and what it says about it is of no use to anybody here.
+    return { result: 'passing' };
+  } finally {
+    holding.delete(held);
+  }
+}
+
+async function readBody(body: ReadableStream<Uint8Array>, announced: number, held: { bytes: number }): Promise<ReadResult> {
+  const reader = body.getReader();
+  const chunks: Uint8Array[] = [];
+  let tooLarge = announced > MAX_PICTURE_BYTES;
+  while (!tooLarge) {
+    const { done, value } = await reader.read();
+    if (done) break;
+    held.bytes += value.length;
+    tooLarge = held.bytes > MAX_PICTURE_BYTES;
+    if (!tooLarge && heldBytes() > MAX_HELD_BYTES) {
+      await reader.cancel();
+      return { result: 'busy' };
+    }
+    chunks.push(value);
+  }
+  if (tooLarge) {
+    await reader.cancel();
+    return { result: 'lasting' };
+  }
+  const bytes = new Uint8Array(held.bytes);
+  let at = 0;
+  for (const chunk of chunks) {
+    bytes.set(chunk, at);
+    at += chunk.length;
+  }
+  const info = pictureInfo(bytes);
+  return info && info.width * info.height <= MAX_PIXELS ? { result: 'picture', type: info.type, bytes } : { result: 'lasting' };
+}
+
+/**
+ * Development and tests only: the outside hosts are a local one (tests/support/picture-host.mjs) that gets the real
+ * address in a header. Never in production, and only on 127.0.0.1.
+ */
+export function pictureGetter(env: Env): Get {
+  const sink = env.AVATAR_SINK_URL;
+  if (!sink || env.ENVIRONMENT === 'production' || !/^http:\/\/127\.0\.0\.1:\d{1,5}\/[A-Za-z0-9/_-]*$/.test(sink)) return (url, init) => fetch(url, init);
+  return (url, init) => fetch(sink, { ...init, headers: { ...(init.headers as Record<string, string>), 'x-avatar-url': url } });
+}
+
+/** How long one data centre keeps what it read, in seconds. */
+const KEEP = { picture: 86_400, lasting: 600, passing: 60 };
+const RESULT = 'x-picture-result';
+
+/** The data centre's own copies, one for each address. Without them every view is read from outside: slower, not wrong. */
+export class PictureCopies {
+  private constructor(private readonly key: string) {}
+
+  static async of(address: string, origin: string): Promise<PictureCopies> {
+    return new PictureCopies(`${origin}/api/avatars/copies/${await sha256(address)}`);
+  }
+
+  async read(): Promise<{ result: 'picture'; type: string; body: ReadableStream | null } | { result: 'lasting' | 'passing' } | null> {
+    try {
+      const hit = await (await caches.open('avatars-1')).match(this.key);
+      if (!hit) return null;
+      const result = hit.headers.get(RESULT);
+      if (result === 'picture') return { result, type: hit.headers.get('content-type')!, body: hit.body };
+      return { result: result === 'passing' ? 'passing' : 'lasting' };
+    } catch (e) {
+      console.warn('profile picture copy not read', (e as Error).name);
+      return null;
+    }
+  }
+
+  async write(read: Exclude<ReadResult, { result: 'busy' }>): Promise<void> {
+    const headers = { [RESULT]: read.result, 'cache-control': `public, max-age=${KEEP[read.result]}`, ...(read.result === 'picture' && { 'content-type': read.type }) };
+    try {
+      await (await caches.open('avatars-1')).put(this.key, new Response(read.result === 'picture' ? read.bytes : null, { headers }));
+    } catch (e) {
+      console.warn('profile picture copy not kept', (e as Error).name);
+    }
+  }
+}

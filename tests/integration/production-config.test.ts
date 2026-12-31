@@ -44,6 +44,11 @@ describe('production addresses', () => {
     expect(c.triggers.crons).toEqual(['30 18 * * *', '* * * * *']);
   });
 
+  // The local stand-in for the hosts of profile pictures (tests/support/picture-host.mjs) belongs to test runs only.
+  it.each([undefined, 'production'])('profile pictures are read from where they are (%s)', (env) => {
+    expect(read('api', env).vars.AVATAR_SINK_URL).toBeUndefined();
+  });
+
   it('the game worker has no public address', () => {
     const c = read('game-worker', 'production');
     expect(c.routes ?? []).toEqual([]);

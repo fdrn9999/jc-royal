@@ -600,6 +600,7 @@ export const en: Dict = {
   'me.delete': 'Delete account',
   'me.deleteConfirm': 'Deleting your account cannot be undone, and your virtual chips are lost. Your 1:1 messages (on both sides), friends and blocks, inbox, Academy progress and hand bookmarks, tags and memos are deleted; your posts and comments remain under "Withdrawn member". Enter your password to confirm.',
   'me.avatarUrl': 'Avatar image URL (https)',
+  'me.avatarFailed': 'The saved image cannot be shown. Check that the address opens the image file itself (PNG, JPEG, GIF, WebP or AVIF, up to 5 MB). Images that a site does not let others use cannot be shown.',
   'me.saved': 'Saved.',
   'me.none': 'Nothing here yet.',
   'me.viewHand': 'Details',

@@ -1,5 +1,5 @@
 import { schema } from '@jc/db';
-import { CommentCreateSchema, CommentInputSchema, PostInputSchema, publicRole, shownVip, type AuthorDto, type CommentDto, type MyCommentDto, type PostDetailDto, type PostListItemDto, type PostPageDto } from '@jc/types';
+import { avatarPath, CommentCreateSchema, CommentInputSchema, PostInputSchema, publicRole, shownVip, type AuthorDto, type CommentDto, type MyCommentDto, type PostDetailDto, type PostListItemDto, type PostPageDto } from '@jc/types';
 import { and, count, desc, eq, inArray, or, sql } from 'drizzle-orm';
 import { alias } from 'drizzle-orm/sqlite-core';
 import { Hono, type Context } from 'hono';
@@ -34,7 +34,7 @@ const toAuthor = (a: AuthorRow, badge: Badge): AuthorDto => {
   if (a.status === 'deleted') return { id: a.id, nickname: '', avatarUrl: null, isAdmin: false, withdrawn: true };
   const role = badge(a.role);
   const vip = shownVip(a);
-  return { id: a.id, nickname: a.nickname, avatarUrl: a.avatarUrl, isAdmin: !!role, ...(role ? { role } : {}), ...(vip ? { vip } : {}) };
+  return { id: a.id, nickname: a.nickname, avatarUrl: avatarPath(a.id, a.avatarUrl), isAdmin: !!role, ...(role ? { role } : {}), ...(vip ? { vip } : {}) };
 };
 
 /** `staffView`: the admin console's list, which shows every author's role whatever the social policy hides. */

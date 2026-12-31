@@ -63,5 +63,5 @@ export const securityHeaders: MiddlewareHandler<AppEnv> = async (c, next) => {
   c.header('X-Content-Type-Options', 'nosniff');
   c.header('Referrer-Policy', 'strict-origin-when-cross-origin');
   c.header('X-Frame-Options', 'DENY');
-  if (c.req.path.startsWith('/api/')) c.header('Cache-Control', 'no-store');
+  if (c.req.path.startsWith('/api/')) c.header('Cache-Control', (!c.error && c.get('browserCache')) || 'no-store');
 };

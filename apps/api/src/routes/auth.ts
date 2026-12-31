@@ -1,6 +1,7 @@
 import { schema } from '@jc/db';
 import {
   ageOn,
+  avatarPath,
   ChangePasswordSchema,
   DeleteAccountSchema,
   EmailVerificationConfirmSchema,
@@ -51,6 +52,7 @@ export function toMe(u: AuthUser & { vipColor?: string | null; isBot?: boolean }
     email: u.email,
     nickname: u.nickname,
     avatarUrl: u.avatarUrl,
+    avatarSrc: avatarPath(u.id, u.avatarUrl),
     role: u.role,
     ...(vip ? { vip } : {}),
     balance: u.balance,

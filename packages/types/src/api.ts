@@ -224,7 +224,10 @@ export interface MeDto {
   id: string;
   email: string;
   nickname: string;
+  /** The address I saved, for the form. */
   avatarUrl: string | null;
+  /** The path my picture is shown from (avatarPath). Absent from an older API. */
+  avatarSrc?: string | null;
   role: Role;
   /** My VIP name color, as other players see it (absent when I am not VIP, or while suspended). */
   vip?: VipColor;
