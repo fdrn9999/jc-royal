@@ -63,7 +63,7 @@ describe('profile pictures', () => {
 
   it('say nothing to the host about who looks', async () => {
     const { address, path } = await save('ok');
-    const r = await fetch(`${process.env.TEST_BASE_URL}${path}`, { headers: { cookie: cookieOf(viewer), referer: 'https://jc-royal.site/tables/x', 'x-forwarded-for': '203.0.113.9', 'cf-connecting-ip': '203.0.113.9', 'accept-language': 'ko' } });
+    const r = await fetch(`${process.env.TEST_BASE_URL}${path}`, { headers: { cookie: cookieOf(viewer), referer: 'https://jc-royal.site/tables/x', 'x-forwarded-for': '203.0.113.9', 'cf-connecting-ip': '203.0.113.9', 'x-real-ip': '203.0.113.9', 'accept-language': 'ko' } });
     expect(r.status).toBe(200);
     const [{ headers }] = (await asked(address)) as [Asked];
     for (const name of ['cookie', 'referer', 'origin', 'accept-language']) expect(headers[name], name).toBeUndefined();

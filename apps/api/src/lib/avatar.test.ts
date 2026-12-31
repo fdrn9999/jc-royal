@@ -119,9 +119,8 @@ describe('readPicture', () => {
     const headers = new Headers(asked[0]!.init.headers);
     expect(asked[0]!.init).toMatchObject({ redirect: 'manual', cache: 'no-store' });
     expect(asked[0]!.init.signal).toBeInstanceOf(AbortSignal);
-    expect([...headers.keys()].sort()).toEqual(['accept', 'cf-connecting-ip', 'user-agent', 'x-forwarded-for']);
-    expect(headers.get('cf-connecting-ip')).toBe('2a06:98c0:3600::103');
-    expect(headers.get('x-forwarded-for')).toBe('2a06:98c0:3600::103');
+    expect([...headers.keys()].sort()).toEqual(['accept', 'cf-connecting-ip', 'user-agent', 'x-forwarded-for', 'x-real-ip']);
+    for (const name of ['cf-connecting-ip', 'x-forwarded-for', 'x-real-ip']) expect(headers.get(name), name).toBe('2a06:98c0:3600::103');
   });
 
   it('follows up to three redirects, relative ones too', async () => {

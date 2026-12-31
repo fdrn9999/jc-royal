@@ -166,6 +166,7 @@ const HEADERS = {
   'user-agent': 'Mozilla/5.0 (compatible; avatar-fetch)',
   'cf-connecting-ip': NO_VIEWER,
   'x-forwarded-for': NO_VIEWER,
+  'x-real-ip': NO_VIEWER,
 };
 
 /** Reads the picture at a member's address, checking every address on the way to it. */
