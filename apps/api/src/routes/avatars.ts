@@ -35,15 +35,15 @@ avatarRoutes.get('/:userId', requireUserQuiet, async (c) => {
         c.header('Retry-After', '5');
         fail(429, 'rate_limited', 'too many pictures at once');
       }
-      if (read.result === 'picture') await copies.write(read);
-      // Sent from the copy, a slow viewer keeps nothing in our memory. A failure does not replace a picture that
-      // another request has read meanwhile.
+      await copies.write(read);
+      // Sent from the copy, a slow viewer keeps nothing in our memory. After a failure it is a picture that another
+      // request has read meanwhile.
       const now = await copies.read();
       if (now?.result === 'picture') picture = now;
       else if (read.result === 'picture') {
         picture = { type: read.type, body: read.bytes };
         sending = true;
-      } else await copies.write(read);
+      }
     } finally {
       // Without a copy it is still in our memory while it is being sent: that place is given back by its time limit.
       if (!sending) release(held);

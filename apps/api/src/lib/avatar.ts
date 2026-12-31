@@ -241,7 +241,7 @@ export function pictureGetter(env: Env): Get {
 const KEEP = { picture: 86_400, lasting: 600, passing: 60 };
 const RESULT = 'x-picture-result';
 
-/** The data centre's own copies, one for each address. Without them every view is read from outside: slower, not wrong. */
+/** The data centre's own copies: for each address its picture, or else that there was none. Without them every view is read from outside: slower, not wrong. */
 export class PictureCopies {
   private constructor(private readonly key: string) {}
 
@@ -249,13 +249,16 @@ export class PictureCopies {
     return new PictureCopies(`${origin}/api/avatars/copies/${await sha256(address)}`);
   }
 
+  // Two names: whichever of two requests ends last, a failure takes nothing away from a picture.
+  private name = (result: string) => (result === 'picture' ? this.key : `${this.key}?failed`);
+
   async read(): Promise<{ result: 'picture'; type: string; body: ReadableStream | null } | { result: 'lasting' | 'passing' } | null> {
     try {
-      const hit = await (await caches.open('avatars-1')).match(this.key);
-      if (!hit) return null;
-      const result = hit.headers.get(RESULT);
-      if (result === 'picture') return { result, type: hit.headers.get('content-type')!, body: hit.body };
-      return { result: result === 'passing' ? 'passing' : 'lasting' };
+      const cache = await caches.open('avatars-1');
+      const hit = await cache.match(this.name('picture'));
+      if (hit) return { result: 'picture', type: hit.headers.get('content-type')!, body: hit.body };
+      const failed = await cache.match(this.name('failed'));
+      return failed ? { result: failed.headers.get(RESULT) === 'passing' ? 'passing' : 'lasting' } : null;
     } catch (e) {
       console.warn('profile picture copy not read', (e as Error).name);
       return null;
@@ -265,7 +268,7 @@ export class PictureCopies {
   async write(read: Exclude<ReadResult, { result: 'busy' }>): Promise<void> {
     const headers = { [RESULT]: read.result, 'cache-control': `public, max-age=${KEEP[read.result]}`, ...(read.result === 'picture' && { 'content-type': read.type }) };
     try {
-      await (await caches.open('avatars-1')).put(this.key, new Response(read.result === 'picture' ? read.bytes : null, { headers }));
+      await (await caches.open('avatars-1')).put(this.name(read.result), new Response(read.result === 'picture' ? read.bytes : null, { headers }));
     } catch (e) {
       console.warn('profile picture copy not kept', (e as Error).name);
     }

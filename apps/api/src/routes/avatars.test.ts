@@ -156,7 +156,23 @@ describe('GET /api/avatars/:userId', () => {
     expect((await get(path(), 'third')).status).toBe(200);
     refuse();
     expect((await late).status).toBe(200);
-    expect([...kept.values()].map((k) => k.seconds)).toEqual([86_400]);
+    expect((await get(path())).status).toBe(200);
+    expect(outside).toHaveBeenCalledTimes(2);
+  });
+
+  it('nor to one that is kept at the same moment', async () => {
+    const store = await caches.open('avatars-1');
+    let goOn = () => {};
+    const putting = vi.fn((_key: string, r: Response) => (r.headers.get('content-type') ? null : new Promise<void>((ok) => (goOn = ok))));
+    vi.stubGlobal('caches', { open: async () => ({ match: store.match, put: async (key: string, r: Response) => (await putting(key, r), store.put(key, r)) }) });
+    outside.mockImplementationOnce(async () => new Response(null, { status: 403 }));
+    const late = get(path());
+    await vi.waitFor(() => expect(putting).toHaveBeenCalledTimes(1));
+    expect((await get(path(), 'third')).status).toBe(200);
+    goOn();
+    await late;
+    expect((await get(path())).status).toBe(200);
+    expect(outside).toHaveBeenCalledTimes(2);
   });
 
   it('works without the copies, and says so in the log without the address', async () => {
