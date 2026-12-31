@@ -594,7 +594,8 @@ describe('table bots', () => {
       { ws: await watch(b.client, T), buyIn: 60 },
     ];
     await sit(players[0]!.ws, 0, 30);
-    await sit(players[1]!.ws, 1, 60);
+    // The bot may sit down before the second member does, in the first free seat: not the one they ask for.
+    await sit(players[1]!.ws, 5, 60);
     const seated = await players[0]!.ws.waitState((s) => botSeats(s).length === 1, 15_000, 'a bot to sit down');
     const botSeat = botSeats(seated)[0]!.seatIndex;
 
