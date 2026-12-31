@@ -4,6 +4,7 @@ import { spawn, spawnSync } from 'node:child_process';
 import { createHash } from 'node:crypto';
 import { copyFileSync, existsSync, rmSync, writeFileSync } from 'node:fs';
 import { resolve } from 'node:path';
+import { startPictureHost } from '../support/picture-host.mjs';
 
 const root = process.cwd();
 const state = resolve(root, 'tests/.state/e2e');
@@ -62,10 +63,12 @@ writeFileSync(
    INSERT INTO referral_policies (version, enabled, paused, referrer_amount, invitee_amount, daily_cap, total_cap, min_hands, burst_limit, change, reason) VALUES (2, 1, 0, 1000, 1000, 5, 50, 0, 20, 'policy', 'e2e seed');`,
 );
 run(['d1', 'execute', 'jc-royal-db', '--local', '--persist-to', state, '-c', 'apps/api/wrangler.jsonc', '--file', seed]);
+const pictures = await startPictureHost();
 const child = spawn(
   process.execPath,
   [wrangler, 'dev', '-c', 'apps/api/wrangler.jsonc', '-c', 'apps/game-worker/wrangler.jsonc', '--persist-to', state, '--port', '8798', '--inspector-port', '9798',
-    '--var', 'PBKDF2_ITERATIONS:1000', '--var', 'RATE_LIMIT_IP_SCALE:1000', '--var', 'ADMIN_BOOTSTRAP_TOKEN:e2e-bootstrap-token-0123456789'],
+    '--var', 'PBKDF2_ITERATIONS:1000', '--var', 'RATE_LIMIT_IP_SCALE:1000', '--var', 'ADMIN_BOOTSTRAP_TOKEN:e2e-bootstrap-token-0123456789',
+    '--var', `AVATAR_SINK_URL:${pictures.url}`],
   { cwd: root, stdio: 'inherit' },
 );
 const stop = () => child.kill();

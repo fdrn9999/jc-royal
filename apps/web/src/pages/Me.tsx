@@ -8,6 +8,7 @@ import { l, useTr } from '../academy/content';
 import { lessonLinksFor } from '../academy/handLinks';
 import { useBadges } from '../academy/sync';
 import { ChallengesCard } from '../components/Challenges';
+import { AvatarPicture } from '../components/AvatarPicture';
 import { HandNotePanel, HandRow } from '../components/HandNotes';
 import { MemberName } from '../components/MemberName';
 import { PasswordInput, PasswordMatch, PasswordRules } from '../components/PasswordFields';
@@ -159,6 +160,9 @@ export function MePage() {
   const sessions = useLoad<{ id: string; createdAt: number; lastSeenAt: number; userAgent: string | null; current: boolean }[]>('/api/auth/me/sessions');
   const [nickname, setNickname] = useState(me?.nickname ?? '');
   const [avatarUrl, setAvatarUrl] = useState(me?.avatarUrl ?? '');
+  // The picture (its path) that could not be shown above.
+  const [unshown, setUnshown] = useState<string | null>(null);
+  const [saves, setSaves] = useState(0);
   const [profileMsg, setProfileMsg] = useState<Result | null>(null);
   const [pw, setPw] = useState({ current: '', next: '', confirm: '' });
   const [pwMsg, setPwMsg] = useState<Result | null>(null);
@@ -196,6 +200,7 @@ export function MePage() {
       if ((avatarUrl || null) !== me!.avatarUrl) body.avatarUrl = avatarUrl || null;
       const updated = await api<MeDto>('/api/auth/me', { method: 'PATCH', body, member: me!.id });
       setMe(updated);
+      setSaves((n) => n + 1);
       setProfileMsg({ ok: true, text: t('me.saved') });
     } catch (x) {
       setProfileMsg({ ok: false, text: err(x instanceof ApiError ? x.code : null) });
@@ -255,7 +260,9 @@ export function MePage() {
     <div className="flex flex-col gap-6">
       <div className="jc-panel flex flex-col items-center gap-4 p-5 text-center sm:flex-row sm:text-left" data-testid="me-header">
         <div className="grid size-20 shrink-0 place-items-center overflow-hidden rounded-full border-2 border-gold-500/50 bg-ink-700 text-2xl font-bold text-gold-300">
-          {me.avatarUrl ? <img src={me.avatarUrl} alt="" className="size-full object-cover" referrerPolicy="no-referrer" /> : me.nickname.slice(0, 2)}
+          <AvatarPicture key={saves} src={me.avatarSrc} onResult={(shown) => setUnshown(shown ? null : me.avatarSrc!)}>
+            {me.nickname.slice(0, 2)}
+          </AvatarPicture>
         </div>
         <div className="flex min-w-0 max-w-full flex-col items-center gap-1 sm:flex-1 sm:items-start">
           <h1 className="flex min-w-0 max-w-full text-2xl font-bold">
@@ -435,7 +442,9 @@ export function MePage() {
               <Field label={t('auth.nickname')} hint={t('auth.nicknameHint')}>
                 {(id) => <Input id={id} value={nickname} maxLength={16} onChange={(e) => setNickname(e.target.value.trim())} />}
               </Field>
-              <Field label={t('me.avatarUrl')}>{(id) => <Input id={id} value={avatarUrl} placeholder="https://" onChange={(e) => setAvatarUrl(e.target.value.trim())} />}</Field>
+              <Field label={t('me.avatarUrl')} hint={unshown && unshown === me.avatarSrc && <span className="text-ink-200" data-testid="avatar-failed">{t('me.avatarFailed')}</span>}>
+                {(id) => <Input id={id} value={avatarUrl} placeholder="https://" onChange={(e) => setAvatarUrl(e.target.value.trim())} />}
+              </Field>
               <ResultLine result={profileMsg} />
               <Button type="submit" disabled={!NICKNAME_RE.test(nickname)}>
                 {t('common.save')}

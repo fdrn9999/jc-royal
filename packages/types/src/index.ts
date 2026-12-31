@@ -6,6 +6,7 @@ export * from './protocol';
 export * from './password';
 export * from './member-header';
 export * from './api';
+export * from './avatar';
 export * from './community';
 export * from './academy';
 export * from './academy-names';

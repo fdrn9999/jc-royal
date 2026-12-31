@@ -86,6 +86,7 @@ export function reactionRulesOf(policy: SocialSettings | null | undefined): Reac
 export interface PublicUserDto {
   id: string;
   nickname: string;
+  /** The path their picture is shown from (avatarPath), not the address they saved. */
   avatarUrl: string | null;
   /** Staff only (see PublicRole). */
   role?: PublicRole;

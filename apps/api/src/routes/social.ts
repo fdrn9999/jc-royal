@@ -1,5 +1,6 @@
 import { IF_CHANGED, inboxReadStatement, inboxStatement, outboxOne, realtimeOutboxStatement, schema, type OutboxOne } from '@jc/db';
 import {
+  avatarPath,
   DirectMessageSchema,
   DmReadSchema,
   FriendRequestSchema,
@@ -59,7 +60,7 @@ export const toPublic = (
 ): PublicUserDto => {
   const role = badge(u.role);
   const vip = shownVip(u);
-  return { id: u.id, nickname: u.nickname, avatarUrl: u.avatarUrl, ...(role ? { role } : {}), ...(vip ? { vip } : {}) };
+  return { id: u.id, nickname: u.nickname, avatarUrl: avatarPath(u.id, u.avatarUrl), ...(role ? { role } : {}), ...(vip ? { vip } : {}) };
 };
 
 /** The player friend requests, blocks and messages are about. Table bots are not members and take none of them. */

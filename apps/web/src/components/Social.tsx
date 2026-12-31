@@ -8,6 +8,7 @@ import { useI18n, type MsgKey } from '../lib/i18n';
 import { lazyPart } from '../lib/lazyPart';
 import { blockUser, setMuted, unblockUser, useMuted } from '../lib/safety';
 import { refreshUnread } from '../lib/unread';
+import { AvatarPicture } from './AvatarPicture';
 import { LoadFailed } from './Loading';
 import { BOT_LEVEL_LABEL, MemberName, RoleBadge, VipBadge, vipOf } from './MemberName';
 
@@ -19,7 +20,9 @@ const PlayerNote = lazyPart(() => import('./PlayerNote').then((m) => m.PlayerNot
 export function Avatar({ user, size = 'size-10' }: { user: Pick<PublicUserDto, 'nickname' | 'avatarUrl'>; size?: string }) {
   return (
     <span className={cx('grid shrink-0 place-items-center overflow-hidden rounded-full border border-white/10 bg-gradient-to-br from-ink-600 to-ink-800 text-xs font-bold text-gold-300', size)}>
-      {user.avatarUrl ? <img src={user.avatarUrl} alt="" className="size-full object-cover" referrerPolicy="no-referrer" /> : user.nickname.slice(0, 2).toUpperCase()}
+      <AvatarPicture src={user.avatarUrl} lazy>
+        {user.nickname.slice(0, 2).toUpperCase()}
+      </AvatarPicture>
     </span>
   );
 }

@@ -23,7 +23,7 @@
 | POST | `/login` | `{email,password,remember?}` → MeDto + 세션. `remember:true`(자동 로그인)면 30일 쿠키와 30일 슬라이딩 만료, 기본값 `false`면 브라우저 세션 쿠키와 1일 슬라이딩 만료. 401 `invalid_credentials`, 403 `suspended`. 15분마다 IP당 30회, 이메일·IP당 10회, 이메일당 100회이고, 넘으면 맞는 비밀번호도 429(`docs/ADMIN_SECURITY.md` "로그인 시도 제한") |
 | POST | `/logout` | 세션 폐기 |
 | GET | `/me` | 현재 사용자(MeDto). 세션 만료를 연장하고 쿠키를 다시 발급 |
-| PATCH | `/me` | `{nickname?, avatarUrl?(https), locale?}`. 웹은 요청을 만든 화면의 회원 id를 `x-jc-member` 헤더로 보낸다(`packages/types/src/member-header.ts`). 지금 로그인한 회원과 다르면 바꾸지 않고 409 `account_changed`. 헤더가 없으면 전과 같다 |
+| PATCH | `/me` | `{nickname?, avatarUrl?(https), locale?}`. MeDto의 `avatarUrl`은 저장한 주소 그대로(본인만 받는다), `avatarSrc`는 화면에 그릴 경로다(아래 "프로필 이미지"). 웹은 요청을 만든 화면의 회원 id를 `x-jc-member` 헤더로 보낸다(`packages/types/src/member-header.ts`). 지금 로그인한 회원과 다르면 바꾸지 않고 409 `account_changed`. 헤더가 없으면 전과 같다 |
 | GET | `/nickname-available?nickname=` | `{available}` |
 | POST | `/me/password` | `{currentPassword,newPassword}`(가입과 같은 비밀번호 규칙) → 다른 기기 세션과 남은 재설정 링크 폐기. 확인한 비밀번호가 그 사이 바뀌었으면 400 `invalid_credentials` |
 | GET | `/me/sessions` · DELETE `/me/sessions/:id` | 로그인 세션 목록과 폐기 |
@@ -200,6 +200,14 @@
 | GET | `/api/players/:id/card` | PlayerCardDto `{user, joinedMonth('YYYY-MM', 한국 시간), self, achievements, challenges, stats, privacy?}`. `achievements`는 `[{code, at}]`, 회원이 숨겼으면 `null`. `challenges`는 `{points, completed}`(도전과제 점수와 완료 수), 업적을 숨겼으면 함께 `null`. `stats`는 `{hands, vpip, pfr, wtsd, wsd, tournamentWins}`(비율은 `{n, of}` 표본과 함께, 핸드와 비율은 캐시 테이블 핸드만 셈), 회원이 켜지 않았으면 `null`(기본). 내 카드는 셋 다 늘 있고 `privacy`(공개 설정 4개)가 붙는다. 없는 회원·탈퇴·정지·테이블 봇·어느 쪽이든 차단한 사이는 모두 같은 404 `player_not_found`. 칩·이메일·핸드의 카드는 없다. 분당 120회 |
 | GET | `/api/players/:id/hud?scope=cash\|tournament` | PlayerHudDto `{bot, scope, stats}`. 좌석 카드 안의 테이블 HUD(`docs/SOCIAL.md` 5절). `scope`는 연 테이블의 종류(기본 `cash`, 그 밖의 값은 400). `stats`는 그 종류 테이블에서 최근 90일 중 가장 최근 1,000핸드의 `{hands, vpip, pfr, wtsd, wsd, counted, threeBet, foldTo3Bet, cbet, foldToCbet, aggression{bets, calls}}`(비율은 `{n, of}`, `/api/me/stats`와 같은 셈). 회원은 `showStats`를 켰거나 나 자신일 때만, 아니면 `null`. 테이블 봇은 늘 보이고 `bot: true`. 404는 카드와 같다(봇은 404가 아님). 칩·손익·핸드의 카드는 없다. 카드와 함께 분당 120회 |
 | GET | `/api/leaderboard` | `?season=YYYY-MM`(기본은 이번 달, 한국 시간). LeaderboardDto `{season, from, to, rows, ranked, me, hidden}`. `rows`는 상위 50명 `{rank, user, tournaments, wins, score}`, `me`는 내 줄(토너먼트가 3개 미만이면 `rank: null`, 리더보드 표시를 껐으면 `null`), `hidden`은 내가 표시를 껐는지. 형식이 틀리면 400 `invalid_season`. 분당 60회 |
+
+## 프로필 이미지 `/api/avatars` (로그인 필요)
+
+회원이 저장한 https 주소의 그림을 서버가 받아 와 사이트의 주소로 준다(`apps/api/src/routes/avatars.ts`, `apps/api/src/lib/avatar.ts`). 다른 회원에게 가는 REST 응답의 `avatarUrl`(프로필 카드, 친구, 게시판, 리더보드 등)과 내 `avatarSrc`는 이 경로다(`packages/types/src/avatar.ts`의 `avatarPath`).
+
+| 메서드 | 경로 | 설명 |
+|---|---|---|
+| GET | `/api/avatars/:userId?v=<표시>` | 그림 그대로. PNG·JPEG·GIF·WebP·AVIF, 5 MB와 2,500만 화소까지(SVG는 받지 않는다). `v`는 주소가 바뀌면 함께 바뀌는 짧은 표시다. 브라우저 보관은 `v`가 지금 주소의 것이면 1시간, 아니면 1분. 그림이 없거나 보여 줄 수 없으면 404 `not_found`이고 화면은 닉네임 앞 두 글자를 보여 준다. 서버는 받은 그림을 최대 하루, 받지 못한 결과를 최대 10분 보관하고, 본인이 요청하면 보관한 실패를 쓰지 않고 다시 받아 본다. 새로 받는 것은 회원당 60초에 600장(429). 한꺼번에 받는 그림이 많으면 `Retry-After: 5`와 함께 429 |
 
 ## 접속 상태 `/api/me/presence`, `/api/friends/presence` (로그인 필요)
 

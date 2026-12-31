@@ -27,6 +27,7 @@ export const MessageSendSchema = z.object({
 export interface AuthorDto {
   id: string;
   nickname: string;
+  /** As in PublicUserDto. */
   avatarUrl: string | null;
   /** Staff (admin or super admin). Kept for web builds older than `role`. */
   isAdmin: boolean;

@@ -5,11 +5,13 @@
  */
 import { resolve } from 'node:path';
 import { Client, PASSWORD, signupBody } from './client';
+import { startPictureHost } from './picture-host.mjs';
 import { startPushSink, type PushSink } from './push-sink';
 import { prepareState, root, startWorker, type RunningWorker } from './worker';
 
 let worker: RunningWorker | undefined;
 let sink: PushSink | undefined;
+let pictures: Awaited<ReturnType<typeof startPictureHost>> | undefined;
 
 export async function setup() {
   if (process.env.TEST_BASE_URL) return;
@@ -17,6 +19,8 @@ export async function setup() {
   await prepareState(state);
   sink = await startPushSink();
   process.env.TEST_PUSH_SINK = sink.url;
+  pictures = await startPictureHost();
+  process.env.TEST_PICTURE_HOST = pictures.url;
   // The realtime hubs check their sockets' sign-ins in D1 every 15 s here (every 5 min in production), as on the own
   // workers of integration/realtime.test.ts and admin-monitor-socket.test.ts, which see a sign-out whose revoke was lost
   // end its socket. Not shorter: the local runtime sends a hub's closes only once the hub has been idle for about 10 s,
@@ -45,4 +49,5 @@ export async function bootstrapAdmin(url: string) {
 export async function teardown() {
   await worker?.stop();
   await sink?.close();
+  await pictures?.close();
 }

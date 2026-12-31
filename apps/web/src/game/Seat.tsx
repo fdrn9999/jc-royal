@@ -6,6 +6,7 @@
 import type { NoteColor, SeatView } from '@jc/types';
 import { CrownIcon, cx, holeOrder, HourglassIcon, PauseIcon, PlayingCard, PlusIcon, WifiOffIcon } from '@jc/ui';
 import { memo, useEffect, useState, type CSSProperties, type ReactNode } from 'react';
+import { AvatarPicture } from '../components/AvatarPicture';
 import { BOT_LEVEL_LABEL, botLabel, MemberName } from '../components/MemberName';
 import { NoteMark, noteLabel } from '../components/NoteMark';
 import type { Amounts } from '../lib/amount';
@@ -487,7 +488,7 @@ function SeatPlace(p: SeatProps) {
                 away && 'opacity-45',
               )}
             >
-              {s.avatarUrl ? <img src={s.avatarUrl} alt="" className="size-full object-cover" referrerPolicy="no-referrer" /> : initials(s.nickname)}
+              <AvatarPicture src={s.avatarUrl}>{initials(s.nickname)}</AvatarPicture>
             </span>
             {!p.startCut && noteMark('absolute -bottom-1 -right-1')}
             {p.reaction && <ReactionBubble key={p.reaction.id} r={p.reaction} compact={compact} />}
