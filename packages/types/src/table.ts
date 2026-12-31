@@ -47,6 +47,7 @@ export interface SeatView {
   state: SeatState;
   userId?: string;
   nickname?: string;
+  /** The path their picture is shown from (avatarPath), not the address they saved. */
   avatarUrl?: string | null;
   /**
    * Staff only (see PublicRole): refreshed when the player connects and when an admin changes the role; left out when

@@ -1,7 +1,8 @@
 // Profile pictures: saved as an address, shown from our own (apps/api/src/routes/avatars.ts). The hosts they are on are
 // a local stand-in here (tests/support/picture-host.mjs), which answers by the first word of the address's last part.
 import { expect, type Locator, type Page } from '@playwright/test';
-import { signUp, test, uid } from './helpers';
+import { signUp, sitWith, test, uid } from './helpers';
+import { openRoom } from './showdown-helpers';
 
 const address = (kind: string) => `https://img.test/${uid(`${kind}-`)}`;
 
@@ -41,6 +42,30 @@ test('a saved picture is shown from our own address, to its member and to others
   await viewer.page.goto(`/players/${id}`);
   await expectPicture(viewer.page.locator('main'));
   expect(seen.flat()).toEqual([]);
+});
+
+test('at a table too, and a page shows no picture from anywhere else', async ({ browser }) => {
+  const [owner, viewer] = await Promise.all([signUp(browser), signUp(browser)]);
+  const seen = [owner.page, viewer.page].map(outsideRequests);
+  await owner.page.goto('/me?tab=account');
+  await savePicture(owner.page, address('ok'));
+  const table = await openRoom(owner.page);
+  await sitWith(owner.page, table, 500);
+  await viewer.page.goto(`/table/${table}`);
+  for (const p of [owner.page, viewer.page]) await expectPicture(p.getByTestId('seat-0'));
+  expect(seen.flat()).toEqual([]);
+
+  const refused = await viewer.page.evaluate(
+    (src) =>
+      new Promise<string>((ok) => {
+        document.addEventListener('securitypolicyviolation', (e) => ok(e.effectiveDirective), { once: true });
+        const img = new Image();
+        img.onload = () => ok('shown');
+        img.src = src;
+      }),
+    address('ok'),
+  );
+  expect(refused).toBe('img-src');
 });
 
 test('without a picture that can be shown there are initials, and My Page says what is needed', async ({ browser }) => {
