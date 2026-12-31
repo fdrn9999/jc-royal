@@ -59,6 +59,10 @@ export async function startPictureHost() {
         return void res.writeHead(200, picture).end('<!doctype html><title>not a picture</title>');
       case 'large':
         return void res.writeHead(200, picture).end(Buffer.alloc(5 * 1024 * 1024 + 1));
+      case 'back': // not there when first asked for
+        return void (asked.filter((a) => a.address === address).length > 1 ? res.writeHead(200, picture).end(png(160, crc32(last))) : res.writeHead(404).end());
+      case 'stuck': // begins, and never ends
+        return void res.writeHead(200, picture).write(png(160, 0).subarray(0, 40));
       case 'busy':
         return void res.writeHead(503).end();
       default:
@@ -70,6 +74,9 @@ export async function startPictureHost() {
   if (!at || typeof at === 'string') throw new Error('picture host did not start');
   return {
     url: `http://127.0.0.1:${at.port}/picture`,
-    close: () => new Promise((ok) => server.close(() => ok())),
+    close: () => new Promise((ok) => {
+      server.close(() => ok());
+      server.closeAllConnections();
+    }),
   };
 }

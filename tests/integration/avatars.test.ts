@@ -92,6 +92,15 @@ describe('profile pictures', () => {
     expect(await asked(address)).toHaveLength(times + 1);
   });
 
+  it('are not waited for longer than five seconds', async () => {
+    const { address, path } = await save('stuck');
+    const start = Date.now();
+    expect((await view(path, viewer)).status).toBe(404);
+    expect(Date.now() - start).toBeGreaterThan(4_000);
+    expect(Date.now() - start).toBeLessThan(12_000);
+    expect(await untilKept(address, path)).toBeLessThan(3);
+  });
+
   it('are for signed-in members only, and gone when the address is taken out', async () => {
     const { path } = await save('ok');
     expect((await view(path)).status).toBe(401);

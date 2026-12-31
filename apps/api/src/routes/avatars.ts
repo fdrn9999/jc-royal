@@ -3,7 +3,7 @@ import { avatarPath } from '@jc/types';
 import { Hono } from 'hono';
 import type { AppEnv, Env } from '../env';
 import { requireUserQuiet } from '../lib/auth';
-import { PictureCopies, pictureGetter, readPicture } from '../lib/avatar';
+import { hold, PictureCopies, pictureGetter, readPicture, release } from '../lib/avatar';
 import { fail } from '../lib/http';
 import { rateLimit } from '../lib/rate-limit';
 
@@ -27,13 +27,27 @@ avatarRoutes.get('/:userId', requireUserQuiet, async (c) => {
   // Its own member may have put it right since: they are not held to a failure that was kept.
   else if (!copy || viewer === userId) {
     await rateLimit(c, `avatar:${viewer}`, READS_PER_MINUTE, 60_000);
-    const read = await readPicture(address, [own.hostname, ...ownHosts(c.env)], pictureGetter(c.env));
-    if (read.result === 'busy') {
-      c.header('Retry-After', '5');
-      fail(429, 'rate_limited', 'too many pictures at once');
+    const held = hold(viewer);
+    let sending = false;
+    try {
+      const read = await readPicture(address, [own.hostname, ...ownHosts(c.env)], pictureGetter(c.env), held);
+      if (read.result === 'busy') {
+        c.header('Retry-After', '5');
+        fail(429, 'rate_limited', 'too many pictures at once');
+      }
+      if (read.result === 'picture') await copies.write(read);
+      // Sent from the copy, a slow viewer keeps nothing in our memory. A failure does not replace a picture that
+      // another request has read meanwhile.
+      const now = await copies.read();
+      if (now?.result === 'picture') picture = now;
+      else if (read.result === 'picture') {
+        picture = { type: read.type, body: read.bytes };
+        sending = true;
+      } else await copies.write(read);
+    } finally {
+      // Without a copy it is still in our memory while it is being sent: that place is given back by its time limit.
+      if (!sending) release(held);
     }
-    c.executionCtx.waitUntil(copies.write(read));
-    if (read.result === 'picture') picture = { type: read.type, body: read.bytes };
   }
   if (!picture) fail(404, 'not_found', 'picture not available');
 

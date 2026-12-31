@@ -57,18 +57,37 @@ test('without a picture that can be shown there are initials, and My Page says w
   await expect(page.getByTestId('avatar-failed')).toHaveCount(0);
 });
 
-test('a picture that failed is tried again after a minute', async ({ browser }) => {
+test('saving the same address again looks for the picture again', async ({ browser }) => {
+  const { page } = await signUp(browser);
+  await page.goto('/me?tab=account');
+  const url = address('back');
+  await savePicture(page, url);
+  await expect(page.getByTestId('avatar-failed')).toBeVisible();
+  await savePicture(page, url);
+  await expectPicture(page.getByTestId('me-header'));
+  await expect(page.getByTestId('avatar-failed')).toHaveCount(0);
+});
+
+test('a picture that failed is tried again, from a minute to a quarter of an hour later', async ({ browser }) => {
   const [owner, { page }] = await Promise.all([signUp(browser), signUp(browser)]);
   const saved = await owner.page.request.patch('/api/auth/me', { data: { avatarUrl: address('ok') }, headers: { origin: new URL(owner.page.url()).origin } });
   expect(saved.ok()).toBe(true);
   const { id } = await saved.json();
   let refused = 0;
-  await page.route('**/api/avatars/**', (r) => (refused++ ? r.continue() : r.fulfill({ status: 404, json: { error: 'not_found' } })));
+  await page.route('**/api/avatars/**', (r) => (refused < 4 ? (refused++, r.fulfill({ status: 404, json: { error: 'not_found' } })) : r.continue()));
   await page.clock.install();
   await page.goto(`/players/${id}`);
   const main = page.locator('main');
   await expect(main.getByText(owner.nickname.slice(0, 2).toUpperCase(), { exact: true }).first()).toBeVisible();
   await expect(main.locator('img')).toHaveCount(0);
-  await page.clock.fastForward('01:05');
+  // The server keeps a failure for up to ten minutes: the last try comes after that.
+  for (const [i, wait] of ['01:05', '02:05', '04:05'].entries()) {
+    await expect.poll(() => refused).toBe(i + 1);
+    await expect(main.locator('img')).toHaveCount(0);
+    await page.clock.fastForward(wait);
+  }
+  await expect.poll(() => refused).toBe(4);
+  await expect(main.locator('img')).toHaveCount(0);
+  await page.clock.fastForward('08:05');
   await expectPicture(main);
 });

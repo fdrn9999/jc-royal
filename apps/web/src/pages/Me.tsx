@@ -162,6 +162,7 @@ export function MePage() {
   const [avatarUrl, setAvatarUrl] = useState(me?.avatarUrl ?? '');
   // The picture (its path) that could not be shown above.
   const [unshown, setUnshown] = useState<string | null>(null);
+  const [saves, setSaves] = useState(0);
   const [profileMsg, setProfileMsg] = useState<Result | null>(null);
   const [pw, setPw] = useState({ current: '', next: '', confirm: '' });
   const [pwMsg, setPwMsg] = useState<Result | null>(null);
@@ -199,6 +200,7 @@ export function MePage() {
       if ((avatarUrl || null) !== me!.avatarUrl) body.avatarUrl = avatarUrl || null;
       const updated = await api<MeDto>('/api/auth/me', { method: 'PATCH', body, member: me!.id });
       setMe(updated);
+      setSaves((n) => n + 1);
       setProfileMsg({ ok: true, text: t('me.saved') });
     } catch (x) {
       setProfileMsg({ ok: false, text: err(x instanceof ApiError ? x.code : null) });
@@ -258,7 +260,7 @@ export function MePage() {
     <div className="flex flex-col gap-6">
       <div className="jc-panel flex flex-col items-center gap-4 p-5 text-center sm:flex-row sm:text-left" data-testid="me-header">
         <div className="grid size-20 shrink-0 place-items-center overflow-hidden rounded-full border-2 border-gold-500/50 bg-ink-700 text-2xl font-bold text-gold-300">
-          <AvatarPicture src={me.avatarSrc} onResult={(shown) => setUnshown(shown ? null : me.avatarSrc!)}>
+          <AvatarPicture key={saves} src={me.avatarSrc} onResult={(shown) => setUnshown(shown ? null : me.avatarSrc!)}>
             {me.nickname.slice(0, 2)}
           </AvatarPicture>
         </div>

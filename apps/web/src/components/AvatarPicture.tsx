@@ -18,9 +18,9 @@ export function AvatarPicture(p: Props) {
 function Picture({ src, children, lazy, onResult }: Props) {
   const [fails, setFails] = useState(0);
   const [hidden, setHidden] = useState(false);
-  // It may only have been unreachable for the moment: tried again after 1, 2 and 4 minutes, then left alone.
+  // It may only have been unreachable for the moment: tried again after 1, 2, 4 and 8 minutes, then left alone.
   useEffect(() => {
-    if (!hidden || fails > 3) return;
+    if (!hidden || fails > 4) return;
     const timer = setTimeout(() => setHidden(false), 30_000 * 2 ** fails);
     return () => clearTimeout(timer);
   }, [hidden, fails]);

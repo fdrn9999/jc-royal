@@ -139,12 +139,45 @@ describe('GET /api/avatars/:userId', () => {
     expect(outside).not.toHaveBeenCalled();
   });
 
+  it('answers from the copy it has just made', async () => {
+    const copied = png(41, 31);
+    const store = await caches.open('avatars-1');
+    vi.stubGlobal('caches', {
+      open: async () => ({ put: store.put, match: async (key: string) => (kept.has(key) ? new Response(copied as Uint8Array<ArrayBuffer>, kept.get(key)!.response) : undefined) }),
+    });
+    expect([...new Uint8Array(await (await get(path())).arrayBuffer())]).toEqual([...copied]);
+  });
+
+  it('does not lose a picture to a failure that comes in after it', async () => {
+    let refuse = () => {};
+    outside.mockImplementationOnce(() => new Promise((ok) => (refuse = () => ok(new Response(null, { status: 403 })))));
+    const late = get(path());
+    await vi.waitFor(() => expect(outside).toHaveBeenCalledTimes(1));
+    expect((await get(path(), 'third')).status).toBe(200);
+    refuse();
+    expect((await late).status).toBe(200);
+    expect([...kept.values()].map((k) => k.seconds)).toEqual([86_400]);
+  });
+
   it('works without the copies, and says so in the log without the address', async () => {
     const log = vi.spyOn(console, 'warn').mockImplementation(() => undefined);
     vi.stubGlobal('caches', { open: async () => Promise.reject(new Error(`no room for ${ADDRESS}`)) });
     expect((await get(path())).status).toBe(200);
     expect(log).toHaveBeenCalled();
     expect(JSON.stringify(log.mock.calls)).not.toContain('img.test');
+  });
+
+  it('asks a viewer to come back when too many of their pictures are still on the way', async () => {
+    vi.spyOn(console, 'warn').mockImplementation(() => undefined);
+    vi.stubGlobal('caches', { open: async () => Promise.reject(new Error('none')) });
+    outside.mockImplementation(async () => new Response(png(10, 10, 4 * 1024 * 1024) as Uint8Array<ArrayBuffer>));
+    expect((await get(path(), 'third')).status).toBe(200);
+    expect((await get(path(), 'third')).status).toBe(200);
+    const r = await get(path(), 'third');
+    expect(r.status).toBe(429);
+    expect(r.headers.get('retry-after')).toBe('5');
+    expect(r.headers.get('cache-control')).toBe('no-store');
+    expect((await get(path())).status).toBe(200);
   });
 
   it('stops asking for a viewer who asks for too many new pictures', async () => {

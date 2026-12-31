@@ -2,7 +2,7 @@
 const text = (s: string) => [...s].map((ch) => ch.charCodeAt(0));
 const be = (n: number, size: number) => Array.from({ length: size }, (_, i) => (n / 256 ** (size - 1 - i)) & 255);
 const le = (n: number, size: number) => be(n, size).reverse();
-const box = (type: string, ...body: number[][]) => {
+export const box = (type: string, ...body: number[][]) => {
   const bytes = body.flat();
   return [...be(bytes.length + 8, 4), ...text(type), ...bytes];
 };

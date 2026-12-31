@@ -11,8 +11,9 @@ const MAX_PIXELS = 25_000_000;
 const MAX_REDIRECTS = 3;
 /** For the whole of it: every redirect, the headers and the bytes. */
 const READ_MS = 5_000;
-/** All requests of one isolate share its memory: how much of outside pictures they may hold together. */
+/** All requests of one isolate share its memory: how much of outside pictures they may hold together, and one viewer's. */
 const MAX_HELD_BYTES = 24 * 1024 * 1024;
+const MAX_VIEWER_BYTES = 2 * MAX_PICTURE_BYTES;
 
 export interface PictureInfo {
   type: 'image/png' | 'image/jpeg' | 'image/gif' | 'image/webp' | 'image/avif';
@@ -73,31 +74,39 @@ function jpegSize(view: DataView, found: Found) {
     if (view.getUint8(at) !== 0xff) return null;
     const marker = view.getUint8(at + 1);
     if (marker === 0xff) at += 1;
+    // No length behind these: a decoder goes on right after them. No ordinary file has one before its size.
+    else if (marker < 0xc0 || (marker >= 0xd0 && marker <= 0xd9)) return null;
     else if (marker >= 0xc0 && marker <= 0xcf && marker !== 0xc4 && marker !== 0xc8 && marker !== 0xcc) return found('image/jpeg', view.getUint16(at + 7), view.getUint16(at + 5));
     else at += 2 + view.getUint16(at + 2);
   }
 }
 
+/** Boxes at the top of a file: an ordinary one has three or four. */
+const MAX_BOXES = 16;
+
 /** A still AVIF: the largest size named in its `meta` box (tiles and transparency have their own beside the picture's). */
 function avifSize(view: DataView, ascii: (at: number, size: number) => string, found: Found) {
   const brands = ascii(8, Math.min(view.getUint32(0), 256) - 8);
   if (!brands.includes('avif') || brands.startsWith('avis')) return null;
-  for (let at = 0; ; ) {
-    const size = view.getUint32(at);
-    if (size < 8) return null;
-    if (ascii(at + 4, 4) !== 'meta') {
-      at += size;
-      continue;
+  let width = 0;
+  let height = 0;
+  for (let at = 0, boxes = 0; at < view.byteLength; boxes++) {
+    let size = view.getUint32(at);
+    if (size === 0) size = view.byteLength - at; // up to the end of the file
+    else if (size === 1) size = view.getUint32(at + 8) * 2 ** 32 + view.getUint32(at + 12);
+    const type = ascii(at + 4, 4);
+    // `moov` holds a moving picture, with a size of its own that is not the one read here.
+    if (size < 8 || boxes === MAX_BOXES || type === 'moov') return null;
+    if (type === 'meta') {
+      for (let i = at + 8; i < at + size - 15; i++) {
+        if (view.getUint32(i) !== 0x69737065) continue; // 'ispe'
+        width = Math.max(width, view.getUint32(i + 8));
+        height = Math.max(height, view.getUint32(i + 12));
+      }
     }
-    let width = 0;
-    let height = 0;
-    for (let i = at + 8; i < at + size - 15; i++) {
-      if (view.getUint32(i) !== 0x69737065) continue; // 'ispe'
-      width = Math.max(width, view.getUint32(i + 8));
-      height = Math.max(height, view.getUint32(i + 12));
-    }
-    return found('image/avif', width, height);
+    at += size;
   }
+  return found('image/avif', width, height);
 }
 
 /** The address as a URL if a picture may be read from it: a public host's name, https, nothing of our own. */
@@ -119,15 +128,32 @@ export const addressAllowed = (address: string, ownHosts: string[]) => targetOf(
 export type ReadResult = { result: 'picture'; type: string; bytes: Uint8Array<ArrayBuffer> } | { result: 'lasting' | 'passing' } | { result: 'busy' };
 export type Get = (url: string, init: RequestInit) => Promise<Response>;
 
-/** What the requests of this isolate hold right now. `until`: a request cut off by its caller never says it is done. */
-const holding = new Set<{ bytes: number; until: number }>();
-function heldBytes(): number {
-  let sum = 0;
+/** What one request holds of a picture. `until`: a request cut off by its caller never says it is done. */
+export interface Held {
+  viewer: string;
+  bytes: number;
+  until: number;
+}
+const holding = new Set<Held>();
+/** From before a picture is read until it is with the copies. */
+export function hold(viewer: string): Held {
+  const held = { viewer, bytes: 0, until: Date.now() + READ_MS + 5_000 };
+  holding.add(held);
+  return held;
+}
+export const release = (held: Held) => holding.delete(held);
+
+function noRoom(viewer: string): boolean {
+  let all = 0;
+  let own = 0;
   for (const h of holding) {
     if (h.until < Date.now()) holding.delete(h);
-    else sum += h.bytes;
+    else {
+      all += h.bytes;
+      if (h.viewer === viewer) own += h.bytes;
+    }
   }
-  return sum;
+  return all > MAX_HELD_BYTES || own > MAX_VIEWER_BYTES;
 }
 
 /**
@@ -143,10 +169,8 @@ const HEADERS = {
 };
 
 /** Reads the picture at a member's address, checking every address on the way to it. */
-export async function readPicture(address: string, ownHosts: string[], get: Get): Promise<ReadResult> {
+export async function readPicture(address: string, ownHosts: string[], get: Get, held: Held): Promise<ReadResult> {
   const signal = AbortSignal.timeout(READ_MS);
-  const held = { bytes: 0, until: Date.now() + READ_MS + 1_000 };
-  holding.add(held);
   try {
     let next = address;
     for (let hop = 0; hop <= MAX_REDIRECTS; hop++) {
@@ -170,21 +194,20 @@ export async function readPicture(address: string, ownHosts: string[], get: Get)
   } catch {
     // Not reached, cut off or too slow: the host's side, and what it says about it is of no use to anybody here.
     return { result: 'passing' };
-  } finally {
-    holding.delete(held);
   }
 }
 
-async function readBody(body: ReadableStream<Uint8Array>, announced: number, held: { bytes: number }): Promise<ReadResult> {
+async function readBody(body: ReadableStream<Uint8Array>, announced: number, held: Held): Promise<ReadResult> {
   const reader = body.getReader();
   const chunks: Uint8Array[] = [];
+  held.bytes = 0;
   let tooLarge = announced > MAX_PICTURE_BYTES;
   while (!tooLarge) {
     const { done, value } = await reader.read();
     if (done) break;
     held.bytes += value.length;
     tooLarge = held.bytes > MAX_PICTURE_BYTES;
-    if (!tooLarge && heldBytes() > MAX_HELD_BYTES) {
+    if (!tooLarge && noRoom(held.viewer)) {
       await reader.cancel();
       return { result: 'busy' };
     }
