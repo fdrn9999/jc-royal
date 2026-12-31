@@ -374,7 +374,7 @@ export const ROUTE_RULES: Record<string, RouteRule> = {
   'POST /service/notices/:id/end': r('notices', 'service.notice.end', { target: 'notice' }),
   'DELETE /service/notices/:id': r('notices', 'service.notice.delete', { target: 'notice' }),
   'GET /service/maintenance': r('maintenance', 'maintenance.list'),
-  // Every administrator, so whoever is on duty can stop the service in an emergency; the password is asked again.
+  // The switch, not super administrators only, so whoever is on duty can stop the service in an emergency; the password is asked again.
   'POST /service/maintenance': r('maintenance', 'maintenance.schedule', { reauth }),
   'PATCH /service/maintenance/:id': r('maintenance', 'maintenance.update', { reauth, target: 'maintenance' }),
   'POST /service/maintenance/:id/stop': r('maintenance', 'maintenance.stop', { reauth, target: 'maintenance' }),

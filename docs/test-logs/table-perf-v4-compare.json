@@ -1,0 +1,3997 @@
+{
+ "note": "테이블 화면의 렌더링 비교(docs/V4_PERFORMANCE_REPORT.md 6.1). tests/perf/table-perf.mjs를 같은 PC에서 전(ff1c33d)과 후(5e9ae0c)에 세 번씩 돌린 값에서 옮긴 것. base-2의 첫 시도는 로컬 wrangler의 마이그레이션 적용이 \"bad port\"로 실패해 값이 없었고 다시 돌렸다.",
+ "order": [
+  "base-1",
+  "new-1",
+  "new-2",
+  "base-2",
+  "new-3",
+  "base-3"
+ ],
+ "runs": {
+  "base-1": {
+   "when": "2026-12-30T07:42:28.366Z",
+   "commit": "ff1c33d",
+   "dirty": false,
+   "chrome": "159.0.8154.113",
+   "cpu": "AMD Ryzen 7 6800HS with Radeon Graphics          ×16",
+   "note": "Chrome emulation on one PC (headless), not phones. phone = 390×844 DPR 3, 4× CPU throttling; slowphone = 375×667 DPR 2, 6×.",
+   "results": [
+    {
+     "table": "e2e-nine",
+     "seats": 9,
+     "profile": "phone",
+     "cpuThrottle": 4,
+     "play": {
+      "seconds": 30.2,
+      "frames": {
+       "n": 1685,
+       "fps": 55.9,
+       "p50": 17.7,
+       "p95": 18.4,
+       "p99": 19,
+       "max": 89.9,
+       "over34": 12,
+       "over50": 2,
+       "over100": 0
+      },
+      "longTasks": {
+       "n": 1,
+       "totalMs": 106,
+       "max": 106,
+       "p95": 106
+      },
+      "commits": {
+       "n": 65,
+       "perSec": 2.2,
+       "renderedMean": 33.4,
+       "renderedP95": 79,
+       "renderedMax": 120,
+       "renderedPerSec": 72
+      },
+      "browser": {
+       "layouts": 91,
+       "layoutsPerSec": 3,
+       "styleRecalcs": 1699,
+       "styleRecalcsPerSec": 56.3,
+       "layoutMs": 241.6,
+       "styleMs": 1849.2,
+       "scriptMs": 680.7,
+       "taskMs": 5614.3,
+       "mainThreadBusy": "18.6%",
+       "heapMB": [
+        6.1,
+        7.2
+       ],
+       "nodes": [
+        657,
+        657
+       ],
+       "listeners": [
+        278,
+        277
+       ]
+      }
+     },
+     "panel": {
+      "seconds": 4.7,
+      "frames": {
+       "n": 264,
+       "fps": 56.2,
+       "p50": 17.8,
+       "p95": 18.5,
+       "p99": 19,
+       "max": 19.2,
+       "over34": 0,
+       "over50": 0,
+       "over100": 0
+      },
+      "longTasks": {
+       "n": 0,
+       "totalMs": 0,
+       "max": null,
+       "p95": null
+      },
+      "commits": {
+       "n": 26,
+       "perSec": 5.5,
+       "renderedMean": 5,
+       "renderedP95": 12,
+       "renderedMax": 12,
+       "renderedPerSec": 27.9
+      },
+      "browser": {
+       "layouts": 11,
+       "layoutsPerSec": 2.3,
+       "styleRecalcs": 286,
+       "styleRecalcsPerSec": 61,
+       "layoutMs": 15.6,
+       "styleMs": 217.5,
+       "scriptMs": 115,
+       "taskMs": 912.9,
+       "mainThreadBusy": "19.5%",
+       "heapMB": [
+        7.2,
+        7.3
+       ],
+       "nodes": [
+        657,
+        665
+       ],
+       "listeners": [
+        264,
+        262
+       ]
+      }
+     },
+     "errors": 0
+    },
+    {
+     "table": "e2e-nine",
+     "seats": 9,
+     "profile": "slowphone",
+     "cpuThrottle": 6,
+     "play": {
+      "seconds": 30.2,
+      "frames": {
+       "n": 1618,
+       "fps": 53.6,
+       "p50": 17.9,
+       "p95": 18.8,
+       "p99": 36,
+       "max": 123.2,
+       "over34": 41,
+       "over50": 12,
+       "over100": 3
+      },
+      "longTasks": {
+       "n": 9,
+       "totalMs": 684,
+       "max": 95,
+       "p95": 95
+      },
+      "commits": {
+       "n": 51,
+       "perSec": 1.7,
+       "renderedMean": 39.1,
+       "renderedP95": 81,
+       "renderedMax": 120,
+       "renderedPerSec": 66
+      },
+      "browser": {
+       "layouts": 96,
+       "layoutsPerSec": 3.2,
+       "styleRecalcs": 1617,
+       "styleRecalcsPerSec": 53.6,
+       "layoutMs": 507.3,
+       "styleMs": 2248.2,
+       "scriptMs": 853.5,
+       "taskMs": 7722.4,
+       "mainThreadBusy": "25.6%",
+       "heapMB": [
+        6,
+        6.9
+       ],
+       "nodes": [
+        593,
+        694
+       ],
+       "listeners": [
+        248,
+        277
+       ]
+      }
+     },
+     "panel": {
+      "seconds": 5.1,
+      "frames": {
+       "n": 273,
+       "fps": 53.5,
+       "p50": 17.8,
+       "p95": 18.8,
+       "p99": 52.7,
+       "max": 105.9,
+       "over34": 8,
+       "over50": 3,
+       "over100": 1
+      },
+      "longTasks": {
+       "n": 1,
+       "totalMs": 100,
+       "max": 100,
+       "p95": 100
+      },
+      "commits": {
+       "n": 27,
+       "perSec": 5.3,
+       "renderedMean": 4.9,
+       "renderedP95": 12,
+       "renderedMax": 12,
+       "renderedPerSec": 25.8
+      },
+      "browser": {
+       "layouts": 11,
+       "layoutsPerSec": 2.2,
+       "styleRecalcs": 295,
+       "styleRecalcsPerSec": 58,
+       "layoutMs": 26.9,
+       "styleMs": 361.9,
+       "scriptMs": 237.2,
+       "taskMs": 1686.2,
+       "mainThreadBusy": "33.2%",
+       "heapMB": [
+        7,
+        7.1
+       ],
+       "nodes": [
+        694,
+        704
+       ],
+       "listeners": [
+        277,
+        274
+       ]
+      }
+     },
+     "errors": 0
+    },
+    {
+     "table": "e2e-nine",
+     "seats": 9,
+     "profile": "desktop",
+     "cpuThrottle": 1,
+     "play": {
+      "seconds": 30.5,
+      "frames": {
+       "n": 1727,
+       "fps": 56.6,
+       "p50": 17.6,
+       "p95": 18.3,
+       "p99": 18.8,
+       "max": 52.9,
+       "over34": 1,
+       "over50": 1,
+       "over100": 0
+      },
+      "longTasks": {
+       "n": 0,
+       "totalMs": 0,
+       "max": null,
+       "p95": null
+      },
+      "commits": {
+       "n": 69,
+       "perSec": 2.3,
+       "renderedMean": 35.2,
+       "renderedP95": 78,
+       "renderedMax": 120,
+       "renderedPerSec": 79.7
+      },
+      "browser": {
+       "layouts": 92,
+       "layoutsPerSec": 3,
+       "styleRecalcs": 1740,
+       "styleRecalcsPerSec": 57.1,
+       "layoutMs": 52,
+       "styleMs": 385.4,
+       "scriptMs": 149.7,
+       "taskMs": 1216.3,
+       "mainThreadBusy": "4%",
+       "heapMB": [
+        6,
+        7.1
+       ],
+       "nodes": [
+        623,
+        631
+       ],
+       "listeners": [
+        256,
+        250
+       ]
+      }
+     },
+     "panel": {
+      "seconds": 4.5,
+      "frames": {
+       "n": 254,
+       "fps": 56.8,
+       "p50": 17.6,
+       "p95": 18.3,
+       "p99": 18.9,
+       "max": 19.4,
+       "over34": 0,
+       "over50": 0,
+       "over100": 0
+      },
+      "longTasks": {
+       "n": 0,
+       "totalMs": 0,
+       "max": null,
+       "p95": null
+      },
+      "commits": {
+       "n": 21,
+       "perSec": 4.7,
+       "renderedMean": 4.8,
+       "renderedP95": 10,
+       "renderedMax": 10,
+       "renderedPerSec": 22.6
+      },
+      "browser": {
+       "layouts": 11,
+       "layoutsPerSec": 2.5,
+       "styleRecalcs": 280,
+       "styleRecalcsPerSec": 62.7,
+       "layoutMs": 2.7,
+       "styleMs": 48.9,
+       "scriptMs": 22.7,
+       "taskMs": 211.5,
+       "mainThreadBusy": "4.7%",
+       "heapMB": [
+        7.1,
+        7.2
+       ],
+       "nodes": [
+        698,
+        706
+       ],
+       "listeners": [
+        285,
+        281
+       ]
+      }
+     },
+     "errors": 0
+    },
+    {
+     "table": "e2e-sound",
+     "seats": 2,
+     "profile": "phone",
+     "cpuThrottle": 4,
+     "play": {
+      "seconds": 30,
+      "frames": {
+       "n": 1674,
+       "fps": 55.8,
+       "p50": 17.8,
+       "p95": 18.6,
+       "p99": 19.2,
+       "max": 53.5,
+       "over34": 10,
+       "over50": 3,
+       "over100": 0
+      },
+      "longTasks": {
+       "n": 1,
+       "totalMs": 73,
+       "max": 73,
+       "p95": 73
+      },
+      "commits": {
+       "n": 101,
+       "perSec": 3.4,
+       "renderedMean": 34,
+       "renderedP95": 70,
+       "renderedMax": 72,
+       "renderedPerSec": 114.3
+      },
+      "browser": {
+       "layouts": 293,
+       "layoutsPerSec": 9.8,
+       "styleRecalcs": 1717,
+       "styleRecalcsPerSec": 57.2,
+       "layoutMs": 300.5,
+       "styleMs": 2473.8,
+       "scriptMs": 846,
+       "taskMs": 6280.3,
+       "mainThreadBusy": "20.9%",
+       "heapMB": [
+        5.9,
+        7.1
+       ],
+       "nodes": [
+        422,
+        394
+       ],
+       "listeners": [
+        247,
+        243
+       ]
+      }
+     },
+     "panel": {
+      "seconds": 4.6,
+      "frames": {
+       "n": 261,
+       "fps": 56.2,
+       "p50": 17.8,
+       "p95": 18.5,
+       "p99": 18.8,
+       "max": 19,
+       "over34": 0,
+       "over50": 0,
+       "over100": 0
+      },
+      "longTasks": {
+       "n": 0,
+       "totalMs": 0,
+       "max": null,
+       "p95": null
+      },
+      "commits": {
+       "n": 26,
+       "perSec": 5.6,
+       "renderedMean": 5.5,
+       "renderedP95": 13,
+       "renderedMax": 13,
+       "renderedPerSec": 30.8
+      },
+      "browser": {
+       "layouts": 11,
+       "layoutsPerSec": 2.4,
+       "styleRecalcs": 283,
+       "styleRecalcsPerSec": 60.9,
+       "layoutMs": 18.2,
+       "styleMs": 173.9,
+       "scriptMs": 106,
+       "taskMs": 824.8,
+       "mainThreadBusy": "17.8%",
+       "heapMB": [
+        7.2,
+        7.1
+       ],
+       "nodes": [
+        423,
+        431
+       ],
+       "listeners": [
+        249,
+        244
+       ]
+      }
+     },
+     "errors": 0
+    },
+    {
+     "table": "e2e-sound",
+     "seats": 2,
+     "profile": "slowphone",
+     "cpuThrottle": 6,
+     "play": {
+      "seconds": 30.2,
+      "frames": {
+       "n": 1635,
+       "fps": 54.2,
+       "p50": 17.8,
+       "p95": 18.5,
+       "p99": 35.8,
+       "max": 179,
+       "over34": 35,
+       "over50": 11,
+       "over100": 2
+      },
+      "longTasks": {
+       "n": 8,
+       "totalMs": 621,
+       "max": 175,
+       "p95": 175
+      },
+      "commits": {
+       "n": 100,
+       "perSec": 3.3,
+       "renderedMean": 35.5,
+       "renderedP95": 70,
+       "renderedMax": 72,
+       "renderedPerSec": 117.6
+      },
+      "browser": {
+       "layouts": 244,
+       "layoutsPerSec": 8.1,
+       "styleRecalcs": 1687,
+       "styleRecalcsPerSec": 55.9,
+       "layoutMs": 481.1,
+       "styleMs": 3637,
+       "scriptMs": 1364.9,
+       "taskMs": 9778.8,
+       "mainThreadBusy": "32.4%",
+       "heapMB": [
+        5.7,
+        7.1
+       ],
+       "nodes": [
+        388,
+        418
+       ],
+       "listeners": [
+        239,
+        245
+       ]
+      }
+     },
+     "panel": {
+      "seconds": 4.8,
+      "frames": {
+       "n": 270,
+       "fps": 54.8,
+       "p50": 17.8,
+       "p95": 18.5,
+       "p99": 34.7,
+       "max": 88.1,
+       "over34": 3,
+       "over50": 2,
+       "over100": 0
+      },
+      "longTasks": {
+       "n": 1,
+       "totalMs": 51,
+       "max": 51,
+       "p95": 51
+      },
+      "commits": {
+       "n": 26,
+       "perSec": 5.4,
+       "renderedMean": 5.5,
+       "renderedP95": 13,
+       "renderedMax": 13,
+       "renderedPerSec": 29.6
+      },
+      "browser": {
+       "layouts": 11,
+       "layoutsPerSec": 2.3,
+       "styleRecalcs": 293,
+       "styleRecalcsPerSec": 60.6,
+       "layoutMs": 31.3,
+       "styleMs": 281.4,
+       "scriptMs": 171.5,
+       "taskMs": 1337.7,
+       "mainThreadBusy": "27.7%",
+       "heapMB": [
+        7.2,
+        7.1
+       ],
+       "nodes": [
+        423,
+        431
+       ],
+       "listeners": [
+        248,
+        244
+       ]
+      }
+     },
+     "errors": 0
+    },
+    {
+     "table": "e2e-sound",
+     "seats": 2,
+     "profile": "desktop",
+     "cpuThrottle": 1,
+     "play": {
+      "seconds": 30.6,
+      "frames": {
+       "n": 1736,
+       "fps": 56.7,
+       "p50": 17.6,
+       "p95": 18.3,
+       "p99": 18.7,
+       "max": 19.4,
+       "over34": 0,
+       "over50": 0,
+       "over100": 0
+      },
+      "longTasks": {
+       "n": 0,
+       "totalMs": 0,
+       "max": null,
+       "p95": null
+      },
+      "commits": {
+       "n": 121,
+       "perSec": 4,
+       "renderedMean": 32.1,
+       "renderedP95": 70,
+       "renderedMax": 72,
+       "renderedPerSec": 126.8
+      },
+      "browser": {
+       "layouts": 293,
+       "layoutsPerSec": 9.6,
+       "styleRecalcs": 1797,
+       "styleRecalcsPerSec": 58.7,
+       "layoutMs": 57.8,
+       "styleMs": 609.2,
+       "scriptMs": 206.2,
+       "taskMs": 1511,
+       "mainThreadBusy": "4.9%",
+       "heapMB": [
+        5.7,
+        7.2
+       ],
+       "nodes": [
+        388,
+        395
+       ],
+       "listeners": [
+        239,
+        245
+       ]
+      }
+     },
+     "panel": {
+      "seconds": 4.5,
+      "frames": {
+       "n": 255,
+       "fps": 56.7,
+       "p50": 17.6,
+       "p95": 18.3,
+       "p99": 18.7,
+       "max": 19.2,
+       "over34": 0,
+       "over50": 0,
+       "over100": 0
+      },
+      "longTasks": {
+       "n": 0,
+       "totalMs": 0,
+       "max": null,
+       "p95": null
+      },
+      "commits": {
+       "n": 21,
+       "perSec": 4.7,
+       "renderedMean": 5.4,
+       "renderedP95": 11,
+       "renderedMax": 11,
+       "renderedPerSec": 25.2
+      },
+      "browser": {
+       "layouts": 11,
+       "layoutsPerSec": 2.5,
+       "styleRecalcs": 281,
+       "styleRecalcsPerSec": 62.6,
+       "layoutMs": 2.5,
+       "styleMs": 41.8,
+       "scriptMs": 22.1,
+       "taskMs": 184.8,
+       "mainThreadBusy": "4.1%",
+       "heapMB": [
+        7.2,
+        7.1
+       ],
+       "nodes": [
+        422,
+        430
+       ],
+       "listeners": [
+        248,
+        244
+       ]
+      }
+     },
+     "errors": 0
+    }
+   ]
+  },
+  "new-1": {
+   "when": "2026-12-30T07:47:41.811Z",
+   "commit": "5e9ae0c",
+   "dirty": false,
+   "chrome": "159.0.8154.113",
+   "cpu": "AMD Ryzen 7 6800HS with Radeon Graphics          ×16",
+   "note": "Chrome emulation on one PC (headless), not phones. phone = 390×844 DPR 3, 4× CPU throttling; slowphone = 375×667 DPR 2, 6×.",
+   "results": [
+    {
+     "table": "e2e-nine",
+     "seats": 9,
+     "profile": "phone",
+     "cpuThrottle": 4,
+     "play": {
+      "seconds": 30.6,
+      "frames": {
+       "n": 1646,
+       "fps": 53.6,
+       "p50": 17.7,
+       "p95": 18.4,
+       "p99": 52.8,
+       "max": 178.3,
+       "over34": 45,
+       "over50": 19,
+       "over100": 2
+      },
+      "longTasks": {
+       "n": 8,
+       "totalMs": 622,
+       "max": 184,
+       "p95": 184
+      },
+      "commits": {
+       "n": 79,
+       "perSec": 2.6,
+       "renderedMean": 34.7,
+       "renderedP95": 79,
+       "renderedMax": 120,
+       "renderedPerSec": 89.6
+      },
+      "browser": {
+       "layouts": 83,
+       "layoutsPerSec": 2.7,
+       "styleRecalcs": 1660,
+       "styleRecalcsPerSec": 54.3,
+       "layoutMs": 355.5,
+       "styleMs": 2486.1,
+       "scriptMs": 1015.1,
+       "taskMs": 7490.8,
+       "mainThreadBusy": "24.5%",
+       "heapMB": [
+        6.2,
+        7.4
+       ],
+       "nodes": [
+        656,
+        678
+       ],
+       "listeners": [
+        279,
+        271
+       ]
+      }
+     },
+     "panel": {
+      "seconds": 4.8,
+      "frames": {
+       "n": 266,
+       "fps": 55.8,
+       "p50": 17.8,
+       "p95": 18.5,
+       "p99": 19.2,
+       "max": 36.1,
+       "over34": 2,
+       "over50": 0,
+       "over100": 0
+      },
+      "longTasks": {
+       "n": 0,
+       "totalMs": 0,
+       "max": null,
+       "p95": null
+      },
+      "commits": {
+       "n": 27,
+       "perSec": 5.7,
+       "renderedMean": 4.9,
+       "renderedP95": 12,
+       "renderedMax": 12,
+       "renderedPerSec": 27.5
+      },
+      "browser": {
+       "layouts": 11,
+       "layoutsPerSec": 2.3,
+       "styleRecalcs": 288,
+       "styleRecalcsPerSec": 60.4,
+       "layoutMs": 19.1,
+       "styleMs": 258,
+       "scriptMs": 124.3,
+       "taskMs": 1036.4,
+       "mainThreadBusy": "21.7%",
+       "heapMB": [
+        7.5,
+        7.5
+       ],
+       "nodes": [
+        680,
+        688
+       ],
+       "listeners": [
+        274,
+        272
+       ]
+      }
+     },
+     "errors": 0
+    },
+    {
+     "table": "e2e-nine",
+     "seats": 9,
+     "profile": "slowphone",
+     "cpuThrottle": 6,
+     "play": {
+      "seconds": 30.1,
+      "frames": {
+       "n": 1584,
+       "fps": 52.5,
+       "p50": 17.9,
+       "p95": 18.3,
+       "p99": 54,
+       "max": 178.1,
+       "over34": 45,
+       "over50": 27,
+       "over100": 7
+      },
+      "longTasks": {
+       "n": 16,
+       "totalMs": 1348,
+       "max": 132,
+       "p95": 132
+      },
+      "commits": {
+       "n": 53,
+       "perSec": 1.8,
+       "renderedMean": 41.4,
+       "renderedP95": 82,
+       "renderedMax": 120,
+       "renderedPerSec": 72.7
+      },
+      "browser": {
+       "layouts": 88,
+       "layoutsPerSec": 2.9,
+       "styleRecalcs": 1574,
+       "styleRecalcsPerSec": 52.2,
+       "layoutMs": 535.6,
+       "styleMs": 2879.8,
+       "scriptMs": 1112.4,
+       "taskMs": 9658.8,
+       "mainThreadBusy": "32%",
+       "heapMB": [
+        6.1,
+        7
+       ],
+       "nodes": [
+        607,
+        654
+       ],
+       "listeners": [
+        253,
+        279
+       ]
+      }
+     },
+     "panel": {
+      "seconds": 5.4,
+      "frames": {
+       "n": 276,
+       "fps": 51.1,
+       "p50": 17.7,
+       "p95": 18.5,
+       "p99": 53.7,
+       "max": 194.4,
+       "over34": 12,
+       "over50": 8,
+       "over100": 1
+      },
+      "longTasks": {
+       "n": 5,
+       "totalMs": 420,
+       "max": 185,
+       "p95": 185
+      },
+      "commits": {
+       "n": 27,
+       "perSec": 5,
+       "renderedMean": 4.9,
+       "renderedP95": 12,
+       "renderedMax": 12,
+       "renderedPerSec": 24.6
+      },
+      "browser": {
+       "layouts": 12,
+       "layoutsPerSec": 2.2,
+       "styleRecalcs": 297,
+       "styleRecalcsPerSec": 55.2,
+       "layoutMs": 35.2,
+       "styleMs": 486.1,
+       "scriptMs": 305.3,
+       "taskMs": 2234.2,
+       "mainThreadBusy": "41.6%",
+       "heapMB": [
+        7.1,
+        7.2
+       ],
+       "nodes": [
+        672,
+        682
+       ],
+       "listeners": [
+        275,
+        272
+       ]
+      }
+     },
+     "errors": 0
+    },
+    {
+     "table": "e2e-nine",
+     "seats": 9,
+     "profile": "desktop",
+     "cpuThrottle": 1,
+     "play": {
+      "seconds": 30.5,
+      "frames": {
+       "n": 1729,
+       "fps": 56.7,
+       "p50": 17.6,
+       "p95": 18.3,
+       "p99": 18.8,
+       "max": 19.3,
+       "over34": 0,
+       "over50": 0,
+       "over100": 0
+      },
+      "longTasks": {
+       "n": 0,
+       "totalMs": 0,
+       "max": null,
+       "p95": null
+      },
+      "commits": {
+       "n": 85,
+       "perSec": 2.8,
+       "renderedMean": 37,
+       "renderedP95": 76,
+       "renderedMax": 120,
+       "renderedPerSec": 103.2
+      },
+      "browser": {
+       "layouts": 179,
+       "layoutsPerSec": 5.9,
+       "styleRecalcs": 1734,
+       "styleRecalcsPerSec": 56.9,
+       "layoutMs": 69.2,
+       "styleMs": 554.1,
+       "scriptMs": 180.4,
+       "taskMs": 1533.6,
+       "mainThreadBusy": "5%",
+       "heapMB": [
+        6,
+        7.3
+       ],
+       "nodes": [
+        601,
+        712
+       ],
+       "listeners": [
+        254,
+        269
+       ]
+      }
+     },
+     "panel": {
+      "seconds": 4.5,
+      "frames": {
+       "n": 258,
+       "fps": 56.9,
+       "p50": 17.5,
+       "p95": 18.3,
+       "p99": 18.7,
+       "max": 19.1,
+       "over34": 0,
+       "over50": 0,
+       "over100": 0
+      },
+      "longTasks": {
+       "n": 0,
+       "totalMs": 0,
+       "max": null,
+       "p95": null
+      },
+      "commits": {
+       "n": 21,
+       "perSec": 4.6,
+       "renderedMean": 4.8,
+       "renderedP95": 10,
+       "renderedMax": 10,
+       "renderedPerSec": 22.4
+      },
+      "browser": {
+       "layouts": 11,
+       "layoutsPerSec": 2.4,
+       "styleRecalcs": 284,
+       "styleRecalcsPerSec": 62.8,
+       "layoutMs": 2.9,
+       "styleMs": 48.6,
+       "scriptMs": 22.1,
+       "taskMs": 207.5,
+       "mainThreadBusy": "4.6%",
+       "heapMB": [
+        7.3,
+        7.3
+       ],
+       "nodes": [
+        691,
+        699
+       ],
+       "listeners": [
+        287,
+        283
+       ]
+      }
+     },
+     "errors": 0
+    },
+    {
+     "table": "e2e-sound",
+     "seats": 2,
+     "profile": "phone",
+     "cpuThrottle": 4,
+     "play": {
+      "seconds": 30.3,
+      "frames": {
+       "n": 1691,
+       "fps": 55.7,
+       "p50": 17.8,
+       "p95": 18.6,
+       "p99": 19.2,
+       "max": 52.8,
+       "over34": 12,
+       "over50": 2,
+       "over100": 0
+      },
+      "longTasks": {
+       "n": 1,
+       "totalMs": 71,
+       "max": 71,
+       "p95": 71
+      },
+      "commits": {
+       "n": 96,
+       "perSec": 3.2,
+       "renderedMean": 36.3,
+       "renderedP95": 73,
+       "renderedMax": 76,
+       "renderedPerSec": 115
+      },
+      "browser": {
+       "layouts": 246,
+       "layoutsPerSec": 8.1,
+       "styleRecalcs": 1767,
+       "styleRecalcsPerSec": 58.2,
+       "layoutMs": 341.9,
+       "styleMs": 2226.7,
+       "scriptMs": 882.8,
+       "taskMs": 6284.3,
+       "mainThreadBusy": "20.7%",
+       "heapMB": [
+        5.9,
+        7.3
+       ],
+       "nodes": [
+        421,
+        385
+       ],
+       "listeners": [
+        248,
+        246
+       ]
+      }
+     },
+     "panel": {
+      "seconds": 4.7,
+      "frames": {
+       "n": 261,
+       "fps": 56.1,
+       "p50": 17.8,
+       "p95": 18.5,
+       "p99": 18.8,
+       "max": 19,
+       "over34": 0,
+       "over50": 0,
+       "over100": 0
+      },
+      "longTasks": {
+       "n": 0,
+       "totalMs": 0,
+       "max": null,
+       "p95": null
+      },
+      "commits": {
+       "n": 26,
+       "perSec": 5.6,
+       "renderedMean": 5.5,
+       "renderedP95": 13,
+       "renderedMax": 13,
+       "renderedPerSec": 30.7
+      },
+      "browser": {
+       "layouts": 11,
+       "layoutsPerSec": 2.4,
+       "styleRecalcs": 283,
+       "styleRecalcsPerSec": 60.8,
+       "layoutMs": 15.7,
+       "styleMs": 204.5,
+       "scriptMs": 105.7,
+       "taskMs": 872.6,
+       "mainThreadBusy": "18.7%",
+       "heapMB": [
+        7.4,
+        7.3
+       ],
+       "nodes": [
+        423,
+        431
+       ],
+       "listeners": [
+        249,
+        247
+       ]
+      }
+     },
+     "errors": 0
+    },
+    {
+     "table": "e2e-sound",
+     "seats": 2,
+     "profile": "slowphone",
+     "cpuThrottle": 6,
+     "play": {
+      "seconds": 30.6,
+      "frames": {
+       "n": 1656,
+       "fps": 54.1,
+       "p50": 17.8,
+       "p95": 18.7,
+       "p99": 35.6,
+       "max": 124.3,
+       "over34": 35,
+       "over50": 12,
+       "over100": 3
+      },
+      "longTasks": {
+       "n": 8,
+       "totalMs": 619,
+       "max": 142,
+       "p95": 142
+      },
+      "commits": {
+       "n": 89,
+       "perSec": 2.9,
+       "renderedMean": 35.9,
+       "renderedP95": 71,
+       "renderedMax": 72,
+       "renderedPerSec": 104.6
+      },
+      "browser": {
+       "layouts": 230,
+       "layoutsPerSec": 7.5,
+       "styleRecalcs": 1710,
+       "styleRecalcsPerSec": 55.9,
+       "layoutMs": 485.3,
+       "styleMs": 3522.7,
+       "scriptMs": 1247,
+       "taskMs": 9204.5,
+       "mainThreadBusy": "30.1%",
+       "heapMB": [
+        5.8,
+        7.1
+       ],
+       "nodes": [
+        387,
+        386
+       ],
+       "listeners": [
+        240,
+        244
+       ]
+      }
+     },
+     "panel": {
+      "seconds": 4.8,
+      "frames": {
+       "n": 270,
+       "fps": 55.8,
+       "p50": 17.7,
+       "p95": 18.6,
+       "p99": 19,
+       "max": 52.5,
+       "over34": 1,
+       "over50": 1,
+       "over100": 0
+      },
+      "longTasks": {
+       "n": 0,
+       "totalMs": 0,
+       "max": null,
+       "p95": null
+      },
+      "commits": {
+       "n": 26,
+       "perSec": 5.4,
+       "renderedMean": 5.5,
+       "renderedP95": 13,
+       "renderedMax": 13,
+       "renderedPerSec": 29.5
+      },
+      "browser": {
+       "layouts": 11,
+       "layoutsPerSec": 2.3,
+       "styleRecalcs": 292,
+       "styleRecalcsPerSec": 60.3,
+       "layoutMs": 27.3,
+       "styleMs": 274.9,
+       "scriptMs": 179.7,
+       "taskMs": 1306.9,
+       "mainThreadBusy": "27%",
+       "heapMB": [
+        7.2,
+        7.2
+       ],
+       "nodes": [
+        422,
+        430
+       ],
+       "listeners": [
+        250,
+        245
+       ]
+      }
+     },
+     "errors": 0
+    },
+    {
+     "table": "e2e-sound",
+     "seats": 2,
+     "profile": "desktop",
+     "cpuThrottle": 1,
+     "play": {
+      "seconds": 30.1,
+      "frames": {
+       "n": 1705,
+       "fps": 56.7,
+       "p50": 17.6,
+       "p95": 18.4,
+       "p99": 18.9,
+       "max": 19.6,
+       "over34": 0,
+       "over50": 0,
+       "over100": 0
+      },
+      "longTasks": {
+       "n": 0,
+       "totalMs": 0,
+       "max": null,
+       "p95": null
+      },
+      "commits": {
+       "n": 107,
+       "perSec": 3.6,
+       "renderedMean": 35.2,
+       "renderedP95": 71,
+       "renderedMax": 72,
+       "renderedPerSec": 125.3
+      },
+      "browser": {
+       "layouts": 251,
+       "layoutsPerSec": 8.3,
+       "styleRecalcs": 1769,
+       "styleRecalcsPerSec": 58.8,
+       "layoutMs": 57,
+       "styleMs": 534.4,
+       "scriptMs": 198.7,
+       "taskMs": 1412.9,
+       "mainThreadBusy": "4.7%",
+       "heapMB": [
+        5.8,
+        7.2
+       ],
+       "nodes": [
+        387,
+        382
+       ],
+       "listeners": [
+        240,
+        248
+       ]
+      }
+     },
+     "panel": {
+      "seconds": 4.5,
+      "frames": {
+       "n": 252,
+       "fps": 56.6,
+       "p50": 17.6,
+       "p95": 18.3,
+       "p99": 18.7,
+       "max": 19.3,
+       "over34": 0,
+       "over50": 0,
+       "over100": 0
+      },
+      "longTasks": {
+       "n": 0,
+       "totalMs": 0,
+       "max": null,
+       "p95": null
+      },
+      "commits": {
+       "n": 21,
+       "perSec": 4.7,
+       "renderedMean": 5.4,
+       "renderedP95": 11,
+       "renderedMax": 11,
+       "renderedPerSec": 25.4
+      },
+      "browser": {
+       "layouts": 11,
+       "layoutsPerSec": 2.5,
+       "styleRecalcs": 278,
+       "styleRecalcsPerSec": 62.4,
+       "layoutMs": 2.7,
+       "styleMs": 39.9,
+       "scriptMs": 20.5,
+       "taskMs": 179.5,
+       "mainThreadBusy": "4%",
+       "heapMB": [
+        7.3,
+        7.2
+       ],
+       "nodes": [
+        418,
+        426
+       ],
+       "listeners": [
+        249,
+        245
+       ]
+      }
+     },
+     "errors": 0
+    }
+   ]
+  },
+  "new-2": {
+   "when": "2026-12-30T07:52:59.527Z",
+   "commit": "5e9ae0c",
+   "dirty": false,
+   "chrome": "159.0.8154.113",
+   "cpu": "AMD Ryzen 7 6800HS with Radeon Graphics          ×16",
+   "note": "Chrome emulation on one PC (headless), not phones. phone = 390×844 DPR 3, 4× CPU throttling; slowphone = 375×667 DPR 2, 6×.",
+   "results": [
+    {
+     "table": "e2e-nine",
+     "seats": 9,
+     "profile": "phone",
+     "cpuThrottle": 4,
+     "play": {
+      "seconds": 30.4,
+      "frames": {
+       "n": 1679,
+       "fps": 55.1,
+       "p50": 17.8,
+       "p95": 18.5,
+       "p99": 34.9,
+       "max": 158.7,
+       "over34": 18,
+       "over50": 6,
+       "over100": 1
+      },
+      "longTasks": {
+       "n": 3,
+       "totalMs": 224,
+       "max": 105,
+       "p95": 105
+      },
+      "commits": {
+       "n": 73,
+       "perSec": 2.4,
+       "renderedMean": 38.4,
+       "renderedP95": 77,
+       "renderedMax": 120,
+       "renderedPerSec": 92.3
+      },
+      "browser": {
+       "layouts": 136,
+       "layoutsPerSec": 4.5,
+       "styleRecalcs": 1684,
+       "styleRecalcsPerSec": 55.5,
+       "layoutMs": 291.2,
+       "styleMs": 2188,
+       "scriptMs": 758.6,
+       "taskMs": 6114.3,
+       "mainThreadBusy": "20.1%",
+       "heapMB": [
+        5.9,
+        7.3
+       ],
+       "nodes": [
+        663,
+        665
+       ],
+       "listeners": [
+        284,
+        284
+       ]
+      }
+     },
+     "panel": {
+      "seconds": 4.7,
+      "frames": {
+       "n": 264,
+       "fps": 56.2,
+       "p50": 17.6,
+       "p95": 18.1,
+       "p99": 18.7,
+       "max": 36.1,
+       "over34": 1,
+       "over50": 0,
+       "over100": 0
+      },
+      "longTasks": {
+       "n": 0,
+       "totalMs": 0,
+       "max": null,
+       "p95": null
+      },
+      "commits": {
+       "n": 27,
+       "perSec": 5.8,
+       "renderedMean": 4.9,
+       "renderedP95": 12,
+       "renderedMax": 12,
+       "renderedPerSec": 27.9
+      },
+      "browser": {
+       "layouts": 11,
+       "layoutsPerSec": 2.3,
+       "styleRecalcs": 285,
+       "styleRecalcsPerSec": 60.7,
+       "layoutMs": 16.6,
+       "styleMs": 242.2,
+       "scriptMs": 115.9,
+       "taskMs": 930.6,
+       "mainThreadBusy": "19.8%",
+       "heapMB": [
+        7.4,
+        7.4
+       ],
+       "nodes": [
+        680,
+        688
+       ],
+       "listeners": [
+        274,
+        272
+       ]
+      }
+     },
+     "errors": 0
+    },
+    {
+     "table": "e2e-nine",
+     "seats": 9,
+     "profile": "slowphone",
+     "cpuThrottle": 6,
+     "play": {
+      "seconds": 30.4,
+      "frames": {
+       "n": 1627,
+       "fps": 53.5,
+       "p50": 17.8,
+       "p95": 18.7,
+       "p99": 36.5,
+       "max": 125,
+       "over34": 43,
+       "over50": 16,
+       "over100": 4
+      },
+      "longTasks": {
+       "n": 9,
+       "totalMs": 724,
+       "max": 115,
+       "p95": 115
+      },
+      "commits": {
+       "n": 60,
+       "perSec": 2,
+       "renderedMean": 35.4,
+       "renderedP95": 86,
+       "renderedMax": 120,
+       "renderedPerSec": 69.8
+      },
+      "browser": {
+       "layouts": 74,
+       "layoutsPerSec": 2.4,
+       "styleRecalcs": 1634,
+       "styleRecalcsPerSec": 53.7,
+       "layoutMs": 433.1,
+       "styleMs": 2426.7,
+       "scriptMs": 993.6,
+       "taskMs": 8139.1,
+       "mainThreadBusy": "26.8%",
+       "heapMB": [
+        6.1,
+        7.3
+       ],
+       "nodes": [
+        607,
+        653
+       ],
+       "listeners": [
+        253,
+        267
+       ]
+      }
+     },
+     "panel": {
+      "seconds": 5.4,
+      "frames": {
+       "n": 280,
+       "fps": 50.2,
+       "p50": 17.7,
+       "p95": 18.5,
+       "p99": 123.2,
+       "max": 231,
+       "over34": 7,
+       "over50": 7,
+       "over100": 3
+      },
+      "longTasks": {
+       "n": 5,
+       "totalMs": 552,
+       "max": 226,
+       "p95": 226
+      },
+      "commits": {
+       "n": 27,
+       "perSec": 5,
+       "renderedMean": 4.9,
+       "renderedP95": 12,
+       "renderedMax": 12,
+       "renderedPerSec": 24.2
+      },
+      "browser": {
+       "layouts": 12,
+       "layoutsPerSec": 2.2,
+       "styleRecalcs": 302,
+       "styleRecalcsPerSec": 55.4,
+       "layoutMs": 48.9,
+       "styleMs": 663.5,
+       "scriptMs": 279.1,
+       "taskMs": 2379.2,
+       "mainThreadBusy": "43.7%",
+       "heapMB": [
+        7.4,
+        7.4
+       ],
+       "nodes": [
+        683,
+        691
+       ],
+       "listeners": [
+        281,
+        278
+       ]
+      }
+     },
+     "errors": 0
+    },
+    {
+     "table": "e2e-nine",
+     "seats": 9,
+     "profile": "desktop",
+     "cpuThrottle": 1,
+     "play": {
+      "seconds": 30.5,
+      "frames": {
+       "n": 1727,
+       "fps": 56.6,
+       "p50": 17.6,
+       "p95": 18.3,
+       "p99": 18.7,
+       "max": 19.2,
+       "over34": 0,
+       "over50": 0,
+       "over100": 0
+      },
+      "longTasks": {
+       "n": 0,
+       "totalMs": 0,
+       "max": null,
+       "p95": null
+      },
+      "commits": {
+       "n": 64,
+       "perSec": 2.1,
+       "renderedMean": 40.2,
+       "renderedP95": 82,
+       "renderedMax": 120,
+       "renderedPerSec": 84.3
+      },
+      "browser": {
+       "layouts": 117,
+       "layoutsPerSec": 3.8,
+       "styleRecalcs": 1734,
+       "styleRecalcsPerSec": 56.8,
+       "layoutMs": 69.5,
+       "styleMs": 437.8,
+       "scriptMs": 156.8,
+       "taskMs": 1362.5,
+       "mainThreadBusy": "4.5%",
+       "heapMB": [
+        6.1,
+        7.1
+       ],
+       "nodes": [
+        625,
+        616
+       ],
+       "listeners": [
+        263,
+        261
+       ]
+      }
+     },
+     "panel": {
+      "seconds": 4.5,
+      "frames": {
+       "n": 254,
+       "fps": 56.6,
+       "p50": 17.7,
+       "p95": 18.3,
+       "p99": 18.6,
+       "max": 19.1,
+       "over34": 0,
+       "over50": 0,
+       "over100": 0
+      },
+      "longTasks": {
+       "n": 0,
+       "totalMs": 0,
+       "max": null,
+       "p95": null
+      },
+      "commits": {
+       "n": 22,
+       "perSec": 4.9,
+       "renderedMean": 4.8,
+       "renderedP95": 10,
+       "renderedMax": 10,
+       "renderedPerSec": 23.6
+      },
+      "browser": {
+       "layouts": 11,
+       "layoutsPerSec": 2.5,
+       "styleRecalcs": 281,
+       "styleRecalcsPerSec": 62.6,
+       "layoutMs": 3.2,
+       "styleMs": 72.1,
+       "scriptMs": 24,
+       "taskMs": 256.2,
+       "mainThreadBusy": "5.7%",
+       "heapMB": [
+        7.3,
+        7.3
+       ],
+       "nodes": [
+        700,
+        708
+       ],
+       "listeners": [
+        291,
+        289
+       ]
+      }
+     },
+     "errors": 0
+    },
+    {
+     "table": "e2e-sound",
+     "seats": 2,
+     "profile": "phone",
+     "cpuThrottle": 4,
+     "play": {
+      "seconds": 30.2,
+      "frames": {
+       "n": 1686,
+       "fps": 55.8,
+       "p50": 17.8,
+       "p95": 18.6,
+       "p99": 19.2,
+       "max": 53.9,
+       "over34": 10,
+       "over50": 2,
+       "over100": 0
+      },
+      "longTasks": {
+       "n": 2,
+       "totalMs": 124,
+       "max": 69,
+       "p95": 69
+      },
+      "commits": {
+       "n": 101,
+       "perSec": 3.3,
+       "renderedMean": 35.5,
+       "renderedP95": 71,
+       "renderedMax": 72,
+       "renderedPerSec": 118.6
+      },
+      "browser": {
+       "layouts": 298,
+       "layoutsPerSec": 9.9,
+       "styleRecalcs": 1731,
+       "styleRecalcsPerSec": 57.2,
+       "layoutMs": 323.2,
+       "styleMs": 2574.1,
+       "scriptMs": 867.5,
+       "taskMs": 6518.7,
+       "mainThreadBusy": "21.6%",
+       "heapMB": [
+        5.9,
+        7.3
+       ],
+       "nodes": [
+        421,
+        393
+       ],
+       "listeners": [
+        248,
+        244
+       ]
+      }
+     },
+     "panel": {
+      "seconds": 4.7,
+      "frames": {
+       "n": 263,
+       "fps": 56.2,
+       "p50": 17.7,
+       "p95": 18.5,
+       "p99": 18.8,
+       "max": 18.9,
+       "over34": 0,
+       "over50": 0,
+       "over100": 0
+      },
+      "longTasks": {
+       "n": 0,
+       "totalMs": 0,
+       "max": null,
+       "p95": null
+      },
+      "commits": {
+       "n": 26,
+       "perSec": 5.6,
+       "renderedMean": 5.5,
+       "renderedP95": 13,
+       "renderedMax": 13,
+       "renderedPerSec": 30.6
+      },
+      "browser": {
+       "layouts": 11,
+       "layoutsPerSec": 2.4,
+       "styleRecalcs": 285,
+       "styleRecalcsPerSec": 61,
+       "layoutMs": 19.3,
+       "styleMs": 167.5,
+       "scriptMs": 108.5,
+       "taskMs": 812,
+       "mainThreadBusy": "17.4%",
+       "heapMB": [
+        7.3,
+        7.3
+       ],
+       "nodes": [
+        422,
+        430
+       ],
+       "listeners": [
+        249,
+        245
+       ]
+      }
+     },
+     "errors": 0
+    },
+    {
+     "table": "e2e-sound",
+     "seats": 2,
+     "profile": "slowphone",
+     "cpuThrottle": 6,
+     "play": {
+      "seconds": 30.4,
+      "frames": {
+       "n": 1638,
+       "fps": 53.8,
+       "p50": 17.8,
+       "p95": 18.7,
+       "p99": 36,
+       "max": 196.3,
+       "over34": 39,
+       "over50": 13,
+       "over100": 2
+      },
+      "longTasks": {
+       "n": 7,
+       "totalMs": 593,
+       "max": 187,
+       "p95": 187
+      },
+      "commits": {
+       "n": 88,
+       "perSec": 2.9,
+       "renderedMean": 35.7,
+       "renderedP95": 73,
+       "renderedMax": 76,
+       "renderedPerSec": 103.4
+      },
+      "browser": {
+       "layouts": 224,
+       "layoutsPerSec": 7.4,
+       "styleRecalcs": 1710,
+       "styleRecalcsPerSec": 56.2,
+       "layoutMs": 560.1,
+       "styleMs": 3240.9,
+       "scriptMs": 1317.2,
+       "taskMs": 9395.1,
+       "mainThreadBusy": "30.9%",
+       "heapMB": [
+        5.8,
+        7.3
+       ],
+       "nodes": [
+        387,
+        393
+       ],
+       "listeners": [
+        240,
+        244
+       ]
+      }
+     },
+     "panel": {
+      "seconds": 4.9,
+      "frames": {
+       "n": 272,
+       "fps": 55.1,
+       "p50": 17.7,
+       "p95": 18.5,
+       "p99": 19,
+       "max": 88.6,
+       "over34": 2,
+       "over50": 2,
+       "over100": 0
+      },
+      "longTasks": {
+       "n": 1,
+       "totalMs": 59,
+       "max": 59,
+       "p95": 59
+      },
+      "commits": {
+       "n": 27,
+       "perSec": 5.6,
+       "renderedMean": 5.3,
+       "renderedP95": 13,
+       "renderedMax": 13,
+       "renderedPerSec": 29.5
+      },
+      "browser": {
+       "layouts": 11,
+       "layoutsPerSec": 2.3,
+       "styleRecalcs": 294,
+       "styleRecalcsPerSec": 60.6,
+       "layoutMs": 33.6,
+       "styleMs": 274.6,
+       "scriptMs": 170,
+       "taskMs": 1324.1,
+       "mainThreadBusy": "27.3%",
+       "heapMB": [
+        7.3,
+        7.2
+       ],
+       "nodes": [
+        422,
+        430
+       ],
+       "listeners": [
+        248,
+        245
+       ]
+      }
+     },
+     "errors": 0
+    },
+    {
+     "table": "e2e-sound",
+     "seats": 2,
+     "profile": "desktop",
+     "cpuThrottle": 1,
+     "play": {
+      "seconds": 30.1,
+      "frames": {
+       "n": 1706,
+       "fps": 56.7,
+       "p50": 17.6,
+       "p95": 18.3,
+       "p99": 18.8,
+       "max": 19.3,
+       "over34": 0,
+       "over50": 0,
+       "over100": 0
+      },
+      "longTasks": {
+       "n": 0,
+       "totalMs": 0,
+       "max": null,
+       "p95": null
+      },
+      "commits": {
+       "n": 105,
+       "perSec": 3.5,
+       "renderedMean": 34.9,
+       "renderedP95": 70,
+       "renderedMax": 72,
+       "renderedPerSec": 121.7
+      },
+      "browser": {
+       "layouts": 248,
+       "layoutsPerSec": 8.2,
+       "styleRecalcs": 1758,
+       "styleRecalcsPerSec": 58.5,
+       "layoutMs": 61.1,
+       "styleMs": 531.5,
+       "scriptMs": 196.9,
+       "taskMs": 1404.8,
+       "mainThreadBusy": "4.7%",
+       "heapMB": [
+        5.8,
+        7.3
+       ],
+       "nodes": [
+        387,
+        409
+       ],
+       "listeners": [
+        240,
+        244
+       ]
+      }
+     },
+     "panel": {
+      "seconds": 4.5,
+      "frames": {
+       "n": 254,
+       "fps": 56.6,
+       "p50": 17.7,
+       "p95": 18.3,
+       "p99": 18.7,
+       "max": 19.2,
+       "over34": 0,
+       "over50": 0,
+       "over100": 0
+      },
+      "longTasks": {
+       "n": 0,
+       "totalMs": 0,
+       "max": null,
+       "p95": null
+      },
+      "commits": {
+       "n": 20,
+       "perSec": 4.5,
+       "renderedMean": 5.6,
+       "renderedP95": 11,
+       "renderedMax": 11,
+       "renderedPerSec": 24.9
+      },
+      "browser": {
+       "layouts": 10,
+       "layoutsPerSec": 2.2,
+       "styleRecalcs": 280,
+       "styleRecalcsPerSec": 62.3,
+       "layoutMs": 2.4,
+       "styleMs": 51.6,
+       "scriptMs": 20.8,
+       "taskMs": 198.5,
+       "mainThreadBusy": "4.4%",
+       "heapMB": [
+        7.3,
+        7.2
+       ],
+       "nodes": [
+        422,
+        430
+       ],
+       "listeners": [
+        249,
+        247
+       ]
+      }
+     },
+     "errors": 0
+    }
+   ]
+  },
+  "base-2": {
+   "when": "2026-12-30T07:59:27.619Z",
+   "commit": "ff1c33d",
+   "dirty": false,
+   "chrome": "159.0.8154.113",
+   "cpu": "AMD Ryzen 7 6800HS with Radeon Graphics          ×16",
+   "note": "Chrome emulation on one PC (headless), not phones. phone = 390×844 DPR 3, 4× CPU throttling; slowphone = 375×667 DPR 2, 6×.",
+   "results": [
+    {
+     "table": "e2e-nine",
+     "seats": 9,
+     "profile": "phone",
+     "cpuThrottle": 4,
+     "play": {
+      "seconds": 30.4,
+      "frames": {
+       "n": 1683,
+       "fps": 55.3,
+       "p50": 17.9,
+       "p95": 18.6,
+       "p99": 19.3,
+       "max": 160.3,
+       "over34": 13,
+       "over50": 4,
+       "over100": 1
+      },
+      "longTasks": {
+       "n": 2,
+       "totalMs": 150,
+       "max": 100,
+       "p95": 100
+      },
+      "commits": {
+       "n": 80,
+       "perSec": 2.6,
+       "renderedMean": 32.1,
+       "renderedP95": 74,
+       "renderedMax": 122,
+       "renderedPerSec": 84.5
+      },
+      "browser": {
+       "layouts": 102,
+       "layoutsPerSec": 3.4,
+       "styleRecalcs": 1699,
+       "styleRecalcsPerSec": 56,
+       "layoutMs": 251.6,
+       "styleMs": 1822.9,
+       "scriptMs": 731.2,
+       "taskMs": 5566,
+       "mainThreadBusy": "18.3%",
+       "heapMB": [
+        6.1,
+        7.2
+       ],
+       "nodes": [
+        655,
+        642
+       ],
+       "listeners": [
+        278,
+        260
+       ]
+      }
+     },
+     "panel": {
+      "seconds": 4.7,
+      "frames": {
+       "n": 263,
+       "fps": 55.8,
+       "p50": 17.9,
+       "p95": 18.6,
+       "p99": 19.3,
+       "max": 36.3,
+       "over34": 1,
+       "over50": 0,
+       "over100": 0
+      },
+      "longTasks": {
+       "n": 0,
+       "totalMs": 0,
+       "max": null,
+       "p95": null
+      },
+      "commits": {
+       "n": 26,
+       "perSec": 5.5,
+       "renderedMean": 5,
+       "renderedP95": 12,
+       "renderedMax": 12,
+       "renderedPerSec": 27.8
+      },
+      "browser": {
+       "layouts": 11,
+       "layoutsPerSec": 2.3,
+       "styleRecalcs": 285,
+       "styleRecalcsPerSec": 60.6,
+       "layoutMs": 16.2,
+       "styleMs": 238.7,
+       "scriptMs": 113.9,
+       "taskMs": 928.4,
+       "mainThreadBusy": "19.7%",
+       "heapMB": [
+        7.4,
+        7.4
+       ],
+       "nodes": [
+        681,
+        689
+       ],
+       "listeners": [
+        275,
+        271
+       ]
+      }
+     },
+     "errors": 0
+    },
+    {
+     "table": "e2e-nine",
+     "seats": 9,
+     "profile": "slowphone",
+     "cpuThrottle": 6,
+     "play": {
+      "seconds": 30.6,
+      "frames": {
+       "n": 1639,
+       "fps": 53.5,
+       "p50": 17.9,
+       "p95": 18.9,
+       "p99": 35.9,
+       "max": 124.2,
+       "over34": 49,
+       "over50": 13,
+       "over100": 3
+      },
+      "longTasks": {
+       "n": 8,
+       "totalMs": 619,
+       "max": 104,
+       "p95": 104
+      },
+      "commits": {
+       "n": 76,
+       "perSec": 2.5,
+       "renderedMean": 36.8,
+       "renderedP95": 71,
+       "renderedMax": 120,
+       "renderedPerSec": 91.3
+      },
+      "browser": {
+       "layouts": 112,
+       "layoutsPerSec": 3.7,
+       "styleRecalcs": 1651,
+       "styleRecalcsPerSec": 53.9,
+       "layoutMs": 391.9,
+       "styleMs": 3012.5,
+       "scriptMs": 1075,
+       "taskMs": 8553,
+       "mainThreadBusy": "27.9%",
+       "heapMB": [
+        6.2,
+        7.3
+       ],
+       "nodes": [
+        627,
+        611
+       ],
+       "listeners": [
+        246,
+        249
+       ]
+      }
+     },
+     "panel": {
+      "seconds": 4.9,
+      "frames": {
+       "n": 270,
+       "fps": 54.7,
+       "p50": 17.9,
+       "p95": 18.8,
+       "p99": 35.3,
+       "max": 51.9,
+       "over34": 6,
+       "over50": 1,
+       "over100": 0
+      },
+      "longTasks": {
+       "n": 1,
+       "totalMs": 55,
+       "max": 55,
+       "p95": 55
+      },
+      "commits": {
+       "n": 26,
+       "perSec": 5.3,
+       "renderedMean": 5,
+       "renderedP95": 12,
+       "renderedMax": 12,
+       "renderedPerSec": 26.5
+      },
+      "browser": {
+       "layouts": 11,
+       "layoutsPerSec": 2.2,
+       "styleRecalcs": 293,
+       "styleRecalcsPerSec": 59.3,
+       "layoutMs": 25.3,
+       "styleMs": 339.7,
+       "scriptMs": 170.3,
+       "taskMs": 1420.3,
+       "mainThreadBusy": "28.7%",
+       "heapMB": [
+        7.4,
+        7.4
+       ],
+       "nodes": [
+        693,
+        701
+       ],
+       "listeners": [
+        286,
+        282
+       ]
+      }
+     },
+     "errors": 0
+    },
+    {
+     "table": "e2e-nine",
+     "seats": 9,
+     "profile": "desktop",
+     "cpuThrottle": 1,
+     "play": {
+      "seconds": 30.6,
+      "frames": {
+       "n": 1729,
+       "fps": 56.6,
+       "p50": 17.6,
+       "p95": 18.4,
+       "p99": 18.9,
+       "max": 35.3,
+       "over34": 1,
+       "over50": 0,
+       "over100": 0
+      },
+      "longTasks": {
+       "n": 0,
+       "totalMs": 0,
+       "max": null,
+       "p95": null
+      },
+      "commits": {
+       "n": 77,
+       "perSec": 2.5,
+       "renderedMean": 33.1,
+       "renderedP95": 76,
+       "renderedMax": 125,
+       "renderedPerSec": 83.5
+      },
+      "browser": {
+       "layouts": 101,
+       "layoutsPerSec": 3.3,
+       "styleRecalcs": 1750,
+       "styleRecalcsPerSec": 57.3,
+       "layoutMs": 51,
+       "styleMs": 400.7,
+       "scriptMs": 156.8,
+       "taskMs": 1233.5,
+       "mainThreadBusy": "4%",
+       "heapMB": [
+        6,
+        7.1
+       ],
+       "nodes": [
+        620,
+        670
+       ],
+       "listeners": [
+        263,
+        269
+       ]
+      }
+     },
+     "panel": {
+      "seconds": 4.5,
+      "frames": {
+       "n": 256,
+       "fps": 56.8,
+       "p50": 17.6,
+       "p95": 18.4,
+       "p99": 19,
+       "max": 19.3,
+       "over34": 0,
+       "over50": 0,
+       "over100": 0
+      },
+      "longTasks": {
+       "n": 0,
+       "totalMs": 0,
+       "max": null,
+       "p95": null
+      },
+      "commits": {
+       "n": 20,
+       "perSec": 4.4,
+       "renderedMean": 5.6,
+       "renderedP95": 11,
+       "renderedMax": 11,
+       "renderedPerSec": 24.9
+      },
+      "browser": {
+       "layouts": 10,
+       "layoutsPerSec": 2.2,
+       "styleRecalcs": 282,
+       "styleRecalcsPerSec": 62.6,
+       "layoutMs": 2.8,
+       "styleMs": 50.1,
+       "scriptMs": 21.9,
+       "taskMs": 209.6,
+       "mainThreadBusy": "4.7%",
+       "heapMB": [
+        7.3,
+        7.2
+       ],
+       "nodes": [
+        652,
+        660
+       ],
+       "listeners": [
+        258,
+        255
+       ]
+      }
+     },
+     "errors": 0
+    },
+    {
+     "table": "e2e-sound",
+     "seats": 2,
+     "profile": "phone",
+     "cpuThrottle": 4,
+     "play": {
+      "seconds": 30.3,
+      "frames": {
+       "n": 1693,
+       "fps": 55.9,
+       "p50": 17.8,
+       "p95": 18.5,
+       "p99": 18.9,
+       "max": 53.1,
+       "over34": 7,
+       "over50": 2,
+       "over100": 0
+      },
+      "longTasks": {
+       "n": 1,
+       "totalMs": 68,
+       "max": 68,
+       "p95": 68
+      },
+      "commits": {
+       "n": 104,
+       "perSec": 3.4,
+       "renderedMean": 34.3,
+       "renderedP95": 70,
+       "renderedMax": 72,
+       "renderedPerSec": 118
+      },
+      "browser": {
+       "layouts": 298,
+       "layoutsPerSec": 9.8,
+       "styleRecalcs": 1741,
+       "styleRecalcsPerSec": 57.5,
+       "layoutMs": 313.5,
+       "styleMs": 2593.7,
+       "scriptMs": 870.3,
+       "taskMs": 6578.2,
+       "mainThreadBusy": "21.7%",
+       "heapMB": [
+        5.9,
+        7.2
+       ],
+       "nodes": [
+        422,
+        394
+       ],
+       "listeners": [
+        247,
+        243
+       ]
+      }
+     },
+     "panel": {
+      "seconds": 4.7,
+      "frames": {
+       "n": 262,
+       "fps": 56.1,
+       "p50": 17.8,
+       "p95": 18.6,
+       "p99": 18.8,
+       "max": 19.4,
+       "over34": 0,
+       "over50": 0,
+       "over100": 0
+      },
+      "longTasks": {
+       "n": 0,
+       "totalMs": 0,
+       "max": null,
+       "p95": null
+      },
+      "commits": {
+       "n": 26,
+       "perSec": 5.6,
+       "renderedMean": 5.5,
+       "renderedP95": 13,
+       "renderedMax": 13,
+       "renderedPerSec": 30.6
+      },
+      "browser": {
+       "layouts": 11,
+       "layoutsPerSec": 2.4,
+       "styleRecalcs": 284,
+       "styleRecalcsPerSec": 60.7,
+       "layoutMs": 17.2,
+       "styleMs": 174.6,
+       "scriptMs": 110.7,
+       "taskMs": 815.3,
+       "mainThreadBusy": "17.4%",
+       "heapMB": [
+        7.2,
+        7.2
+       ],
+       "nodes": [
+        423,
+        431
+       ],
+       "listeners": [
+        249,
+        244
+       ]
+      }
+     },
+     "errors": 0
+    },
+    {
+     "table": "e2e-sound",
+     "seats": 2,
+     "profile": "slowphone",
+     "cpuThrottle": 6,
+     "play": {
+      "seconds": 30.1,
+      "frames": {
+       "n": 1639,
+       "fps": 54.3,
+       "p50": 17.8,
+       "p95": 18.6,
+       "p99": 36,
+       "max": 159.4,
+       "over34": 31,
+       "over50": 10,
+       "over100": 3
+      },
+      "longTasks": {
+       "n": 6,
+       "totalMs": 501,
+       "max": 167,
+       "p95": 167
+      },
+      "commits": {
+       "n": 89,
+       "perSec": 3,
+       "renderedMean": 35.4,
+       "renderedP95": 70,
+       "renderedMax": 72,
+       "renderedPerSec": 104.5
+      },
+      "browser": {
+       "layouts": 237,
+       "layoutsPerSec": 7.9,
+       "styleRecalcs": 1702,
+       "styleRecalcsPerSec": 56.5,
+       "layoutMs": 445.7,
+       "styleMs": 3456.2,
+       "scriptMs": 1283.1,
+       "taskMs": 9431.7,
+       "mainThreadBusy": "31.3%",
+       "heapMB": [
+        5.7,
+        7.1
+       ],
+       "nodes": [
+        388,
+        428
+       ],
+       "listeners": [
+        239,
+        249
+       ]
+      }
+     },
+     "panel": {
+      "seconds": 4.8,
+      "frames": {
+       "n": 271,
+       "fps": 55.5,
+       "p50": 17.9,
+       "p95": 18.6,
+       "p99": 19.2,
+       "max": 52.9,
+       "over34": 2,
+       "over50": 1,
+       "over100": 0
+      },
+      "longTasks": {
+       "n": 0,
+       "totalMs": 0,
+       "max": null,
+       "p95": null
+      },
+      "commits": {
+       "n": 27,
+       "perSec": 5.6,
+       "renderedMean": 5.3,
+       "renderedP95": 13,
+       "renderedMax": 13,
+       "renderedPerSec": 29.6
+      },
+      "browser": {
+       "layouts": 11,
+       "layoutsPerSec": 2.3,
+       "styleRecalcs": 294,
+       "styleRecalcsPerSec": 60.9,
+       "layoutMs": 25.7,
+       "styleMs": 261.9,
+       "scriptMs": 163.6,
+       "taskMs": 1309.5,
+       "mainThreadBusy": "27.1%",
+       "heapMB": [
+        7.1,
+        7.1
+       ],
+       "nodes": [
+        428,
+        436
+       ],
+       "listeners": [
+        248,
+        245
+       ]
+      }
+     },
+     "errors": 0
+    },
+    {
+     "table": "e2e-sound",
+     "seats": 2,
+     "profile": "desktop",
+     "cpuThrottle": 1,
+     "play": {
+      "seconds": 30,
+      "frames": {
+       "n": 1701,
+       "fps": 56.7,
+       "p50": 17.6,
+       "p95": 18.4,
+       "p99": 18.8,
+       "max": 19.3,
+       "over34": 0,
+       "over50": 0,
+       "over100": 0
+      },
+      "longTasks": {
+       "n": 0,
+       "totalMs": 0,
+       "max": null,
+       "p95": null
+      },
+      "commits": {
+       "n": 98,
+       "perSec": 3.3,
+       "renderedMean": 32.3,
+       "renderedP95": 70,
+       "renderedMax": 72,
+       "renderedPerSec": 105.6
+      },
+      "browser": {
+       "layouts": 240,
+       "layoutsPerSec": 8,
+       "styleRecalcs": 1736,
+       "styleRecalcsPerSec": 57.9,
+       "layoutMs": 52,
+       "styleMs": 507.6,
+       "scriptMs": 181.6,
+       "taskMs": 1326.9,
+       "mainThreadBusy": "4.4%",
+       "heapMB": [
+        5.7,
+        7.1
+       ],
+       "nodes": [
+        388,
+        387
+       ],
+       "listeners": [
+        239,
+        242
+       ]
+      }
+     },
+     "panel": {
+      "seconds": 4.5,
+      "frames": {
+       "n": 253,
+       "fps": 56.7,
+       "p50": 17.6,
+       "p95": 18.5,
+       "p99": 19,
+       "max": 19.6,
+       "over34": 0,
+       "over50": 0,
+       "over100": 0
+      },
+      "longTasks": {
+       "n": 0,
+       "totalMs": 0,
+       "max": null,
+       "p95": null
+      },
+      "commits": {
+       "n": 22,
+       "perSec": 4.9,
+       "renderedMean": 5.1,
+       "renderedP95": 11,
+       "renderedMax": 11,
+       "renderedPerSec": 25.2
+      },
+      "browser": {
+       "layouts": 11,
+       "layoutsPerSec": 2.5,
+       "styleRecalcs": 279,
+       "styleRecalcsPerSec": 62.3,
+       "layoutMs": 2.7,
+       "styleMs": 40.6,
+       "scriptMs": 21.4,
+       "taskMs": 184.9,
+       "mainThreadBusy": "4.1%",
+       "heapMB": [
+        7.1,
+        7.1
+       ],
+       "nodes": [
+        422,
+        430
+       ],
+       "listeners": [
+        248,
+        244
+       ]
+      }
+     },
+     "errors": 0
+    }
+   ]
+  },
+  "new-3": {
+   "when": "2026-12-30T08:04:51.563Z",
+   "commit": "5e9ae0c",
+   "dirty": false,
+   "chrome": "159.0.8154.113",
+   "cpu": "AMD Ryzen 7 6800HS with Radeon Graphics          ×16",
+   "note": "Chrome emulation on one PC (headless), not phones. phone = 390×844 DPR 3, 4× CPU throttling; slowphone = 375×667 DPR 2, 6×.",
+   "results": [
+    {
+     "table": "e2e-nine",
+     "seats": 9,
+     "profile": "phone",
+     "cpuThrottle": 4,
+     "play": {
+      "seconds": 30.3,
+      "frames": {
+       "n": 1667,
+       "fps": 54.9,
+       "p50": 17.8,
+       "p95": 18.6,
+       "p99": 35.1,
+       "max": 160.7,
+       "over34": 25,
+       "over50": 5,
+       "over100": 2
+      },
+      "longTasks": {
+       "n": 2,
+       "totalMs": 153,
+       "max": 101,
+       "p95": 101
+      },
+      "commits": {
+       "n": 70,
+       "perSec": 2.3,
+       "renderedMean": 36.9,
+       "renderedP95": 80,
+       "renderedMax": 119,
+       "renderedPerSec": 85.3
+      },
+      "browser": {
+       "layouts": 125,
+       "layoutsPerSec": 4.1,
+       "styleRecalcs": 1671,
+       "styleRecalcsPerSec": 55.2,
+       "layoutMs": 305.8,
+       "styleMs": 1869.9,
+       "scriptMs": 690,
+       "taskMs": 5748.1,
+       "mainThreadBusy": "19%",
+       "heapMB": [
+        6.2,
+        7.3
+       ],
+       "nodes": [
+        654,
+        712
+       ],
+       "listeners": [
+        279,
+        269
+       ]
+      }
+     },
+     "panel": {
+      "seconds": 4.7,
+      "frames": {
+       "n": 266,
+       "fps": 56.4,
+       "p50": 17.7,
+       "p95": 18.5,
+       "p99": 19.1,
+       "max": 19.3,
+       "over34": 0,
+       "over50": 0,
+       "over100": 0
+      },
+      "longTasks": {
+       "n": 0,
+       "totalMs": 0,
+       "max": null,
+       "p95": null
+      },
+      "commits": {
+       "n": 26,
+       "perSec": 5.5,
+       "renderedMean": 5,
+       "renderedP95": 12,
+       "renderedMax": 12,
+       "renderedPerSec": 27.7
+      },
+      "browser": {
+       "layouts": 11,
+       "layoutsPerSec": 2.3,
+       "styleRecalcs": 288,
+       "styleRecalcsPerSec": 61,
+       "layoutMs": 16.7,
+       "styleMs": 221.2,
+       "scriptMs": 116.7,
+       "taskMs": 909.5,
+       "mainThreadBusy": "19.3%",
+       "heapMB": [
+        7.4,
+        7.4
+       ],
+       "nodes": [
+        656,
+        664
+       ],
+       "listeners": [
+        265,
+        263
+       ]
+      }
+     },
+     "errors": 0
+    },
+    {
+     "table": "e2e-nine",
+     "seats": 9,
+     "profile": "slowphone",
+     "cpuThrottle": 6,
+     "play": {
+      "seconds": 30.1,
+      "frames": {
+       "n": 1625,
+       "fps": 53.9,
+       "p50": 17.8,
+       "p95": 18.8,
+       "p99": 36,
+       "max": 124.4,
+       "over34": 50,
+       "over50": 11,
+       "over100": 2
+      },
+      "longTasks": {
+       "n": 6,
+       "totalMs": 462,
+       "max": 119,
+       "p95": 119
+      },
+      "commits": {
+       "n": 63,
+       "perSec": 2.1,
+       "renderedMean": 38,
+       "renderedP95": 71,
+       "renderedMax": 120,
+       "renderedPerSec": 79.5
+      },
+      "browser": {
+       "layouts": 93,
+       "layoutsPerSec": 3.1,
+       "styleRecalcs": 1641,
+       "styleRecalcsPerSec": 54.5,
+       "layoutMs": 266.9,
+       "styleMs": 2698.9,
+       "scriptMs": 1022,
+       "taskMs": 8248.3,
+       "mainThreadBusy": "27.4%",
+       "heapMB": [
+        6.3,
+        7.4
+       ],
+       "nodes": [
+        628,
+        617
+       ],
+       "listeners": [
+        247,
+        256
+       ]
+      }
+     },
+     "panel": {
+      "seconds": 5,
+      "frames": {
+       "n": 272,
+       "fps": 54.6,
+       "p50": 17.9,
+       "p95": 18.6,
+       "p99": 36.1,
+       "max": 70.2,
+       "over34": 6,
+       "over50": 1,
+       "over100": 0
+      },
+      "longTasks": {
+       "n": 1,
+       "totalMs": 69,
+       "max": 69,
+       "p95": 69
+      },
+      "commits": {
+       "n": 27,
+       "perSec": 5.4,
+       "renderedMean": 4.9,
+       "renderedP95": 12,
+       "renderedMax": 12,
+       "renderedPerSec": 26.6
+      },
+      "browser": {
+       "layouts": 11,
+       "layoutsPerSec": 2.2,
+       "styleRecalcs": 294,
+       "styleRecalcsPerSec": 59.2,
+       "layoutMs": 29.8,
+       "styleMs": 353.1,
+       "scriptMs": 195.5,
+       "taskMs": 1541.1,
+       "mainThreadBusy": "31%",
+       "heapMB": [
+        7.5,
+        7.5
+       ],
+       "nodes": [
+        698,
+        706
+       ],
+       "listeners": [
+        286,
+        282
+       ]
+      }
+     },
+     "errors": 0
+    },
+    {
+     "table": "e2e-nine",
+     "seats": 9,
+     "profile": "desktop",
+     "cpuThrottle": 1,
+     "play": {
+      "seconds": 30.5,
+      "frames": {
+       "n": 1733,
+       "fps": 56.7,
+       "p50": 17.6,
+       "p95": 18.3,
+       "p99": 18.7,
+       "max": 19.1,
+       "over34": 0,
+       "over50": 0,
+       "over100": 0
+      },
+      "longTasks": {
+       "n": 0,
+       "totalMs": 0,
+       "max": null,
+       "p95": null
+      },
+      "commits": {
+       "n": 66,
+       "perSec": 2.2,
+       "renderedMean": 38.6,
+       "renderedP95": 86,
+       "renderedMax": 125,
+       "renderedPerSec": 83.5
+      },
+      "browser": {
+       "layouts": 129,
+       "layoutsPerSec": 4.2,
+       "styleRecalcs": 1749,
+       "styleRecalcsPerSec": 57.3,
+       "layoutMs": 57.9,
+       "styleMs": 462.1,
+       "scriptMs": 151.9,
+       "taskMs": 1315.5,
+       "mainThreadBusy": "4.3%",
+       "heapMB": [
+        6.2,
+        7.2
+       ],
+       "nodes": [
+        607,
+        704
+       ],
+       "listeners": [
+        253,
+        291
+       ]
+      }
+     },
+     "panel": {
+      "seconds": 4.5,
+      "frames": {
+       "n": 254,
+       "fps": 56.7,
+       "p50": 17.6,
+       "p95": 18.2,
+       "p99": 18.7,
+       "max": 18.9,
+       "over34": 0,
+       "over50": 0,
+       "over100": 0
+      },
+      "longTasks": {
+       "n": 0,
+       "totalMs": 0,
+       "max": null,
+       "p95": null
+      },
+      "commits": {
+       "n": 21,
+       "perSec": 4.7,
+       "renderedMean": 4.8,
+       "renderedP95": 10,
+       "renderedMax": 10,
+       "renderedPerSec": 22.3
+      },
+      "browser": {
+       "layouts": 10,
+       "layoutsPerSec": 2.2,
+       "styleRecalcs": 282,
+       "styleRecalcsPerSec": 62.9,
+       "layoutMs": 2.7,
+       "styleMs": 58.1,
+       "scriptMs": 23,
+       "taskMs": 232.9,
+       "mainThreadBusy": "5.2%",
+       "heapMB": [
+        7.2,
+        7.3
+       ],
+       "nodes": [
+        704,
+        712
+       ],
+       "listeners": [
+        291,
+        289
+       ]
+      }
+     },
+     "errors": 0
+    },
+    {
+     "table": "e2e-sound",
+     "seats": 2,
+     "profile": "phone",
+     "cpuThrottle": 4,
+     "play": {
+      "seconds": 30.3,
+      "frames": {
+       "n": 1691,
+       "fps": 55.8,
+       "p50": 17.8,
+       "p95": 18.5,
+       "p99": 19.1,
+       "max": 53.2,
+       "over34": 9,
+       "over50": 2,
+       "over100": 0
+      },
+      "longTasks": {
+       "n": 3,
+       "totalMs": 173,
+       "max": 69,
+       "p95": 69
+      },
+      "commits": {
+       "n": 98,
+       "perSec": 3.2,
+       "renderedMean": 36.1,
+       "renderedP95": 71,
+       "renderedMax": 72,
+       "renderedPerSec": 116.9
+      },
+      "browser": {
+       "layouts": 299,
+       "layoutsPerSec": 9.9,
+       "styleRecalcs": 1743,
+       "styleRecalcsPerSec": 57.5,
+       "layoutMs": 354.9,
+       "styleMs": 2560.4,
+       "scriptMs": 835.2,
+       "taskMs": 6309.9,
+       "mainThreadBusy": "20.8%",
+       "heapMB": [
+        6,
+        7.3
+       ],
+       "nodes": [
+        421,
+        393
+       ],
+       "listeners": [
+        248,
+        244
+       ]
+      }
+     },
+     "panel": {
+      "seconds": 4.7,
+      "frames": {
+       "n": 262,
+       "fps": 56.2,
+       "p50": 17.8,
+       "p95": 18.6,
+       "p99": 19.1,
+       "max": 19.3,
+       "over34": 0,
+       "over50": 0,
+       "over100": 0
+      },
+      "longTasks": {
+       "n": 0,
+       "totalMs": 0,
+       "max": null,
+       "p95": null
+      },
+      "commits": {
+       "n": 26,
+       "perSec": 5.6,
+       "renderedMean": 5.5,
+       "renderedP95": 13,
+       "renderedMax": 13,
+       "renderedPerSec": 30.7
+      },
+      "browser": {
+       "layouts": 11,
+       "layoutsPerSec": 2.4,
+       "styleRecalcs": 284,
+       "styleRecalcsPerSec": 60.9,
+       "layoutMs": 16.7,
+       "styleMs": 162.3,
+       "scriptMs": 105.2,
+       "taskMs": 781.3,
+       "mainThreadBusy": "16.8%",
+       "heapMB": [
+        7.3,
+        7.2
+       ],
+       "nodes": [
+        422,
+        430
+       ],
+       "listeners": [
+        249,
+        245
+       ]
+      }
+     },
+     "errors": 0
+    },
+    {
+     "table": "e2e-sound",
+     "seats": 2,
+     "profile": "slowphone",
+     "cpuThrottle": 6,
+     "play": {
+      "seconds": 30.5,
+      "frames": {
+       "n": 1645,
+       "fps": 53.9,
+       "p50": 17.8,
+       "p95": 18.7,
+       "p99": 35.7,
+       "max": 195.4,
+       "over34": 37,
+       "over50": 15,
+       "over100": 2
+      },
+      "longTasks": {
+       "n": 6,
+       "totalMs": 520,
+       "max": 193,
+       "p95": 193
+      },
+      "commits": {
+       "n": 106,
+       "perSec": 3.5,
+       "renderedMean": 32.5,
+       "renderedP95": 71,
+       "renderedMax": 76,
+       "renderedPerSec": 112.8
+      },
+      "browser": {
+       "layouts": 252,
+       "layoutsPerSec": 8.3,
+       "styleRecalcs": 1735,
+       "styleRecalcsPerSec": 56.8,
+       "layoutMs": 537.6,
+       "styleMs": 3581.5,
+       "scriptMs": 1343.7,
+       "taskMs": 9425.7,
+       "mainThreadBusy": "30.9%",
+       "heapMB": [
+        5.8,
+        7.3
+       ],
+       "nodes": [
+        387,
+        393
+       ],
+       "listeners": [
+        240,
+        243
+       ]
+      }
+     },
+     "panel": {
+      "seconds": 4.9,
+      "frames": {
+       "n": 273,
+       "fps": 55.4,
+       "p50": 17.7,
+       "p95": 18.5,
+       "p99": 19.8,
+       "max": 53.7,
+       "over34": 2,
+       "over50": 2,
+       "over100": 0
+      },
+      "longTasks": {
+       "n": 1,
+       "totalMs": 51,
+       "max": 51,
+       "p95": 51
+      },
+      "commits": {
+       "n": 26,
+       "perSec": 5.3,
+       "renderedMean": 5.5,
+       "renderedP95": 13,
+       "renderedMax": 13,
+       "renderedPerSec": 29.4
+      },
+      "browser": {
+       "layouts": 11,
+       "layoutsPerSec": 2.3,
+       "styleRecalcs": 295,
+       "styleRecalcsPerSec": 60.7,
+       "layoutMs": 26.8,
+       "styleMs": 291.6,
+       "scriptMs": 155.3,
+       "taskMs": 1282.2,
+       "mainThreadBusy": "26.4%",
+       "heapMB": [
+        7.3,
+        7.2
+       ],
+       "nodes": [
+        423,
+        431
+       ],
+       "listeners": [
+        249,
+        247
+       ]
+      }
+     },
+     "errors": 0
+    },
+    {
+     "table": "e2e-sound",
+     "seats": 2,
+     "profile": "desktop",
+     "cpuThrottle": 1,
+     "play": {
+      "seconds": 30,
+      "frames": {
+       "n": 1702,
+       "fps": 56.7,
+       "p50": 17.6,
+       "p95": 18.4,
+       "p99": 18.8,
+       "max": 19.3,
+       "over34": 0,
+       "over50": 0,
+       "over100": 0
+      },
+      "longTasks": {
+       "n": 0,
+       "totalMs": 0,
+       "max": null,
+       "p95": null
+      },
+      "commits": {
+       "n": 99,
+       "perSec": 3.3,
+       "renderedMean": 34.8,
+       "renderedP95": 71,
+       "renderedMax": 72,
+       "renderedPerSec": 114.7
+      },
+      "browser": {
+       "layouts": 244,
+       "layoutsPerSec": 8.1,
+       "styleRecalcs": 1751,
+       "styleRecalcsPerSec": 58.3,
+       "layoutMs": 60.6,
+       "styleMs": 530.1,
+       "scriptMs": 190.6,
+       "taskMs": 1393.2,
+       "mainThreadBusy": "4.6%",
+       "heapMB": [
+        5.8,
+        7.2
+       ],
+       "nodes": [
+        387,
+        386
+       ],
+       "listeners": [
+        240,
+        243
+       ]
+      }
+     },
+     "panel": {
+      "seconds": 4.5,
+      "frames": {
+       "n": 254,
+       "fps": 56.9,
+       "p50": 17.5,
+       "p95": 18.3,
+       "p99": 18.6,
+       "max": 18.6,
+       "over34": 0,
+       "over50": 0,
+       "over100": 0
+      },
+      "longTasks": {
+       "n": 0,
+       "totalMs": 0,
+       "max": null,
+       "p95": null
+      },
+      "commits": {
+       "n": 21,
+       "perSec": 4.7,
+       "renderedMean": 5.4,
+       "renderedP95": 11,
+       "renderedMax": 11,
+       "renderedPerSec": 25.3
+      },
+      "browser": {
+       "layouts": 11,
+       "layoutsPerSec": 2.5,
+       "styleRecalcs": 280,
+       "styleRecalcsPerSec": 62.6,
+       "layoutMs": 2.8,
+       "styleMs": 40.4,
+       "scriptMs": 21.1,
+       "taskMs": 182.6,
+       "mainThreadBusy": "4.1%",
+       "heapMB": [
+        7.2,
+        7.2
+       ],
+       "nodes": [
+        421,
+        429
+       ],
+       "listeners": [
+        248,
+        245
+       ]
+      }
+     },
+     "errors": 0
+    }
+   ]
+  },
+  "base-3": {
+   "when": "2026-12-30T08:10:15.385Z",
+   "commit": "ff1c33d",
+   "dirty": false,
+   "chrome": "159.0.8154.113",
+   "cpu": "AMD Ryzen 7 6800HS with Radeon Graphics          ×16",
+   "note": "Chrome emulation on one PC (headless), not phones. phone = 390×844 DPR 3, 4× CPU throttling; slowphone = 375×667 DPR 2, 6×.",
+   "results": [
+    {
+     "table": "e2e-nine",
+     "seats": 9,
+     "profile": "phone",
+     "cpuThrottle": 4,
+     "play": {
+      "seconds": 30.4,
+      "frames": {
+       "n": 1649,
+       "fps": 53.9,
+       "p50": 17.8,
+       "p95": 18.4,
+       "p99": 36,
+       "max": 177.7,
+       "over34": 31,
+       "over50": 15,
+       "over100": 5
+      },
+      "longTasks": {
+       "n": 12,
+       "totalMs": 870,
+       "max": 128,
+       "p95": 128
+      },
+      "commits": {
+       "n": 60,
+       "perSec": 2,
+       "renderedMean": 35.1,
+       "renderedP95": 80,
+       "renderedMax": 120,
+       "renderedPerSec": 69.2
+      },
+      "browser": {
+       "layouts": 65,
+       "layoutsPerSec": 2.1,
+       "styleRecalcs": 1665,
+       "styleRecalcsPerSec": 54.7,
+       "layoutMs": 308.4,
+       "styleMs": 2165.8,
+       "scriptMs": 817,
+       "taskMs": 6700.1,
+       "mainThreadBusy": "22%",
+       "heapMB": [
+        5.8,
+        7.2
+       ],
+       "nodes": [
+        664,
+        648
+       ],
+       "listeners": [
+        283,
+        272
+       ]
+      }
+     },
+     "panel": {
+      "seconds": 4.8,
+      "frames": {
+       "n": 270,
+       "fps": 56.1,
+       "p50": 17.8,
+       "p95": 18.1,
+       "p99": 18.6,
+       "max": 35.4,
+       "over34": 1,
+       "over50": 0,
+       "over100": 0
+      },
+      "longTasks": {
+       "n": 0,
+       "totalMs": 0,
+       "max": null,
+       "p95": null
+      },
+      "commits": {
+       "n": 26,
+       "perSec": 5.4,
+       "renderedMean": 5,
+       "renderedP95": 12,
+       "renderedMax": 12,
+       "renderedPerSec": 27.3
+      },
+      "browser": {
+       "layouts": 11,
+       "layoutsPerSec": 2.3,
+       "styleRecalcs": 292,
+       "styleRecalcsPerSec": 60.8,
+       "layoutMs": 18.8,
+       "styleMs": 278.4,
+       "scriptMs": 133.9,
+       "taskMs": 1120.4,
+       "mainThreadBusy": "23.3%",
+       "heapMB": [
+        7.2,
+        7.2
+       ],
+       "nodes": [
+        672,
+        680
+       ],
+       "listeners": [
+        268,
+        266
+       ]
+      }
+     },
+     "errors": 0
+    },
+    {
+     "table": "e2e-nine",
+     "seats": 9,
+     "profile": "slowphone",
+     "cpuThrottle": 6,
+     "play": {
+      "seconds": 30.2,
+      "frames": {
+       "n": 1555,
+       "fps": 51.4,
+       "p50": 17.8,
+       "p95": 18.5,
+       "p99": 87.3,
+       "max": 266.3,
+       "over34": 44,
+       "over50": 30,
+       "over100": 10
+      },
+      "longTasks": {
+       "n": 23,
+       "totalMs": 2253,
+       "max": 274,
+       "p95": 224
+      },
+      "commits": {
+       "n": 49,
+       "perSec": 1.6,
+       "renderedMean": 41.4,
+       "renderedP95": 76,
+       "renderedMax": 120,
+       "renderedPerSec": 67.1
+      },
+      "browser": {
+       "layouts": 79,
+       "layoutsPerSec": 2.6,
+       "styleRecalcs": 1561,
+       "styleRecalcsPerSec": 51.6,
+       "layoutMs": 841.1,
+       "styleMs": 2800.3,
+       "scriptMs": 1126.2,
+       "taskMs": 10129.8,
+       "mainThreadBusy": "33.5%",
+       "heapMB": [
+        5.7,
+        7.1
+       ],
+       "nodes": [
+        614,
+        617
+       ],
+       "listeners": [
+        251,
+        260
+       ]
+      }
+     },
+     "panel": {
+      "seconds": 5.1,
+      "frames": {
+       "n": 272,
+       "fps": 52.3,
+       "p50": 17.8,
+       "p95": 18.5,
+       "p99": 53.6,
+       "max": 124.4,
+       "over34": 8,
+       "over50": 7,
+       "over100": 1
+      },
+      "longTasks": {
+       "n": 5,
+       "totalMs": 299,
+       "max": 75,
+       "p95": 75
+      },
+      "commits": {
+       "n": 26,
+       "perSec": 5.1,
+       "renderedMean": 5,
+       "renderedP95": 12,
+       "renderedMax": 12,
+       "renderedPerSec": 25.8
+      },
+      "browser": {
+       "layouts": 11,
+       "layoutsPerSec": 2.2,
+       "styleRecalcs": 294,
+       "styleRecalcsPerSec": 57.9,
+       "layoutMs": 34.3,
+       "styleMs": 434.9,
+       "scriptMs": 220.2,
+       "taskMs": 1807,
+       "mainThreadBusy": "35.6%",
+       "heapMB": [
+        7.3,
+        7.3
+       ],
+       "nodes": [
+        675,
+        683
+       ],
+       "listeners": [
+        274,
+        272
+       ]
+      }
+     },
+     "errors": 0
+    },
+    {
+     "table": "e2e-nine",
+     "seats": 9,
+     "profile": "desktop",
+     "cpuThrottle": 1,
+     "play": {
+      "seconds": 30.5,
+      "frames": {
+       "n": 1727,
+       "fps": 56.6,
+       "p50": 17.7,
+       "p95": 18.4,
+       "p99": 19,
+       "max": 19.2,
+       "over34": 0,
+       "over50": 0,
+       "over100": 0
+      },
+      "longTasks": {
+       "n": 0,
+       "totalMs": 0,
+       "max": null,
+       "p95": null
+      },
+      "commits": {
+       "n": 67,
+       "perSec": 2.2,
+       "renderedMean": 34.2,
+       "renderedP95": 79,
+       "renderedMax": 120,
+       "renderedPerSec": 75.2
+      },
+      "browser": {
+       "layouts": 88,
+       "layoutsPerSec": 2.9,
+       "styleRecalcs": 1747,
+       "styleRecalcsPerSec": 57.3,
+       "layoutMs": 51,
+       "styleMs": 381.4,
+       "scriptMs": 146.5,
+       "taskMs": 1195.9,
+       "mainThreadBusy": "3.9%",
+       "heapMB": [
+        6,
+        7
+       ],
+       "nodes": [
+        602,
+        599
+       ],
+       "listeners": [
+        253,
+        250
+       ]
+      }
+     },
+     "panel": {
+      "seconds": 4.5,
+      "frames": {
+       "n": 255,
+       "fps": 56.7,
+       "p50": 17.6,
+       "p95": 18.3,
+       "p99": 18.7,
+       "max": 19,
+       "over34": 0,
+       "over50": 0,
+       "over100": 0
+      },
+      "longTasks": {
+       "n": 0,
+       "totalMs": 0,
+       "max": null,
+       "p95": null
+      },
+      "commits": {
+       "n": 21,
+       "perSec": 4.7,
+       "renderedMean": 4.8,
+       "renderedP95": 10,
+       "renderedMax": 10,
+       "renderedPerSec": 22.4
+      },
+      "browser": {
+       "layouts": 11,
+       "layoutsPerSec": 2.4,
+       "styleRecalcs": 282,
+       "styleRecalcsPerSec": 62.5,
+       "layoutMs": 2.5,
+       "styleMs": 49.7,
+       "scriptMs": 22,
+       "taskMs": 209.7,
+       "mainThreadBusy": "4.6%",
+       "heapMB": [
+        7.2,
+        7.2
+       ],
+       "nodes": [
+        692,
+        700
+       ],
+       "listeners": [
+        286,
+        282
+       ]
+      }
+     },
+     "errors": 0
+    },
+    {
+     "table": "e2e-sound",
+     "seats": 2,
+     "profile": "phone",
+     "cpuThrottle": 4,
+     "play": {
+      "seconds": 30,
+      "frames": {
+       "n": 1676,
+       "fps": 55.8,
+       "p50": 17.8,
+       "p95": 18.6,
+       "p99": 19.2,
+       "max": 70,
+       "over34": 9,
+       "over50": 2,
+       "over100": 0
+      },
+      "longTasks": {
+       "n": 1,
+       "totalMs": 80,
+       "max": 80,
+       "p95": 80
+      },
+      "commits": {
+       "n": 101,
+       "perSec": 3.4,
+       "renderedMean": 33.7,
+       "renderedP95": 70,
+       "renderedMax": 72,
+       "renderedPerSec": 113.2
+      },
+      "browser": {
+       "layouts": 291,
+       "layoutsPerSec": 9.7,
+       "styleRecalcs": 1708,
+       "styleRecalcsPerSec": 56.9,
+       "layoutMs": 283.4,
+       "styleMs": 2470,
+       "scriptMs": 828.1,
+       "taskMs": 6135.4,
+       "mainThreadBusy": "20.4%",
+       "heapMB": [
+        5.9,
+        7.1
+       ],
+       "nodes": [
+        422,
+        394
+       ],
+       "listeners": [
+        247,
+        243
+       ]
+      }
+     },
+     "panel": {
+      "seconds": 4.6,
+      "frames": {
+       "n": 260,
+       "fps": 56.2,
+       "p50": 17.8,
+       "p95": 18.5,
+       "p99": 18.9,
+       "max": 19.3,
+       "over34": 0,
+       "over50": 0,
+       "over100": 0
+      },
+      "longTasks": {
+       "n": 0,
+       "totalMs": 0,
+       "max": null,
+       "p95": null
+      },
+      "commits": {
+       "n": 26,
+       "perSec": 5.6,
+       "renderedMean": 5.5,
+       "renderedP95": 13,
+       "renderedMax": 13,
+       "renderedPerSec": 30.9
+      },
+      "browser": {
+       "layouts": 11,
+       "layoutsPerSec": 2.4,
+       "styleRecalcs": 282,
+       "styleRecalcsPerSec": 61,
+       "layoutMs": 17,
+       "styleMs": 162.4,
+       "scriptMs": 99.4,
+       "taskMs": 745.4,
+       "mainThreadBusy": "16.1%",
+       "heapMB": [
+        7.2,
+        7.1
+       ],
+       "nodes": [
+        423,
+        431
+       ],
+       "listeners": [
+        249,
+        244
+       ]
+      }
+     },
+     "errors": 0
+    },
+    {
+     "table": "e2e-sound",
+     "seats": 2,
+     "profile": "slowphone",
+     "cpuThrottle": 6,
+     "play": {
+      "seconds": 30.4,
+      "frames": {
+       "n": 1653,
+       "fps": 54.3,
+       "p50": 17.9,
+       "p95": 18.6,
+       "p99": 35.7,
+       "max": 177.7,
+       "over34": 32,
+       "over50": 10,
+       "over100": 3
+      },
+      "longTasks": {
+       "n": 5,
+       "totalMs": 445,
+       "max": 172,
+       "p95": 172
+      },
+      "commits": {
+       "n": 99,
+       "perSec": 3.3,
+       "renderedMean": 35.5,
+       "renderedP95": 70,
+       "renderedMax": 72,
+       "renderedPerSec": 115.6
+      },
+      "browser": {
+       "layouts": 280,
+       "layoutsPerSec": 9.2,
+       "styleRecalcs": 1698,
+       "styleRecalcsPerSec": 55.8,
+       "layoutMs": 488.5,
+       "styleMs": 3889.2,
+       "scriptMs": 1334.5,
+       "taskMs": 9979.7,
+       "mainThreadBusy": "32.8%",
+       "heapMB": [
+        5.7,
+        7.1
+       ],
+       "nodes": [
+        388,
+        394
+       ],
+       "listeners": [
+        239,
+        243
+       ]
+      }
+     },
+     "panel": {
+      "seconds": 4.8,
+      "frames": {
+       "n": 268,
+       "fps": 55.7,
+       "p50": 17.9,
+       "p95": 18.5,
+       "p99": 19,
+       "max": 35.9,
+       "over34": 2,
+       "over50": 0,
+       "over100": 0
+      },
+      "longTasks": {
+       "n": 0,
+       "totalMs": 0,
+       "max": null,
+       "p95": null
+      },
+      "commits": {
+       "n": 27,
+       "perSec": 5.6,
+       "renderedMean": 5.3,
+       "renderedP95": 13,
+       "renderedMax": 13,
+       "renderedPerSec": 29.7
+      },
+      "browser": {
+       "layouts": 11,
+       "layoutsPerSec": 2.3,
+       "styleRecalcs": 290,
+       "styleRecalcsPerSec": 60.3,
+       "layoutMs": 26.9,
+       "styleMs": 268.1,
+       "scriptMs": 171.3,
+       "taskMs": 1298.6,
+       "mainThreadBusy": "27%",
+       "heapMB": [
+        7.1,
+        7.1
+       ],
+       "nodes": [
+        423,
+        431
+       ],
+       "listeners": [
+        248,
+        244
+       ]
+      }
+     },
+     "errors": 0
+    },
+    {
+     "table": "e2e-sound",
+     "seats": 2,
+     "profile": "desktop",
+     "cpuThrottle": 1,
+     "play": {
+      "seconds": 30.6,
+      "frames": {
+       "n": 1735,
+       "fps": 56.7,
+       "p50": 17.6,
+       "p95": 18.3,
+       "p99": 18.7,
+       "max": 19.2,
+       "over34": 0,
+       "over50": 0,
+       "over100": 0
+      },
+      "longTasks": {
+       "n": 0,
+       "totalMs": 0,
+       "max": null,
+       "p95": null
+      },
+      "commits": {
+       "n": 104,
+       "perSec": 3.4,
+       "renderedMean": 34.1,
+       "renderedP95": 70,
+       "renderedMax": 72,
+       "renderedPerSec": 115.8
+      },
+      "browser": {
+       "layouts": 245,
+       "layoutsPerSec": 8,
+       "styleRecalcs": 1784,
+       "styleRecalcsPerSec": 58.3,
+       "layoutMs": 63.3,
+       "styleMs": 531.4,
+       "scriptMs": 193.5,
+       "taskMs": 1397.4,
+       "mainThreadBusy": "4.6%",
+       "heapMB": [
+        5.7,
+        7.2
+       ],
+       "nodes": [
+        388,
+        410
+       ],
+       "listeners": [
+        239,
+        245
+       ]
+      }
+     },
+     "panel": {
+      "seconds": 4.5,
+      "frames": {
+       "n": 254,
+       "fps": 56.8,
+       "p50": 17.6,
+       "p95": 18.2,
+       "p99": 18.6,
+       "max": 18.9,
+       "over34": 0,
+       "over50": 0,
+       "over100": 0
+      },
+      "longTasks": {
+       "n": 0,
+       "totalMs": 0,
+       "max": null,
+       "p95": null
+      },
+      "commits": {
+       "n": 22,
+       "perSec": 4.9,
+       "renderedMean": 5.1,
+       "renderedP95": 11,
+       "renderedMax": 11,
+       "renderedPerSec": 25.3
+      },
+      "browser": {
+       "layouts": 11,
+       "layoutsPerSec": 2.5,
+       "styleRecalcs": 280,
+       "styleRecalcsPerSec": 62.8,
+       "layoutMs": 2.5,
+       "styleMs": 41,
+       "scriptMs": 21.6,
+       "taskMs": 184,
+       "mainThreadBusy": "4.1%",
+       "heapMB": [
+        7.2,
+        7.1
+       ],
+       "nodes": [
+        422,
+        430
+       ],
+       "listeners": [
+        248,
+        244
+       ]
+      }
+     },
+     "errors": 0
+    }
+   ]
+  }
+ }
+}

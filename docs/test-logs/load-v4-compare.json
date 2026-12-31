@@ -1,0 +1,8167 @@
+{
+ "note": "V4 이전 버전과 비교 (docs/LOAD_TEST.md 10절). 같은 PC, 같은 날(2026-12-30)에 base(ff1c33d)와 head(26037df)를 번갈아 돌림. head의 r2와 r4는 로컬 wrangler의 마이그레이션 적용이 \"bad port\"로 실패해 보고서가 없음. base r2는 짝이 실패해 표에 넣지 않음. d1은 TEST_D1_STATS=1(시간은 인용하지 않음). grants60은 실시간 시나리오만 RT_GRANTEES=60으로 돌린 것.",
+ "order": [
+  "base-r1",
+  "head-r1",
+  "base-r2",
+  "head-r2(실패)",
+  "base-r3",
+  "head-r3",
+  "base-d1",
+  "head-d1",
+  "base-r4",
+  "head-r4(실패)",
+  "head-r5",
+  "grants60-base-r1",
+  "grants60-head-r1",
+  "grants60-base-r2",
+  "grants60-head-r2",
+  "grants60-base-r3",
+  "grants60-head-r3",
+  "grants60-base-r4",
+  "grants60-head-r4"
+ ],
+ "base": {
+  "commit": "ff1c33d",
+  "r1": {
+   "load": {
+    "environment": "local wrangler dev (workerd) on the developer machine, one process for every table; not the Cloudflare edge",
+    "when": "2026-12-30T05:20:46.861Z",
+    "config": {
+     "tables": 10,
+     "players": 4,
+     "spectators": 2,
+     "hands": 5,
+     "raiseChance": 0.15
+    },
+    "sockets": 60,
+    "durationMs": {
+     "total": 50436,
+     "connectAll": 721,
+     "play": 37614
+    },
+    "hands": {
+     "recordedInD1": 50,
+     "perTableInD1": [
+      17,
+      5,
+      5,
+      5,
+      5,
+      5,
+      5,
+      5,
+      5,
+      5
+     ],
+     "seenByClients": [
+      5,
+      5,
+      5,
+      5,
+      5,
+      5,
+      5,
+      5,
+      5,
+      5
+     ],
+     "perSecond": 1.33,
+     "stoppedEarly": []
+    },
+    "actions": {
+     "total": 1052,
+     "raises": 160,
+     "perHand": 21
+    },
+    "latencyMs": {
+     "signup": {
+      "n": 60,
+      "p50": 329,
+      "p95": 2088,
+      "p99": 2345,
+      "max": 2345
+     },
+     "wsConnect": {
+      "n": 60,
+      "p50": 118,
+      "p95": 177,
+      "p99": 201,
+      "max": 201
+     },
+     "sit": {
+      "n": 40,
+      "p50": 98,
+      "p95": 108,
+      "p99": 108,
+      "max": 108
+     },
+     "actionRoundTrip": {
+      "n": 1052,
+      "p50": 15,
+      "p95": 44,
+      "p99": 59,
+      "max": 90
+     },
+     "actionRoundTripEndingHand": {
+      "n": 50,
+      "p50": 12,
+      "p95": 50,
+      "p99": 90,
+      "max": 90
+     },
+     "actionRoundTripWithinHand": {
+      "n": 1002,
+      "p50": 15,
+      "p95": 44,
+      "p99": 54,
+      "max": 82
+     },
+     "fanoutSlowestSocket": {
+      "n": 1052,
+      "p50": 15,
+      "p95": 44,
+      "p99": 59,
+      "max": 91
+     },
+     "leave": {
+      "n": 40,
+      "p50": 41,
+      "p95": 72,
+      "p99": 77,
+      "max": 77
+     },
+     "lobbyList": {
+      "n": 38,
+      "p50": 12,
+      "p95": 61,
+      "p99": 107,
+      "max": 107
+     }
+    },
+    "messages": {
+     "clientToServer": 1132,
+     "serverToClient": 8554,
+     "serverToClientPerHand": 171,
+     "serverToClientBytes": 17034449,
+     "missedFanout": 0
+    },
+    "d1RowsAdded": {
+     "hands": 50,
+     "hand_players": 200,
+     "chip_ledger": 80,
+     "table_sessions": 40,
+     "rate_limits": 60,
+     "sessions": 0,
+     "admin_audit_log": 1,
+     "reconciliation_events": 0
+    },
+    "d1RowsAddedPerHand": {
+     "hands": 1,
+     "hand_players": 4
+    },
+    "problems": {
+     "clientErrors": [],
+     "serverErrorMessages": 0,
+     "unexpectedCloses": 0,
+     "lobbyFailures": 0
+    },
+    "conservation": {
+     "playerWallets": 400000,
+     "expected": 400000,
+     "spectatorsUntouched": true,
+     "reconcileMismatches": 0,
+     "openTableSessions": 0
+    }
+   },
+   "realtime": {
+    "at": "2026-12-30T05:21:22.407Z",
+    "config": {
+     "viewers": 100,
+     "changes": 6,
+     "burst": 30,
+     "grantees": 20,
+     "devices": 3,
+     "tablesListed": 20,
+     "d1Stats": false
+    },
+    "note": "local wrangler dev (workerd) on one machine; every hub shares one process. Not edge latency, not billing.",
+    "durationMs": 32318,
+    "accounts": {
+     "n": 100,
+     "signupMs": {
+      "n": 100,
+      "p50": 596,
+      "p95": 1562,
+      "p99": 1565,
+      "max": 1565
+     }
+    },
+    "connect": {
+     "inMs": 1129,
+     "perSocketMs": {
+      "n": 100,
+      "p50": 141,
+      "p95": 739,
+      "p99": 743,
+      "max": 743
+     },
+     "failures": 0,
+     "extraDeviceSockets": 40
+    },
+    "d1RowsPerRequest": [
+     {
+      "path": "/api/tables",
+      "status": 200,
+      "queries": null,
+      "rowsRead": null,
+      "rowsWritten": null,
+      "unmeasured": null
+     },
+     {
+      "path": "/api/tables/load-0",
+      "status": 200,
+      "queries": null,
+      "rowsRead": null,
+      "rowsWritten": null,
+      "unmeasured": null
+     },
+     {
+      "path": "/api/messages/unread-count",
+      "status": 200,
+      "queries": null,
+      "rowsRead": null,
+      "rowsWritten": null,
+      "unmeasured": null
+     },
+     {
+      "path": "/api/auth/me",
+      "status": 200,
+      "queries": null,
+      "rowsRead": null,
+      "rowsWritten": null,
+      "unmeasured": null
+     },
+     {
+      "path": "/api/service/status",
+      "status": 200,
+      "queries": null,
+      "rowsRead": null,
+      "rowsWritten": null,
+      "unmeasured": null
+     },
+     {
+      "path": "/api/friends",
+      "status": 200,
+      "queries": null,
+      "rowsRead": null,
+      "rowsWritten": null,
+      "unmeasured": null
+     },
+     {
+      "path": "/api/friends/presence",
+      "status": 200,
+      "queries": null,
+      "rowsRead": null,
+      "rowsWritten": null,
+      "unmeasured": null
+     },
+     {
+      "path": "/api/dm/cd9b7356-f830-400d-9c9f-1a93dba791a2?afterSeq=0",
+      "status": 200,
+      "queries": null,
+      "rowsRead": null,
+      "rowsWritten": null,
+      "unmeasured": null
+     },
+     {
+      "path": "/api/tournaments?status=active&limit=20",
+      "status": 200,
+      "queries": null,
+      "rowsRead": null,
+      "rowsWritten": null,
+      "unmeasured": null
+     }
+    ],
+    "seats": {
+     "changes": 12,
+     "ackMs": {
+      "n": 12,
+      "p50": 8,
+      "p95": 11,
+      "p99": 11,
+      "max": 11
+     },
+     "deliveryMs": {
+      "n": 1200,
+      "p50": 15,
+      "p95": 20,
+      "p99": 21,
+      "max": 21
+     },
+     "missed": 0
+    },
+    "room": {
+     "createMs": 35,
+     "createdMs": {
+      "n": 100,
+      "p50": 48,
+      "p95": 50,
+      "p99": 51,
+      "max": 51
+     },
+     "closedMs": {
+      "n": 100,
+      "p50": 29,
+      "p95": 31,
+      "p99": 31,
+      "max": 31
+     },
+     "missed": 0,
+     "removedEventsPerViewer": {
+      "n": 100,
+      "p50": 1,
+      "p95": 1,
+      "p99": 1,
+      "max": 1
+     }
+    },
+    "burst": {
+     "spectators": 30,
+     "openedAllMs": 268,
+     "lastCountMs": {
+      "n": 100,
+      "p50": 1026,
+      "p95": 1028,
+      "p99": 1029,
+      "max": 1029
+     },
+     "emptiedMs": {
+      "n": 100,
+      "p50": 1041,
+      "p95": 1042,
+      "p99": 1042,
+      "max": 1042
+     },
+     "missed": 0,
+     "eventsPerViewer": {
+      "n": 100,
+      "p50": 4,
+      "p95": 4,
+      "p99": 4,
+      "max": 4
+     },
+     "tableSaysSpectators": {
+      "up": 30,
+      "down": 0
+     }
+    },
+    "grants": {
+     "members": 20,
+     "pagesEach": 3,
+     "grantMs": {
+      "n": 20,
+      "p50": 42,
+      "p95": 66,
+      "p99": 66,
+      "max": 66
+     },
+     "deliveryMs": {
+      "n": 60,
+      "p50": 40,
+      "p95": 64,
+      "p99": 64,
+      "max": 64
+     },
+     "missed": 0,
+     "walletEventsPerPage": {
+      "n": 60,
+      "p50": 1,
+      "p95": 1,
+      "p99": 1,
+      "max": 1
+     },
+     "eventsAfterRetry": 0,
+     "ledgerRowsPerMember": {
+      "n": 20,
+      "p50": 1,
+      "p95": 1,
+      "p99": 1,
+      "max": 1
+     },
+     "balances": {
+      "n": 20,
+      "p50": 10500,
+      "p95": 10500,
+      "p99": 10500,
+      "max": 10500
+     }
+    },
+    "events": {
+     "received": 2744,
+     "duplicates": 0
+    },
+    "lostSockets": [],
+    "errors": []
+   },
+   "monitor": {
+    "at": "2026-12-30T05:19:56.048Z",
+    "config": {
+     "tables": 20,
+     "admins": 1,
+     "closed": 5000,
+     "sits": 4,
+     "hands": 6,
+     "seededTables": 10,
+     "d1Stats": false
+    },
+    "note": "local wrangler dev (workerd) on one machine; every room and hub shares one process. Not edge latency, not billing. Timings with d1Stats on include its re-run reads.",
+    "durationMs": 119633,
+    "listed": {
+     "items": 20,
+     "truncated": false
+    },
+    "rows": {
+     "before": [
+      {
+       "method": "GET",
+       "path": "/api/admin/monitor/tables",
+       "status": 200,
+       "queries": null,
+       "rowsRead": null,
+       "rowsWritten": null,
+       "unmeasured": null
+      },
+      {
+       "method": "GET",
+       "path": "/api/admin/monitor/tables?scope=closed",
+       "status": 200,
+       "queries": null,
+       "rowsRead": null,
+       "rowsWritten": null,
+       "unmeasured": null
+      },
+      {
+       "method": "GET",
+       "path": "/api/admin/monitor/tables?member=pmy9ooxk919391",
+       "status": 200,
+       "queries": null,
+       "rowsRead": null,
+       "rowsWritten": null,
+       "unmeasured": null
+      },
+      {
+       "method": "GET",
+       "path": "/api/admin/ops/live",
+       "status": 200,
+       "queries": null,
+       "rowsRead": null,
+       "rowsWritten": null,
+       "unmeasured": null
+      },
+      {
+       "method": "GET",
+       "path": "/api/admin/tables?paged=1&limit=50&offset=0",
+       "status": 200,
+       "queries": null,
+       "rowsRead": null,
+       "rowsWritten": null,
+       "unmeasured": null
+      },
+      {
+       "method": "GET",
+       "path": "/api/admin/tables?paged=1&limit=50&offset=0&status=active",
+       "status": 200,
+       "queries": null,
+       "rowsRead": null,
+       "rowsWritten": null,
+       "unmeasured": null
+      },
+      {
+       "method": "POST",
+       "path": "/api/admin/monitor/rooms",
+       "status": 200,
+       "queries": null,
+       "rowsRead": null,
+       "rowsWritten": null,
+       "unmeasured": null
+      },
+      {
+       "method": "GET",
+       "path": "/api/tables",
+       "status": 200,
+       "queries": null,
+       "rowsRead": null,
+       "rowsWritten": null,
+       "unmeasured": null
+      }
+     ],
+     "after": [
+      {
+       "method": "GET",
+       "path": "/api/admin/monitor/tables",
+       "status": 200,
+       "queries": null,
+       "rowsRead": null,
+       "rowsWritten": null,
+       "unmeasured": null
+      },
+      {
+       "method": "GET",
+       "path": "/api/admin/monitor/tables?scope=closed",
+       "status": 200,
+       "queries": null,
+       "rowsRead": null,
+       "rowsWritten": null,
+       "unmeasured": null
+      },
+      {
+       "method": "GET",
+       "path": "/api/admin/monitor/tables?member=pmy9ooxk919391",
+       "status": 200,
+       "queries": null,
+       "rowsRead": null,
+       "rowsWritten": null,
+       "unmeasured": null
+      },
+      {
+       "method": "GET",
+       "path": "/api/admin/ops/live",
+       "status": 200,
+       "queries": null,
+       "rowsRead": null,
+       "rowsWritten": null,
+       "unmeasured": null
+      },
+      {
+       "method": "GET",
+       "path": "/api/admin/tables?paged=1&limit=50&offset=0",
+       "status": 200,
+       "queries": null,
+       "rowsRead": null,
+       "rowsWritten": null,
+       "unmeasured": null
+      },
+      {
+       "method": "GET",
+       "path": "/api/admin/tables?paged=1&limit=50&offset=0&status=active",
+       "status": 200,
+       "queries": null,
+       "rowsRead": null,
+       "rowsWritten": null,
+       "unmeasured": null
+      },
+      {
+       "method": "POST",
+       "path": "/api/admin/monitor/rooms",
+       "status": 200,
+       "queries": null,
+       "rowsRead": null,
+       "rowsWritten": null,
+       "unmeasured": null
+      },
+      {
+       "method": "GET",
+       "path": "/api/tables",
+       "status": 200,
+       "queries": null,
+       "rowsRead": null,
+       "rowsWritten": null,
+       "unmeasured": null
+      }
+     ]
+    },
+    "latencyMs": {
+     "gridTables": {
+      "n": 3,
+      "p50": 10,
+      "p95": 10,
+      "p99": 10,
+      "max": 10
+     },
+     "gridOps": {
+      "n": 3,
+      "p50": 17,
+      "p95": 17,
+      "p99": 17,
+      "max": 17
+     },
+     "roomsColdRequest": {
+      "n": 1,
+      "p50": 207,
+      "p95": 207,
+      "p99": 207,
+      "max": 207
+     },
+     "roomsColdRoom": {
+      "n": 20,
+      "p50": 149,
+      "p95": 196,
+      "p99": 196,
+      "max": 196
+     },
+     "roomsWarmRequest": {
+      "n": 1,
+      "p50": 19,
+      "p95": 19,
+      "p99": 19,
+      "max": 19
+     },
+     "roomsWarmRoom": {
+      "n": 20,
+      "p50": 3,
+      "p95": 4,
+      "p99": 4,
+      "max": 4
+     },
+     "unfollowedSitAck": {
+      "n": 4,
+      "p50": 8,
+      "p95": 14,
+      "p99": 14,
+      "max": 14
+     },
+     "unfollowedLeaveAck": {
+      "n": 4,
+      "p50": 9,
+      "p95": 9,
+      "p99": 9,
+      "max": 9
+     },
+     "unfollowedCounts": {
+      "n": 8,
+      "p50": 13,
+      "p95": 20,
+      "p99": 20,
+      "max": 20
+     },
+     "followedSitAck": {
+      "n": 4,
+      "p50": 10,
+      "p95": 13,
+      "p99": 13,
+      "max": 13
+     },
+     "followedLeaveAck": {
+      "n": 4,
+      "p50": 10,
+      "p95": 11,
+      "p99": 11,
+      "max": 11
+     },
+     "followedCounts": {
+      "n": 8,
+      "p50": 15,
+      "p95": 20,
+      "p99": 20,
+      "max": 20
+     },
+     "followedRoom": {
+      "n": 8,
+      "p50": 17,
+      "p95": 34,
+      "p99": 34,
+      "max": 34
+     },
+     "unfollowedAction": {
+      "n": 52,
+      "p50": 4,
+      "p95": 7,
+      "p99": 13,
+      "max": 13
+     },
+     "followedAction": {
+      "n": 54,
+      "p50": 4,
+      "p95": 16,
+      "p99": 27,
+      "max": 27
+     }
+    },
+    "roomsCalls": {
+     "perRead": 20,
+     "cold": 20,
+     "warm": 20,
+     "coldUnavailable": 0,
+     "warmUnavailable": 0,
+     "countsEventsAfterCold": 0,
+     "countsEventsAfterWarm": 0
+    },
+    "hands": {
+     "unfollowed": {
+      "hands": 6,
+      "actions": 52,
+      "short": false,
+      "durationMs": 42428
+     },
+     "followed": {
+      "hands": 6,
+      "actions": 54,
+      "short": false,
+      "durationMs": 43204,
+      "roomPushesToOneAdmin": 13
+     }
+    },
+    "missed": {
+     "unfollowedCounts": 0,
+     "followedCounts": 0,
+     "followedRoom": 0
+    },
+    "events": {
+     "perSocket": {
+      "n": 1,
+      "p50": 55,
+      "p95": 55,
+      "p99": 55,
+      "max": 55
+     },
+     "duplicates": 0
+    },
+    "privateFrames": 0,
+    "lostSockets": 0,
+    "errors": []
+   }
+  },
+  "r2": {
+   "load": {
+    "environment": "local wrangler dev (workerd) on the developer machine, one process for every table; not the Cloudflare edge",
+    "when": "2026-12-30T05:28:25.736Z",
+    "config": {
+     "tables": 10,
+     "players": 4,
+     "spectators": 2,
+     "hands": 5,
+     "raiseChance": 0.15
+    },
+    "sockets": 60,
+    "durationMs": {
+     "total": 44367,
+     "connectAll": 617,
+     "play": 37142
+    },
+    "hands": {
+     "recordedInD1": 49,
+     "perTableInD1": [
+      16,
+      5,
+      5,
+      5,
+      5,
+      5,
+      5,
+      5,
+      5,
+      5
+     ],
+     "seenByClients": [
+      5,
+      5,
+      5,
+      5,
+      5,
+      5,
+      5,
+      5,
+      5,
+      5
+     ],
+     "perSecond": 1.32,
+     "stoppedEarly": []
+    },
+    "actions": {
+     "total": 981,
+     "raises": 131,
+     "perHand": 20
+    },
+    "latencyMs": {
+     "signup": {
+      "n": 60,
+      "p50": 296,
+      "p95": 318,
+      "p99": 320,
+      "max": 320
+     },
+     "wsConnect": {
+      "n": 60,
+      "p50": 109,
+      "p95": 178,
+      "p99": 179,
+      "max": 179
+     },
+     "sit": {
+      "n": 40,
+      "p50": 93,
+      "p95": 95,
+      "p99": 95,
+      "max": 95
+     },
+     "actionRoundTrip": {
+      "n": 981,
+      "p50": 14,
+      "p95": 34,
+      "p99": 48,
+      "max": 60
+     },
+     "actionRoundTripEndingHand": {
+      "n": 49,
+      "p50": 13,
+      "p95": 30,
+      "p99": 33,
+      "max": 33
+     },
+     "actionRoundTripWithinHand": {
+      "n": 932,
+      "p50": 14,
+      "p95": 34,
+      "p99": 48,
+      "max": 60
+     },
+     "fanoutSlowestSocket": {
+      "n": 981,
+      "p50": 15,
+      "p95": 34,
+      "p99": 48,
+      "max": 61
+     },
+     "leave": {
+      "n": 40,
+      "p50": 36,
+      "p95": 68,
+      "p99": 74,
+      "max": 74
+     },
+     "lobbyList": {
+      "n": 37,
+      "p50": 15,
+      "p95": 34,
+      "p99": 50,
+      "max": 50
+     }
+    },
+    "messages": {
+     "clientToServer": 1061,
+     "serverToClient": 8057,
+     "serverToClientPerHand": 164,
+     "serverToClientBytes": 16024299,
+     "missedFanout": 0
+    },
+    "d1RowsAdded": {
+     "hands": 49,
+     "hand_players": 196,
+     "chip_ledger": 80,
+     "table_sessions": 40,
+     "rate_limits": 60,
+     "sessions": 0,
+     "admin_audit_log": 1,
+     "reconciliation_events": 0
+    },
+    "d1RowsAddedPerHand": {
+     "hands": 1,
+     "hand_players": 4
+    },
+    "problems": {
+     "clientErrors": [],
+     "serverErrorMessages": 0,
+     "unexpectedCloses": 0,
+     "lobbyFailures": 0
+    },
+    "conservation": {
+     "playerWallets": 400000,
+     "expected": 400000,
+     "spectatorsUntouched": true,
+     "reconcileMismatches": 0,
+     "openTableSessions": 0
+    }
+   },
+   "realtime": {
+    "at": "2026-12-30T05:28:58.941Z",
+    "config": {
+     "viewers": 100,
+     "changes": 6,
+     "burst": 30,
+     "grantees": 20,
+     "devices": 3,
+     "tablesListed": 20,
+     "d1Stats": false
+    },
+    "note": "local wrangler dev (workerd) on one machine; every hub shares one process. Not edge latency, not billing.",
+    "durationMs": 30165,
+    "accounts": {
+     "n": 100,
+     "signupMs": {
+      "n": 100,
+      "p50": 626,
+      "p95": 1522,
+      "p99": 1527,
+      "max": 1527
+     }
+    },
+    "connect": {
+     "inMs": 542,
+     "perSocketMs": {
+      "n": 100,
+      "p50": 134,
+      "p95": 159,
+      "p99": 162,
+      "max": 162
+     },
+     "failures": 0,
+     "extraDeviceSockets": 40
+    },
+    "d1RowsPerRequest": [
+     {
+      "path": "/api/tables",
+      "status": 200,
+      "queries": null,
+      "rowsRead": null,
+      "rowsWritten": null,
+      "unmeasured": null
+     },
+     {
+      "path": "/api/tables/load-0",
+      "status": 200,
+      "queries": null,
+      "rowsRead": null,
+      "rowsWritten": null,
+      "unmeasured": null
+     },
+     {
+      "path": "/api/messages/unread-count",
+      "status": 200,
+      "queries": null,
+      "rowsRead": null,
+      "rowsWritten": null,
+      "unmeasured": null
+     },
+     {
+      "path": "/api/auth/me",
+      "status": 200,
+      "queries": null,
+      "rowsRead": null,
+      "rowsWritten": null,
+      "unmeasured": null
+     },
+     {
+      "path": "/api/service/status",
+      "status": 200,
+      "queries": null,
+      "rowsRead": null,
+      "rowsWritten": null,
+      "unmeasured": null
+     },
+     {
+      "path": "/api/friends",
+      "status": 200,
+      "queries": null,
+      "rowsRead": null,
+      "rowsWritten": null,
+      "unmeasured": null
+     },
+     {
+      "path": "/api/friends/presence",
+      "status": 200,
+      "queries": null,
+      "rowsRead": null,
+      "rowsWritten": null,
+      "unmeasured": null
+     },
+     {
+      "path": "/api/dm/9e3c003f-3277-431b-abf6-c0d86dd869b0?afterSeq=0",
+      "status": 200,
+      "queries": null,
+      "rowsRead": null,
+      "rowsWritten": null,
+      "unmeasured": null
+     },
+     {
+      "path": "/api/tournaments?status=active&limit=20",
+      "status": 200,
+      "queries": null,
+      "rowsRead": null,
+      "rowsWritten": null,
+      "unmeasured": null
+     }
+    ],
+    "seats": {
+     "changes": 12,
+     "ackMs": {
+      "n": 12,
+      "p50": 10,
+      "p95": 12,
+      "p99": 12,
+      "max": 12
+     },
+     "deliveryMs": {
+      "n": 1200,
+      "p50": 17,
+      "p95": 21,
+      "p99": 22,
+      "max": 22
+     },
+     "missed": 0
+    },
+    "room": {
+     "createMs": 49,
+     "createdMs": {
+      "n": 100,
+      "p50": 61,
+      "p95": 64,
+      "p99": 64,
+      "max": 64
+     },
+     "closedMs": {
+      "n": 100,
+      "p50": 34,
+      "p95": 37,
+      "p99": 37,
+      "max": 37
+     },
+     "missed": 0,
+     "removedEventsPerViewer": {
+      "n": 100,
+      "p50": 1,
+      "p95": 1,
+      "p99": 1,
+      "max": 1
+     }
+    },
+    "burst": {
+     "spectators": 30,
+     "openedAllMs": 257,
+     "lastCountMs": {
+      "n": 100,
+      "p50": 1025,
+      "p95": 1027,
+      "p99": 1028,
+      "max": 1028
+     },
+     "emptiedMs": {
+      "n": 100,
+      "p50": 1042,
+      "p95": 1044,
+      "p99": 1044,
+      "max": 1044
+     },
+     "missed": 0,
+     "eventsPerViewer": {
+      "n": 100,
+      "p50": 4,
+      "p95": 4,
+      "p99": 4,
+      "max": 4
+     },
+     "tableSaysSpectators": {
+      "up": 30,
+      "down": 0
+     }
+    },
+    "grants": {
+     "members": 20,
+     "pagesEach": 3,
+     "grantMs": {
+      "n": 20,
+      "p50": 42,
+      "p95": 75,
+      "p99": 75,
+      "max": 75
+     },
+     "deliveryMs": {
+      "n": 60,
+      "p50": 41,
+      "p95": 72,
+      "p99": 72,
+      "max": 72
+     },
+     "missed": 0,
+     "walletEventsPerPage": {
+      "n": 60,
+      "p50": 1,
+      "p95": 1,
+      "p99": 1,
+      "max": 1
+     },
+     "eventsAfterRetry": 0,
+     "ledgerRowsPerMember": {
+      "n": 20,
+      "p50": 1,
+      "p95": 1,
+      "p99": 1,
+      "max": 1
+     },
+     "balances": {
+      "n": 20,
+      "p50": 10500,
+      "p95": 10500,
+      "p99": 10500,
+      "max": 10500
+     }
+    },
+    "events": {
+     "received": 2744,
+     "duplicates": 0
+    },
+    "lostSockets": [],
+    "errors": []
+   },
+   "monitor": {
+    "at": "2026-12-30T05:27:41.022Z",
+    "config": {
+     "tables": 20,
+     "admins": 1,
+     "closed": 5000,
+     "sits": 4,
+     "hands": 6,
+     "seededTables": 10,
+     "d1Stats": false
+    },
+    "note": "local wrangler dev (workerd) on one machine; every room and hub shares one process. Not edge latency, not billing. Timings with d1Stats on include its re-run reads.",
+    "durationMs": 118692,
+    "listed": {
+     "items": 20,
+     "truncated": false
+    },
+    "rows": {
+     "before": [
+      {
+       "method": "GET",
+       "path": "/api/admin/monitor/tables",
+       "status": 200,
+       "queries": null,
+       "rowsRead": null,
+       "rowsWritten": null,
+       "unmeasured": null
+      },
+      {
+       "method": "GET",
+       "path": "/api/admin/monitor/tables?scope=closed",
+       "status": 200,
+       "queries": null,
+       "rowsRead": null,
+       "rowsWritten": null,
+       "unmeasured": null
+      },
+      {
+       "method": "GET",
+       "path": "/api/admin/monitor/tables?member=pmy9oyx1v14589",
+       "status": 200,
+       "queries": null,
+       "rowsRead": null,
+       "rowsWritten": null,
+       "unmeasured": null
+      },
+      {
+       "method": "GET",
+       "path": "/api/admin/ops/live",
+       "status": 200,
+       "queries": null,
+       "rowsRead": null,
+       "rowsWritten": null,
+       "unmeasured": null
+      },
+      {
+       "method": "GET",
+       "path": "/api/admin/tables?paged=1&limit=50&offset=0",
+       "status": 200,
+       "queries": null,
+       "rowsRead": null,
+       "rowsWritten": null,
+       "unmeasured": null
+      },
+      {
+       "method": "GET",
+       "path": "/api/admin/tables?paged=1&limit=50&offset=0&status=active",
+       "status": 200,
+       "queries": null,
+       "rowsRead": null,
+       "rowsWritten": null,
+       "unmeasured": null
+      },
+      {
+       "method": "POST",
+       "path": "/api/admin/monitor/rooms",
+       "status": 200,
+       "queries": null,
+       "rowsRead": null,
+       "rowsWritten": null,
+       "unmeasured": null
+      },
+      {
+       "method": "GET",
+       "path": "/api/tables",
+       "status": 200,
+       "queries": null,
+       "rowsRead": null,
+       "rowsWritten": null,
+       "unmeasured": null
+      }
+     ],
+     "after": [
+      {
+       "method": "GET",
+       "path": "/api/admin/monitor/tables",
+       "status": 200,
+       "queries": null,
+       "rowsRead": null,
+       "rowsWritten": null,
+       "unmeasured": null
+      },
+      {
+       "method": "GET",
+       "path": "/api/admin/monitor/tables?scope=closed",
+       "status": 200,
+       "queries": null,
+       "rowsRead": null,
+       "rowsWritten": null,
+       "unmeasured": null
+      },
+      {
+       "method": "GET",
+       "path": "/api/admin/monitor/tables?member=pmy9oyx1v14589",
+       "status": 200,
+       "queries": null,
+       "rowsRead": null,
+       "rowsWritten": null,
+       "unmeasured": null
+      },
+      {
+       "method": "GET",
+       "path": "/api/admin/ops/live",
+       "status": 200,
+       "queries": null,
+       "rowsRead": null,
+       "rowsWritten": null,
+       "unmeasured": null
+      },
+      {
+       "method": "GET",
+       "path": "/api/admin/tables?paged=1&limit=50&offset=0",
+       "status": 200,
+       "queries": null,
+       "rowsRead": null,
+       "rowsWritten": null,
+       "unmeasured": null
+      },
+      {
+       "method": "GET",
+       "path": "/api/admin/tables?paged=1&limit=50&offset=0&status=active",
+       "status": 200,
+       "queries": null,
+       "rowsRead": null,
+       "rowsWritten": null,
+       "unmeasured": null
+      },
+      {
+       "method": "POST",
+       "path": "/api/admin/monitor/rooms",
+       "status": 200,
+       "queries": null,
+       "rowsRead": null,
+       "rowsWritten": null,
+       "unmeasured": null
+      },
+      {
+       "method": "GET",
+       "path": "/api/tables",
+       "status": 200,
+       "queries": null,
+       "rowsRead": null,
+       "rowsWritten": null,
+       "unmeasured": null
+      }
+     ]
+    },
+    "latencyMs": {
+     "gridTables": {
+      "n": 3,
+      "p50": 10,
+      "p95": 11,
+      "p99": 11,
+      "max": 11
+     },
+     "gridOps": {
+      "n": 3,
+      "p50": 18,
+      "p95": 18,
+      "p99": 18,
+      "max": 18
+     },
+     "roomsColdRequest": {
+      "n": 1,
+      "p50": 223,
+      "p95": 223,
+      "p99": 223,
+      "max": 223
+     },
+     "roomsColdRoom": {
+      "n": 20,
+      "p50": 162,
+      "p95": 212,
+      "p99": 212,
+      "max": 212
+     },
+     "roomsWarmRequest": {
+      "n": 1,
+      "p50": 18,
+      "p95": 18,
+      "p99": 18,
+      "max": 18
+     },
+     "roomsWarmRoom": {
+      "n": 20,
+      "p50": 3,
+      "p95": 3,
+      "p99": 3,
+      "max": 3
+     },
+     "unfollowedSitAck": {
+      "n": 4,
+      "p50": 7,
+      "p95": 11,
+      "p99": 11,
+      "max": 11
+     },
+     "unfollowedLeaveAck": {
+      "n": 4,
+      "p50": 7,
+      "p95": 10,
+      "p99": 10,
+      "max": 10
+     },
+     "unfollowedCounts": {
+      "n": 8,
+      "p50": 11,
+      "p95": 19,
+      "p99": 19,
+      "max": 19
+     },
+     "followedSitAck": {
+      "n": 4,
+      "p50": 8,
+      "p95": 9,
+      "p99": 9,
+      "max": 9
+     },
+     "followedLeaveAck": {
+      "n": 4,
+      "p50": 8,
+      "p95": 11,
+      "p99": 11,
+      "max": 11
+     },
+     "followedCounts": {
+      "n": 8,
+      "p50": 11,
+      "p95": 15,
+      "p99": 15,
+      "max": 15
+     },
+     "followedRoom": {
+      "n": 8,
+      "p50": 16,
+      "p95": 18,
+      "p99": 18,
+      "max": 18
+     },
+     "unfollowedAction": {
+      "n": 52,
+      "p50": 5,
+      "p95": 8,
+      "p99": 9,
+      "max": 9
+     },
+     "followedAction": {
+      "n": 51,
+      "p50": 4,
+      "p95": 6,
+      "p99": 7,
+      "max": 7
+     }
+    },
+    "roomsCalls": {
+     "perRead": 20,
+     "cold": 20,
+     "warm": 20,
+     "coldUnavailable": 0,
+     "warmUnavailable": 0,
+     "countsEventsAfterCold": 0,
+     "countsEventsAfterWarm": 0
+    },
+    "hands": {
+     "unfollowed": {
+      "hands": 6,
+      "actions": 52,
+      "short": false,
+      "durationMs": 42489
+     },
+     "followed": {
+      "hands": 6,
+      "actions": 51,
+      "short": false,
+      "durationMs": 42412,
+      "roomPushesToOneAdmin": 13
+     }
+    },
+    "missed": {
+     "unfollowedCounts": 0,
+     "followedCounts": 0,
+     "followedRoom": 0
+    },
+    "events": {
+     "perSocket": {
+      "n": 1,
+      "p50": 55,
+      "p95": 55,
+      "p99": 55,
+      "max": 55
+     },
+     "duplicates": 0
+    },
+    "privateFrames": 0,
+    "lostSockets": 0,
+    "errors": []
+   }
+  },
+  "r3": {
+   "load": {
+    "environment": "local wrangler dev (workerd) on the developer machine, one process for every table; not the Cloudflare edge",
+    "when": "2026-12-30T05:32:30.658Z",
+    "config": {
+     "tables": 10,
+     "players": 4,
+     "spectators": 2,
+     "hands": 5,
+     "raiseChance": 0.15
+    },
+    "sockets": 60,
+    "durationMs": {
+     "total": 45561,
+     "connectAll": 617,
+     "play": 37283
+    },
+    "hands": {
+     "recordedInD1": 49,
+     "perTableInD1": [
+      16,
+      5,
+      5,
+      5,
+      5,
+      5,
+      5,
+      5,
+      5,
+      5
+     ],
+     "seenByClients": [
+      5,
+      5,
+      5,
+      5,
+      5,
+      5,
+      5,
+      5,
+      5,
+      5
+     ],
+     "perSecond": 1.31,
+     "stoppedEarly": []
+    },
+    "actions": {
+     "total": 1021,
+     "raises": 158,
+     "perHand": 20.8
+    },
+    "latencyMs": {
+     "signup": {
+      "n": 60,
+      "p50": 313,
+      "p95": 321,
+      "p99": 323,
+      "max": 323
+     },
+     "wsConnect": {
+      "n": 60,
+      "p50": 99,
+      "p95": 174,
+      "p99": 174,
+      "max": 174
+     },
+     "sit": {
+      "n": 40,
+      "p50": 95,
+      "p95": 99,
+      "p99": 99,
+      "max": 99
+     },
+     "actionRoundTrip": {
+      "n": 1021,
+      "p50": 16,
+      "p95": 36,
+      "p99": 52,
+      "max": 72
+     },
+     "actionRoundTripEndingHand": {
+      "n": 49,
+      "p50": 16,
+      "p95": 37,
+      "p99": 51,
+      "max": 51
+     },
+     "actionRoundTripWithinHand": {
+      "n": 972,
+      "p50": 16,
+      "p95": 35,
+      "p99": 52,
+      "max": 72
+     },
+     "fanoutSlowestSocket": {
+      "n": 1021,
+      "p50": 16,
+      "p95": 36,
+      "p99": 52,
+      "max": 72
+     },
+     "leave": {
+      "n": 40,
+      "p50": 34,
+      "p95": 79,
+      "p99": 86,
+      "max": 86
+     },
+     "lobbyList": {
+      "n": 38,
+      "p50": 15,
+      "p95": 45,
+      "p99": 77,
+      "max": 77
+     }
+    },
+    "messages": {
+     "clientToServer": 1101,
+     "serverToClient": 8337,
+     "serverToClientPerHand": 170,
+     "serverToClientBytes": 16601732,
+     "missedFanout": 0
+    },
+    "d1RowsAdded": {
+     "hands": 49,
+     "hand_players": 196,
+     "chip_ledger": 80,
+     "table_sessions": 40,
+     "rate_limits": 60,
+     "sessions": 0,
+     "admin_audit_log": 1,
+     "reconciliation_events": 0
+    },
+    "d1RowsAddedPerHand": {
+     "hands": 1,
+     "hand_players": 4
+    },
+    "problems": {
+     "clientErrors": [],
+     "serverErrorMessages": 0,
+     "unexpectedCloses": 0,
+     "lobbyFailures": 0
+    },
+    "conservation": {
+     "playerWallets": 400000,
+     "expected": 400000,
+     "spectatorsUntouched": true,
+     "reconcileMismatches": 0,
+     "openTableSessions": 0
+    }
+   },
+   "realtime": {
+    "at": "2026-12-30T05:33:07.091Z",
+    "config": {
+     "viewers": 100,
+     "changes": 6,
+     "burst": 30,
+     "grantees": 20,
+     "devices": 3,
+     "tablesListed": 20,
+     "d1Stats": false
+    },
+    "note": "local wrangler dev (workerd) on one machine; every hub shares one process. Not edge latency, not billing.",
+    "durationMs": 30135,
+    "accounts": {
+     "n": 100,
+     "signupMs": {
+      "n": 100,
+      "p50": 582,
+      "p95": 1519,
+      "p99": 1523,
+      "max": 1523
+     }
+    },
+    "connect": {
+     "inMs": 526,
+     "perSocketMs": {
+      "n": 100,
+      "p50": 127,
+      "p95": 173,
+      "p99": 176,
+      "max": 176
+     },
+     "failures": 0,
+     "extraDeviceSockets": 40
+    },
+    "d1RowsPerRequest": [
+     {
+      "path": "/api/tables",
+      "status": 200,
+      "queries": null,
+      "rowsRead": null,
+      "rowsWritten": null,
+      "unmeasured": null
+     },
+     {
+      "path": "/api/tables/load-0",
+      "status": 200,
+      "queries": null,
+      "rowsRead": null,
+      "rowsWritten": null,
+      "unmeasured": null
+     },
+     {
+      "path": "/api/messages/unread-count",
+      "status": 200,
+      "queries": null,
+      "rowsRead": null,
+      "rowsWritten": null,
+      "unmeasured": null
+     },
+     {
+      "path": "/api/auth/me",
+      "status": 200,
+      "queries": null,
+      "rowsRead": null,
+      "rowsWritten": null,
+      "unmeasured": null
+     },
+     {
+      "path": "/api/service/status",
+      "status": 200,
+      "queries": null,
+      "rowsRead": null,
+      "rowsWritten": null,
+      "unmeasured": null
+     },
+     {
+      "path": "/api/friends",
+      "status": 200,
+      "queries": null,
+      "rowsRead": null,
+      "rowsWritten": null,
+      "unmeasured": null
+     },
+     {
+      "path": "/api/friends/presence",
+      "status": 200,
+      "queries": null,
+      "rowsRead": null,
+      "rowsWritten": null,
+      "unmeasured": null
+     },
+     {
+      "path": "/api/dm/cceea719-0346-4137-95c1-99722a3b04ee?afterSeq=0",
+      "status": 200,
+      "queries": null,
+      "rowsRead": null,
+      "rowsWritten": null,
+      "unmeasured": null
+     },
+     {
+      "path": "/api/tournaments?status=active&limit=20",
+      "status": 200,
+      "queries": null,
+      "rowsRead": null,
+      "rowsWritten": null,
+      "unmeasured": null
+     }
+    ],
+    "seats": {
+     "changes": 12,
+     "ackMs": {
+      "n": 12,
+      "p50": 10,
+      "p95": 12,
+      "p99": 12,
+      "max": 12
+     },
+     "deliveryMs": {
+      "n": 1200,
+      "p50": 17,
+      "p95": 21,
+      "p99": 22,
+      "max": 22
+     },
+     "missed": 0
+    },
+    "room": {
+     "createMs": 35,
+     "createdMs": {
+      "n": 100,
+      "p50": 49,
+      "p95": 52,
+      "p99": 52,
+      "max": 52
+     },
+     "closedMs": {
+      "n": 100,
+      "p50": 34,
+      "p95": 37,
+      "p99": 37,
+      "max": 37
+     },
+     "missed": 0,
+     "removedEventsPerViewer": {
+      "n": 100,
+      "p50": 1,
+      "p95": 1,
+      "p99": 1,
+      "max": 1
+     }
+    },
+    "burst": {
+     "spectators": 30,
+     "openedAllMs": 267,
+     "lastCountMs": {
+      "n": 100,
+      "p50": 1036,
+      "p95": 1038,
+      "p99": 1038,
+      "max": 1038
+     },
+     "emptiedMs": {
+      "n": 100,
+      "p50": 1038,
+      "p95": 1041,
+      "p99": 1041,
+      "max": 1041
+     },
+     "missed": 0,
+     "eventsPerViewer": {
+      "n": 100,
+      "p50": 4,
+      "p95": 4,
+      "p99": 4,
+      "max": 4
+     },
+     "tableSaysSpectators": {
+      "up": 30,
+      "down": 0
+     }
+    },
+    "grants": {
+     "members": 20,
+     "pagesEach": 3,
+     "grantMs": {
+      "n": 20,
+      "p50": 43,
+      "p95": 72,
+      "p99": 72,
+      "max": 72
+     },
+     "deliveryMs": {
+      "n": 60,
+      "p50": 42,
+      "p95": 70,
+      "p99": 70,
+      "max": 70
+     },
+     "missed": 0,
+     "walletEventsPerPage": {
+      "n": 60,
+      "p50": 1,
+      "p95": 1,
+      "p99": 1,
+      "max": 1
+     },
+     "eventsAfterRetry": 0,
+     "ledgerRowsPerMember": {
+      "n": 20,
+      "p50": 1,
+      "p95": 1,
+      "p99": 1,
+      "max": 1
+     },
+     "balances": {
+      "n": 20,
+      "p50": 10500,
+      "p95": 10500,
+      "p99": 10500,
+      "max": 10500
+     }
+    },
+    "events": {
+     "received": 2744,
+     "duplicates": 0
+    },
+    "lostSockets": [],
+    "errors": []
+   },
+   "monitor": {
+    "at": "2026-12-30T05:31:44.738Z",
+    "config": {
+     "tables": 20,
+     "admins": 1,
+     "closed": 5000,
+     "sits": 4,
+     "hands": 6,
+     "seededTables": 10,
+     "d1Stats": false
+    },
+    "note": "local wrangler dev (workerd) on one machine; every room and hub shares one process. Not edge latency, not billing. Timings with d1Stats on include its re-run reads.",
+    "durationMs": 119665,
+    "listed": {
+     "items": 20,
+     "truncated": false
+    },
+    "rows": {
+     "before": [
+      {
+       "method": "GET",
+       "path": "/api/admin/monitor/tables",
+       "status": 200,
+       "queries": null,
+       "rowsRead": null,
+       "rowsWritten": null,
+       "unmeasured": null
+      },
+      {
+       "method": "GET",
+       "path": "/api/admin/monitor/tables?scope=closed",
+       "status": 200,
+       "queries": null,
+       "rowsRead": null,
+       "rowsWritten": null,
+       "unmeasured": null
+      },
+      {
+       "method": "GET",
+       "path": "/api/admin/monitor/tables?member=pmy9p44ej17295",
+       "status": 200,
+       "queries": null,
+       "rowsRead": null,
+       "rowsWritten": null,
+       "unmeasured": null
+      },
+      {
+       "method": "GET",
+       "path": "/api/admin/ops/live",
+       "status": 200,
+       "queries": null,
+       "rowsRead": null,
+       "rowsWritten": null,
+       "unmeasured": null
+      },
+      {
+       "method": "GET",
+       "path": "/api/admin/tables?paged=1&limit=50&offset=0",
+       "status": 200,
+       "queries": null,
+       "rowsRead": null,
+       "rowsWritten": null,
+       "unmeasured": null
+      },
+      {
+       "method": "GET",
+       "path": "/api/admin/tables?paged=1&limit=50&offset=0&status=active",
+       "status": 200,
+       "queries": null,
+       "rowsRead": null,
+       "rowsWritten": null,
+       "unmeasured": null
+      },
+      {
+       "method": "POST",
+       "path": "/api/admin/monitor/rooms",
+       "status": 200,
+       "queries": null,
+       "rowsRead": null,
+       "rowsWritten": null,
+       "unmeasured": null
+      },
+      {
+       "method": "GET",
+       "path": "/api/tables",
+       "status": 200,
+       "queries": null,
+       "rowsRead": null,
+       "rowsWritten": null,
+       "unmeasured": null
+      }
+     ],
+     "after": [
+      {
+       "method": "GET",
+       "path": "/api/admin/monitor/tables",
+       "status": 200,
+       "queries": null,
+       "rowsRead": null,
+       "rowsWritten": null,
+       "unmeasured": null
+      },
+      {
+       "method": "GET",
+       "path": "/api/admin/monitor/tables?scope=closed",
+       "status": 200,
+       "queries": null,
+       "rowsRead": null,
+       "rowsWritten": null,
+       "unmeasured": null
+      },
+      {
+       "method": "GET",
+       "path": "/api/admin/monitor/tables?member=pmy9p44ej17295",
+       "status": 200,
+       "queries": null,
+       "rowsRead": null,
+       "rowsWritten": null,
+       "unmeasured": null
+      },
+      {
+       "method": "GET",
+       "path": "/api/admin/ops/live",
+       "status": 200,
+       "queries": null,
+       "rowsRead": null,
+       "rowsWritten": null,
+       "unmeasured": null
+      },
+      {
+       "method": "GET",
+       "path": "/api/admin/tables?paged=1&limit=50&offset=0",
+       "status": 200,
+       "queries": null,
+       "rowsRead": null,
+       "rowsWritten": null,
+       "unmeasured": null
+      },
+      {
+       "method": "GET",
+       "path": "/api/admin/tables?paged=1&limit=50&offset=0&status=active",
+       "status": 200,
+       "queries": null,
+       "rowsRead": null,
+       "rowsWritten": null,
+       "unmeasured": null
+      },
+      {
+       "method": "POST",
+       "path": "/api/admin/monitor/rooms",
+       "status": 200,
+       "queries": null,
+       "rowsRead": null,
+       "rowsWritten": null,
+       "unmeasured": null
+      },
+      {
+       "method": "GET",
+       "path": "/api/tables",
+       "status": 200,
+       "queries": null,
+       "rowsRead": null,
+       "rowsWritten": null,
+       "unmeasured": null
+      }
+     ]
+    },
+    "latencyMs": {
+     "gridTables": {
+      "n": 3,
+      "p50": 11,
+      "p95": 11,
+      "p99": 11,
+      "max": 11
+     },
+     "gridOps": {
+      "n": 3,
+      "p50": 18,
+      "p95": 19,
+      "p99": 19,
+      "max": 19
+     },
+     "roomsColdRequest": {
+      "n": 1,
+      "p50": 221,
+      "p95": 221,
+      "p99": 221,
+      "max": 221
+     },
+     "roomsColdRoom": {
+      "n": 20,
+      "p50": 160,
+      "p95": 209,
+      "p99": 209,
+      "max": 209
+     },
+     "roomsWarmRequest": {
+      "n": 1,
+      "p50": 19,
+      "p95": 19,
+      "p99": 19,
+      "max": 19
+     },
+     "roomsWarmRoom": {
+      "n": 20,
+      "p50": 3,
+      "p95": 3,
+      "p99": 3,
+      "max": 3
+     },
+     "unfollowedSitAck": {
+      "n": 4,
+      "p50": 8,
+      "p95": 11,
+      "p99": 11,
+      "max": 11
+     },
+     "unfollowedLeaveAck": {
+      "n": 4,
+      "p50": 12,
+      "p95": 13,
+      "p99": 13,
+      "max": 13
+     },
+     "unfollowedCounts": {
+      "n": 8,
+      "p50": 14,
+      "p95": 23,
+      "p99": 23,
+      "max": 23
+     },
+     "followedSitAck": {
+      "n": 4,
+      "p50": 8,
+      "p95": 10,
+      "p99": 10,
+      "max": 10
+     },
+     "followedLeaveAck": {
+      "n": 4,
+      "p50": 8,
+      "p95": 10,
+      "p99": 10,
+      "max": 10
+     },
+     "followedCounts": {
+      "n": 8,
+      "p50": 12,
+      "p95": 15,
+      "p99": 15,
+      "max": 15
+     },
+     "followedRoom": {
+      "n": 8,
+      "p50": 18,
+      "p95": 33,
+      "p99": 33,
+      "max": 33
+     },
+     "unfollowedAction": {
+      "n": 54,
+      "p50": 5,
+      "p95": 8,
+      "p99": 11,
+      "max": 11
+     },
+     "followedAction": {
+      "n": 53,
+      "p50": 4,
+      "p95": 6,
+      "p99": 7,
+      "max": 7
+     }
+    },
+    "roomsCalls": {
+     "perRead": 20,
+     "cold": 20,
+     "warm": 20,
+     "coldUnavailable": 0,
+     "warmUnavailable": 0,
+     "countsEventsAfterCold": 0,
+     "countsEventsAfterWarm": 0
+    },
+    "hands": {
+     "unfollowed": {
+      "hands": 6,
+      "actions": 54,
+      "short": false,
+      "durationMs": 42561
+     },
+     "followed": {
+      "hands": 6,
+      "actions": 53,
+      "short": false,
+      "durationMs": 42458,
+      "roomPushesToOneAdmin": 13
+     }
+    },
+    "missed": {
+     "unfollowedCounts": 0,
+     "followedCounts": 0,
+     "followedRoom": 0
+    },
+    "events": {
+     "perSocket": {
+      "n": 1,
+      "p50": 55,
+      "p95": 55,
+      "p99": 55,
+      "max": 55
+     },
+     "duplicates": 0
+    },
+    "privateFrames": 0,
+    "lostSockets": 0,
+    "errors": []
+   }
+  },
+  "r4": {
+   "load": {
+    "environment": "local wrangler dev (workerd) on the developer machine, one process for every table; not the Cloudflare edge",
+    "when": "2026-12-30T05:48:12.582Z",
+    "config": {
+     "tables": 10,
+     "players": 4,
+     "spectators": 2,
+     "hands": 5,
+     "raiseChance": 0.15
+    },
+    "sockets": 60,
+    "durationMs": {
+     "total": 45615,
+     "connectAll": 644,
+     "play": 37571
+    },
+    "hands": {
+     "recordedInD1": 49,
+     "perTableInD1": [
+      16,
+      5,
+      5,
+      5,
+      5,
+      5,
+      5,
+      5,
+      5,
+      5
+     ],
+     "seenByClients": [
+      5,
+      5,
+      5,
+      5,
+      5,
+      5,
+      5,
+      5,
+      5,
+      5
+     ],
+     "perSecond": 1.3,
+     "stoppedEarly": []
+    },
+    "actions": {
+     "total": 1028,
+     "raises": 167,
+     "perHand": 21
+    },
+    "latencyMs": {
+     "signup": {
+      "n": 60,
+      "p50": 314,
+      "p95": 332,
+      "p99": 333,
+      "max": 333
+     },
+     "wsConnect": {
+      "n": 60,
+      "p50": 109,
+      "p95": 219,
+      "p99": 220,
+      "max": 220
+     },
+     "sit": {
+      "n": 40,
+      "p50": 87,
+      "p95": 105,
+      "p99": 105,
+      "max": 105
+     },
+     "actionRoundTrip": {
+      "n": 1028,
+      "p50": 17,
+      "p95": 39,
+      "p99": 52,
+      "max": 78
+     },
+     "actionRoundTripEndingHand": {
+      "n": 49,
+      "p50": 15,
+      "p95": 40,
+      "p99": 67,
+      "max": 67
+     },
+     "actionRoundTripWithinHand": {
+      "n": 979,
+      "p50": 17,
+      "p95": 38,
+      "p99": 52,
+      "max": 78
+     },
+     "fanoutSlowestSocket": {
+      "n": 1028,
+      "p50": 17,
+      "p95": 39,
+      "p99": 52,
+      "max": 78
+     },
+     "leave": {
+      "n": 40,
+      "p50": 42,
+      "p95": 81,
+      "p99": 95,
+      "max": 95
+     },
+     "lobbyList": {
+      "n": 38,
+      "p50": 14,
+      "p95": 70,
+      "p99": 73,
+      "max": 73
+     }
+    },
+    "messages": {
+     "clientToServer": 1108,
+     "serverToClient": 8386,
+     "serverToClientPerHand": 171,
+     "serverToClientBytes": 16717683,
+     "missedFanout": 0
+    },
+    "d1RowsAdded": {
+     "hands": 49,
+     "hand_players": 196,
+     "chip_ledger": 80,
+     "table_sessions": 40,
+     "rate_limits": 60,
+     "sessions": 0,
+     "admin_audit_log": 1,
+     "reconciliation_events": 0
+    },
+    "d1RowsAddedPerHand": {
+     "hands": 1,
+     "hand_players": 4
+    },
+    "problems": {
+     "clientErrors": [],
+     "serverErrorMessages": 0,
+     "unexpectedCloses": 0,
+     "lobbyFailures": 0
+    },
+    "conservation": {
+     "playerWallets": 400000,
+     "expected": 400000,
+     "spectatorsUntouched": true,
+     "reconcileMismatches": 0,
+     "openTableSessions": 0
+    }
+   },
+   "realtime": {
+    "at": "2026-12-30T05:48:45.838Z",
+    "config": {
+     "viewers": 100,
+     "changes": 6,
+     "burst": 30,
+     "grantees": 20,
+     "devices": 3,
+     "tablesListed": 20,
+     "d1Stats": false
+    },
+    "note": "local wrangler dev (workerd) on one machine; every hub shares one process. Not edge latency, not billing.",
+    "durationMs": 30203,
+    "accounts": {
+     "n": 100,
+     "signupMs": {
+      "n": 100,
+      "p50": 574,
+      "p95": 1558,
+      "p99": 1562,
+      "max": 1562
+     }
+    },
+    "connect": {
+     "inMs": 530,
+     "perSocketMs": {
+      "n": 100,
+      "p50": 127,
+      "p95": 169,
+      "p99": 171,
+      "max": 171
+     },
+     "failures": 0,
+     "extraDeviceSockets": 40
+    },
+    "d1RowsPerRequest": [
+     {
+      "path": "/api/tables",
+      "status": 200,
+      "queries": null,
+      "rowsRead": null,
+      "rowsWritten": null,
+      "unmeasured": null
+     },
+     {
+      "path": "/api/tables/load-0",
+      "status": 200,
+      "queries": null,
+      "rowsRead": null,
+      "rowsWritten": null,
+      "unmeasured": null
+     },
+     {
+      "path": "/api/messages/unread-count",
+      "status": 200,
+      "queries": null,
+      "rowsRead": null,
+      "rowsWritten": null,
+      "unmeasured": null
+     },
+     {
+      "path": "/api/auth/me",
+      "status": 200,
+      "queries": null,
+      "rowsRead": null,
+      "rowsWritten": null,
+      "unmeasured": null
+     },
+     {
+      "path": "/api/service/status",
+      "status": 200,
+      "queries": null,
+      "rowsRead": null,
+      "rowsWritten": null,
+      "unmeasured": null
+     },
+     {
+      "path": "/api/friends",
+      "status": 200,
+      "queries": null,
+      "rowsRead": null,
+      "rowsWritten": null,
+      "unmeasured": null
+     },
+     {
+      "path": "/api/friends/presence",
+      "status": 200,
+      "queries": null,
+      "rowsRead": null,
+      "rowsWritten": null,
+      "unmeasured": null
+     },
+     {
+      "path": "/api/dm/36b71d64-6c1e-4c0d-ac3a-5118ca01268e?afterSeq=0",
+      "status": 200,
+      "queries": null,
+      "rowsRead": null,
+      "rowsWritten": null,
+      "unmeasured": null
+     },
+     {
+      "path": "/api/tournaments?status=active&limit=20",
+      "status": 200,
+      "queries": null,
+      "rowsRead": null,
+      "rowsWritten": null,
+      "unmeasured": null
+     }
+    ],
+    "seats": {
+     "changes": 12,
+     "ackMs": {
+      "n": 12,
+      "p50": 8,
+      "p95": 13,
+      "p99": 13,
+      "max": 13
+     },
+     "deliveryMs": {
+      "n": 1200,
+      "p50": 15,
+      "p95": 20,
+      "p99": 21,
+      "max": 21
+     },
+     "missed": 0
+    },
+    "room": {
+     "createMs": 39,
+     "createdMs": {
+      "n": 100,
+      "p50": 56,
+      "p95": 59,
+      "p99": 59,
+      "max": 59
+     },
+     "closedMs": {
+      "n": 100,
+      "p50": 34,
+      "p95": 36,
+      "p99": 37,
+      "max": 37
+     },
+     "missed": 0,
+     "removedEventsPerViewer": {
+      "n": 100,
+      "p50": 1,
+      "p95": 1,
+      "p99": 1,
+      "max": 1
+     }
+    },
+    "burst": {
+     "spectators": 30,
+     "openedAllMs": 262,
+     "lastCountMs": {
+      "n": 100,
+      "p50": 1038,
+      "p95": 1040,
+      "p99": 1041,
+      "max": 1041
+     },
+     "emptiedMs": {
+      "n": 100,
+      "p50": 1043,
+      "p95": 1045,
+      "p99": 1045,
+      "max": 1045
+     },
+     "missed": 0,
+     "eventsPerViewer": {
+      "n": 100,
+      "p50": 4,
+      "p95": 4,
+      "p99": 4,
+      "max": 4
+     },
+     "tableSaysSpectators": {
+      "up": 30,
+      "down": 0
+     }
+    },
+    "grants": {
+     "members": 20,
+     "pagesEach": 3,
+     "grantMs": {
+      "n": 20,
+      "p50": 45,
+      "p95": 54,
+      "p99": 54,
+      "max": 54
+     },
+     "deliveryMs": {
+      "n": 60,
+      "p50": 42,
+      "p95": 55,
+      "p99": 55,
+      "max": 55
+     },
+     "missed": 0,
+     "walletEventsPerPage": {
+      "n": 60,
+      "p50": 1,
+      "p95": 1,
+      "p99": 1,
+      "max": 1
+     },
+     "eventsAfterRetry": 0,
+     "ledgerRowsPerMember": {
+      "n": 20,
+      "p50": 1,
+      "p95": 1,
+      "p99": 1,
+      "max": 1
+     },
+     "balances": {
+      "n": 20,
+      "p50": 10500,
+      "p95": 10500,
+      "p99": 10500,
+      "max": 10500
+     }
+    },
+    "events": {
+     "received": 2744,
+     "duplicates": 0
+    },
+    "lostSockets": [],
+    "errors": []
+   },
+   "monitor": {
+    "at": "2026-12-30T05:47:26.616Z",
+    "config": {
+     "tables": 20,
+     "admins": 1,
+     "closed": 5000,
+     "sits": 4,
+     "hands": 6,
+     "seededTables": 10,
+     "d1Stats": false
+    },
+    "note": "local wrangler dev (workerd) on one machine; every room and hub shares one process. Not edge latency, not billing. Timings with d1Stats on include its re-run reads.",
+    "durationMs": 118730,
+    "listed": {
+     "items": 20,
+     "truncated": false
+    },
+    "rows": {
+     "before": [
+      {
+       "method": "GET",
+       "path": "/api/admin/monitor/tables",
+       "status": 200,
+       "queries": null,
+       "rowsRead": null,
+       "rowsWritten": null,
+       "unmeasured": null
+      },
+      {
+       "method": "GET",
+       "path": "/api/admin/monitor/tables?scope=closed",
+       "status": 200,
+       "queries": null,
+       "rowsRead": null,
+       "rowsWritten": null,
+       "unmeasured": null
+      },
+      {
+       "method": "GET",
+       "path": "/api/admin/monitor/tables?member=pmy9pobta19524",
+       "status": 200,
+       "queries": null,
+       "rowsRead": null,
+       "rowsWritten": null,
+       "unmeasured": null
+      },
+      {
+       "method": "GET",
+       "path": "/api/admin/ops/live",
+       "status": 200,
+       "queries": null,
+       "rowsRead": null,
+       "rowsWritten": null,
+       "unmeasured": null
+      },
+      {
+       "method": "GET",
+       "path": "/api/admin/tables?paged=1&limit=50&offset=0",
+       "status": 200,
+       "queries": null,
+       "rowsRead": null,
+       "rowsWritten": null,
+       "unmeasured": null
+      },
+      {
+       "method": "GET",
+       "path": "/api/admin/tables?paged=1&limit=50&offset=0&status=active",
+       "status": 200,
+       "queries": null,
+       "rowsRead": null,
+       "rowsWritten": null,
+       "unmeasured": null
+      },
+      {
+       "method": "POST",
+       "path": "/api/admin/monitor/rooms",
+       "status": 200,
+       "queries": null,
+       "rowsRead": null,
+       "rowsWritten": null,
+       "unmeasured": null
+      },
+      {
+       "method": "GET",
+       "path": "/api/tables",
+       "status": 200,
+       "queries": null,
+       "rowsRead": null,
+       "rowsWritten": null,
+       "unmeasured": null
+      }
+     ],
+     "after": [
+      {
+       "method": "GET",
+       "path": "/api/admin/monitor/tables",
+       "status": 200,
+       "queries": null,
+       "rowsRead": null,
+       "rowsWritten": null,
+       "unmeasured": null
+      },
+      {
+       "method": "GET",
+       "path": "/api/admin/monitor/tables?scope=closed",
+       "status": 200,
+       "queries": null,
+       "rowsRead": null,
+       "rowsWritten": null,
+       "unmeasured": null
+      },
+      {
+       "method": "GET",
+       "path": "/api/admin/monitor/tables?member=pmy9pobta19524",
+       "status": 200,
+       "queries": null,
+       "rowsRead": null,
+       "rowsWritten": null,
+       "unmeasured": null
+      },
+      {
+       "method": "GET",
+       "path": "/api/admin/ops/live",
+       "status": 200,
+       "queries": null,
+       "rowsRead": null,
+       "rowsWritten": null,
+       "unmeasured": null
+      },
+      {
+       "method": "GET",
+       "path": "/api/admin/tables?paged=1&limit=50&offset=0",
+       "status": 200,
+       "queries": null,
+       "rowsRead": null,
+       "rowsWritten": null,
+       "unmeasured": null
+      },
+      {
+       "method": "GET",
+       "path": "/api/admin/tables?paged=1&limit=50&offset=0&status=active",
+       "status": 200,
+       "queries": null,
+       "rowsRead": null,
+       "rowsWritten": null,
+       "unmeasured": null
+      },
+      {
+       "method": "POST",
+       "path": "/api/admin/monitor/rooms",
+       "status": 200,
+       "queries": null,
+       "rowsRead": null,
+       "rowsWritten": null,
+       "unmeasured": null
+      },
+      {
+       "method": "GET",
+       "path": "/api/tables",
+       "status": 200,
+       "queries": null,
+       "rowsRead": null,
+       "rowsWritten": null,
+       "unmeasured": null
+      }
+     ]
+    },
+    "latencyMs": {
+     "gridTables": {
+      "n": 3,
+      "p50": 10,
+      "p95": 11,
+      "p99": 11,
+      "max": 11
+     },
+     "gridOps": {
+      "n": 3,
+      "p50": 17,
+      "p95": 18,
+      "p99": 18,
+      "max": 18
+     },
+     "roomsColdRequest": {
+      "n": 1,
+      "p50": 212,
+      "p95": 212,
+      "p99": 212,
+      "max": 212
+     },
+     "roomsColdRoom": {
+      "n": 20,
+      "p50": 152,
+      "p95": 202,
+      "p99": 202,
+      "max": 202
+     },
+     "roomsWarmRequest": {
+      "n": 1,
+      "p50": 17,
+      "p95": 17,
+      "p99": 17,
+      "max": 17
+     },
+     "roomsWarmRoom": {
+      "n": 20,
+      "p50": 3,
+      "p95": 3,
+      "p99": 3,
+      "max": 3
+     },
+     "unfollowedSitAck": {
+      "n": 4,
+      "p50": 11,
+      "p95": 13,
+      "p99": 13,
+      "max": 13
+     },
+     "unfollowedLeaveAck": {
+      "n": 4,
+      "p50": 7,
+      "p95": 7,
+      "p99": 7,
+      "max": 7
+     },
+     "unfollowedCounts": {
+      "n": 8,
+      "p50": 12,
+      "p95": 21,
+      "p99": 21,
+      "max": 21
+     },
+     "followedSitAck": {
+      "n": 4,
+      "p50": 11,
+      "p95": 12,
+      "p99": 12,
+      "max": 12
+     },
+     "followedLeaveAck": {
+      "n": 4,
+      "p50": 9,
+      "p95": 10,
+      "p99": 10,
+      "max": 10
+     },
+     "followedCounts": {
+      "n": 8,
+      "p50": 12,
+      "p95": 18,
+      "p99": 18,
+      "max": 18
+     },
+     "followedRoom": {
+      "n": 8,
+      "p50": 17,
+      "p95": 33,
+      "p99": 33,
+      "max": 33
+     },
+     "unfollowedAction": {
+      "n": 54,
+      "p50": 4,
+      "p95": 8,
+      "p99": 9,
+      "max": 9
+     },
+     "followedAction": {
+      "n": 51,
+      "p50": 4,
+      "p95": 6,
+      "p99": 7,
+      "max": 7
+     }
+    },
+    "roomsCalls": {
+     "perRead": 20,
+     "cold": 20,
+     "warm": 20,
+     "coldUnavailable": 0,
+     "warmUnavailable": 0,
+     "countsEventsAfterCold": 0,
+     "countsEventsAfterWarm": 0
+    },
+    "hands": {
+     "unfollowed": {
+      "hands": 6,
+      "actions": 54,
+      "short": false,
+      "durationMs": 42483
+     },
+     "followed": {
+      "hands": 6,
+      "actions": 51,
+      "short": false,
+      "durationMs": 42386,
+      "roomPushesToOneAdmin": 13
+     }
+    },
+    "missed": {
+     "unfollowedCounts": 0,
+     "followedCounts": 0,
+     "followedRoom": 0
+    },
+    "events": {
+     "perSocket": {
+      "n": 1,
+      "p50": 55,
+      "p95": 55,
+      "p99": 55,
+      "max": 55
+     },
+     "duplicates": 0
+    },
+    "privateFrames": 0,
+    "lostSockets": 0,
+    "errors": []
+   }
+  },
+  "d1": {
+   "load": {
+    "environment": "local wrangler dev (workerd) on the developer machine, one process for every table; not the Cloudflare edge",
+    "when": "2026-12-30T05:40:13.050Z",
+    "config": {
+     "tables": 10,
+     "players": 4,
+     "spectators": 2,
+     "hands": 5,
+     "raiseChance": 0.15
+    },
+    "sockets": 60,
+    "durationMs": {
+     "total": 45928,
+     "connectAll": 858,
+     "play": 37207
+    },
+    "hands": {
+     "recordedInD1": 49,
+     "perTableInD1": [
+      16,
+      5,
+      5,
+      5,
+      5,
+      5,
+      5,
+      5,
+      5,
+      5
+     ],
+     "seenByClients": [
+      5,
+      5,
+      5,
+      5,
+      5,
+      5,
+      5,
+      5,
+      5,
+      5
+     ],
+     "perSecond": 1.32,
+     "stoppedEarly": []
+    },
+    "actions": {
+     "total": 1008,
+     "raises": 166,
+     "perHand": 20.6
+    },
+    "latencyMs": {
+     "signup": {
+      "n": 60,
+      "p50": 433,
+      "p95": 462,
+      "p99": 475,
+      "max": 475
+     },
+     "wsConnect": {
+      "n": 60,
+      "p50": 156,
+      "p95": 295,
+      "p99": 296,
+      "max": 296
+     },
+     "sit": {
+      "n": 40,
+      "p50": 88,
+      "p95": 96,
+      "p99": 96,
+      "max": 96
+     },
+     "actionRoundTrip": {
+      "n": 1008,
+      "p50": 15,
+      "p95": 36,
+      "p99": 49,
+      "max": 63
+     },
+     "actionRoundTripEndingHand": {
+      "n": 49,
+      "p50": 12,
+      "p95": 37,
+      "p99": 49,
+      "max": 49
+     },
+     "actionRoundTripWithinHand": {
+      "n": 959,
+      "p50": 15,
+      "p95": 36,
+      "p99": 49,
+      "max": 63
+     },
+     "fanoutSlowestSocket": {
+      "n": 1008,
+      "p50": 15,
+      "p95": 36,
+      "p99": 49,
+      "max": 63
+     },
+     "leave": {
+      "n": 40,
+      "p50": 37,
+      "p95": 75,
+      "p99": 82,
+      "max": 82
+     },
+     "lobbyList": {
+      "n": 37,
+      "p50": 19,
+      "p95": 69,
+      "p99": 213,
+      "max": 213
+     }
+    },
+    "messages": {
+     "clientToServer": 1088,
+     "serverToClient": 8246,
+     "serverToClientPerHand": 168,
+     "serverToClientBytes": 16431345,
+     "missedFanout": 0
+    },
+    "d1RowsAdded": {
+     "hands": 49,
+     "hand_players": 196,
+     "chip_ledger": 80,
+     "table_sessions": 40,
+     "rate_limits": 60,
+     "sessions": 0,
+     "admin_audit_log": 1,
+     "reconciliation_events": 0
+    },
+    "d1RowsAddedPerHand": {
+     "hands": 1,
+     "hand_players": 4
+    },
+    "problems": {
+     "clientErrors": [],
+     "serverErrorMessages": 0,
+     "unexpectedCloses": 0,
+     "lobbyFailures": 0
+    },
+    "conservation": {
+     "playerWallets": 400000,
+     "expected": 400000,
+     "spectatorsUntouched": true,
+     "reconcileMismatches": 0,
+     "openTableSessions": 0
+    }
+   },
+   "realtime": {
+    "at": "2026-12-30T05:40:48.719Z",
+    "config": {
+     "viewers": 100,
+     "changes": 6,
+     "burst": 30,
+     "grantees": 20,
+     "devices": 3,
+     "tablesListed": 20,
+     "d1Stats": true
+    },
+    "note": "local wrangler dev (workerd) on one machine; every hub shares one process. Not edge latency, not billing.",
+    "durationMs": 32669,
+    "accounts": {
+     "n": 100,
+     "signupMs": {
+      "n": 100,
+      "p50": 878,
+      "p95": 1755,
+      "p99": 1762,
+      "max": 1762
+     }
+    },
+    "connect": {
+     "inMs": 779,
+     "perSocketMs": {
+      "n": 100,
+      "p50": 196,
+      "p95": 214,
+      "p99": 268,
+      "max": 268
+     },
+     "failures": 0,
+     "extraDeviceSockets": 40
+    },
+    "d1RowsPerRequest": [
+     {
+      "path": "/api/tables",
+      "status": 200,
+      "queries": 3,
+      "rowsRead": 44,
+      "rowsWritten": 0,
+      "unmeasured": 0
+     },
+     {
+      "path": "/api/tables/load-0",
+      "status": 200,
+      "queries": 3,
+      "rowsRead": 3,
+      "rowsWritten": 0,
+      "unmeasured": 0
+     },
+     {
+      "path": "/api/messages/unread-count",
+      "status": 200,
+      "queries": 2,
+      "rowsRead": 26,
+      "rowsWritten": 0,
+      "unmeasured": 0
+     },
+     {
+      "path": "/api/auth/me",
+      "status": 200,
+      "queries": 1,
+      "rowsRead": 2,
+      "rowsWritten": 0,
+      "unmeasured": 0
+     },
+     {
+      "path": "/api/service/status",
+      "status": 200,
+      "queries": 3,
+      "rowsRead": 6,
+      "rowsWritten": 0,
+      "unmeasured": 0
+     },
+     {
+      "path": "/api/friends",
+      "status": 200,
+      "queries": 2,
+      "rowsRead": 6,
+      "rowsWritten": 0,
+      "unmeasured": 0
+     },
+     {
+      "path": "/api/friends/presence",
+      "status": 200,
+      "queries": 2,
+      "rowsRead": 4,
+      "rowsWritten": 0,
+      "unmeasured": 0
+     },
+     {
+      "path": "/api/dm/d3725c98-d5d2-4248-bd50-00fbbb20aef7?afterSeq=0",
+      "status": 200,
+      "queries": 6,
+      "rowsRead": 6,
+      "rowsWritten": 0,
+      "unmeasured": 0
+     },
+     {
+      "path": "/api/tournaments?status=active&limit=20",
+      "status": 200,
+      "queries": 3,
+      "rowsRead": 7,
+      "rowsWritten": 0,
+      "unmeasured": 0
+     }
+    ],
+    "seats": {
+     "changes": 12,
+     "ackMs": {
+      "n": 12,
+      "p50": 7,
+      "p95": 12,
+      "p99": 12,
+      "max": 12
+     },
+     "deliveryMs": {
+      "n": 1200,
+      "p50": 14,
+      "p95": 20,
+      "p99": 22,
+      "max": 22
+     },
+     "missed": 0
+    },
+    "room": {
+     "createMs": 38,
+     "createdMs": {
+      "n": 100,
+      "p50": 54,
+      "p95": 57,
+      "p99": 57,
+      "max": 57
+     },
+     "closedMs": {
+      "n": 100,
+      "p50": 31,
+      "p95": 32,
+      "p99": 32,
+      "max": 32
+     },
+     "missed": 0,
+     "removedEventsPerViewer": {
+      "n": 100,
+      "p50": 1,
+      "p95": 1,
+      "p99": 1,
+      "max": 1
+     }
+    },
+    "burst": {
+     "spectators": 30,
+     "openedAllMs": 375,
+     "lastCountMs": {
+      "n": 100,
+      "p50": 1035,
+      "p95": 1038,
+      "p99": 1038,
+      "max": 1038
+     },
+     "emptiedMs": {
+      "n": 100,
+      "p50": 1032,
+      "p95": 1034,
+      "p99": 1034,
+      "max": 1034
+     },
+     "missed": 0,
+     "eventsPerViewer": {
+      "n": 100,
+      "p50": 4,
+      "p95": 4,
+      "p99": 4,
+      "max": 4
+     },
+     "tableSaysSpectators": {
+      "up": 30,
+      "down": 0
+     }
+    },
+    "grants": {
+     "members": 20,
+     "pagesEach": 3,
+     "grantMs": {
+      "n": 20,
+      "p50": 56,
+      "p95": 88,
+      "p99": 88,
+      "max": 88
+     },
+     "deliveryMs": {
+      "n": 60,
+      "p50": 56,
+      "p95": 85,
+      "p99": 87,
+      "max": 87
+     },
+     "missed": 0,
+     "walletEventsPerPage": {
+      "n": 60,
+      "p50": 1,
+      "p95": 1,
+      "p99": 1,
+      "max": 1
+     },
+     "eventsAfterRetry": 0,
+     "ledgerRowsPerMember": {
+      "n": 20,
+      "p50": 1,
+      "p95": 1,
+      "p99": 1,
+      "max": 1
+     },
+     "balances": {
+      "n": 20,
+      "p50": 10500,
+      "p95": 10500,
+      "p99": 10500,
+      "max": 10500
+     }
+    },
+    "events": {
+     "received": 2744,
+     "duplicates": 0
+    },
+    "lostSockets": [],
+    "errors": []
+   },
+   "monitor": {
+    "at": "2026-12-30T05:39:26.774Z",
+    "config": {
+     "tables": 20,
+     "admins": 1,
+     "closed": 5000,
+     "sits": 4,
+     "hands": 6,
+     "seededTables": 10,
+     "d1Stats": true
+    },
+    "note": "local wrangler dev (workerd) on one machine; every room and hub shares one process. Not edge latency, not billing. Timings with d1Stats on include its re-run reads.",
+    "durationMs": 120687,
+    "listed": {
+     "items": 20,
+     "truncated": false
+    },
+    "rows": {
+     "before": [
+      {
+       "method": "GET",
+       "path": "/api/admin/monitor/tables",
+       "status": 200,
+       "queries": 4,
+       "rowsRead": 46,
+       "rowsWritten": 0,
+       "unmeasured": 0
+      },
+      {
+       "method": "GET",
+       "path": "/api/admin/monitor/tables?scope=closed",
+       "status": 200,
+       "queries": 4,
+       "rowsRead": 5,
+       "rowsWritten": 0,
+       "unmeasured": 0
+      },
+      {
+       "method": "GET",
+       "path": "/api/admin/monitor/tables?member=pmy9pe0hf13489",
+       "status": 200,
+       "queries": 4,
+       "rowsRead": 29,
+       "rowsWritten": 0,
+       "unmeasured": 0
+      },
+      {
+       "method": "GET",
+       "path": "/api/admin/ops/live",
+       "status": 200,
+       "queries": 10,
+       "rowsRead": 83,
+       "rowsWritten": 0,
+       "unmeasured": 0
+      },
+      {
+       "method": "GET",
+       "path": "/api/admin/tables?paged=1&limit=50&offset=0",
+       "status": 200,
+       "queries": 4,
+       "rowsRead": 63,
+       "rowsWritten": 0,
+       "unmeasured": 0
+      },
+      {
+       "method": "GET",
+       "path": "/api/admin/tables?paged=1&limit=50&offset=0&status=active",
+       "status": 200,
+       "queries": 4,
+       "rowsRead": 67,
+       "rowsWritten": 0,
+       "unmeasured": 0
+      },
+      {
+       "method": "POST",
+       "path": "/api/admin/monitor/rooms",
+       "status": 200,
+       "queries": 3,
+       "rowsRead": 11,
+       "rowsWritten": 0,
+       "unmeasured": 0
+      },
+      {
+       "method": "GET",
+       "path": "/api/tables",
+       "status": 200,
+       "queries": 3,
+       "rowsRead": 44,
+       "rowsWritten": 0,
+       "unmeasured": 0
+      }
+     ],
+     "after": [
+      {
+       "method": "GET",
+       "path": "/api/admin/monitor/tables",
+       "status": 200,
+       "queries": 4,
+       "rowsRead": 46,
+       "rowsWritten": 0,
+       "unmeasured": 0
+      },
+      {
+       "method": "GET",
+       "path": "/api/admin/monitor/tables?scope=closed",
+       "status": 200,
+       "queries": 4,
+       "rowsRead": 10005,
+       "rowsWritten": 0,
+       "unmeasured": 0
+      },
+      {
+       "method": "GET",
+       "path": "/api/admin/monitor/tables?member=pmy9pe0hf13489",
+       "status": 200,
+       "queries": 4,
+       "rowsRead": 29,
+       "rowsWritten": 0,
+       "unmeasured": 0
+      },
+      {
+       "method": "GET",
+       "path": "/api/admin/ops/live",
+       "status": 200,
+       "queries": 10,
+       "rowsRead": 83,
+       "rowsWritten": 0,
+       "unmeasured": 0
+      },
+      {
+       "method": "GET",
+       "path": "/api/admin/tables?paged=1&limit=50&offset=0",
+       "status": 200,
+       "queries": 4,
+       "rowsRead": 15063,
+       "rowsWritten": 0,
+       "unmeasured": 0
+      },
+      {
+       "method": "GET",
+       "path": "/api/admin/tables?paged=1&limit=50&offset=0&status=active",
+       "status": 200,
+       "queries": 4,
+       "rowsRead": 67,
+       "rowsWritten": 0,
+       "unmeasured": 0
+      },
+      {
+       "method": "POST",
+       "path": "/api/admin/monitor/rooms",
+       "status": 200,
+       "queries": 3,
+       "rowsRead": 11,
+       "rowsWritten": 0,
+       "unmeasured": 0
+      },
+      {
+       "method": "GET",
+       "path": "/api/tables",
+       "status": 200,
+       "queries": 3,
+       "rowsRead": 44,
+       "rowsWritten": 0,
+       "unmeasured": 0
+      }
+     ]
+    },
+    "latencyMs": {
+     "gridTables": {
+      "n": 3,
+      "p50": 18,
+      "p95": 18,
+      "p99": 18,
+      "max": 18
+     },
+     "gridOps": {
+      "n": 3,
+      "p50": 32,
+      "p95": 33,
+      "p99": 33,
+      "max": 33
+     },
+     "roomsColdRequest": {
+      "n": 1,
+      "p50": 231,
+      "p95": 231,
+      "p99": 231,
+      "max": 231
+     },
+     "roomsColdRoom": {
+      "n": 20,
+      "p50": 160,
+      "p95": 211,
+      "p99": 211,
+      "max": 211
+     },
+     "roomsWarmRequest": {
+      "n": 1,
+      "p50": 20,
+      "p95": 20,
+      "p99": 20,
+      "max": 20
+     },
+     "roomsWarmRoom": {
+      "n": 20,
+      "p50": 3,
+      "p95": 3,
+      "p99": 3,
+      "max": 3
+     },
+     "unfollowedSitAck": {
+      "n": 4,
+      "p50": 9,
+      "p95": 11,
+      "p99": 11,
+      "max": 11
+     },
+     "unfollowedLeaveAck": {
+      "n": 4,
+      "p50": 8,
+      "p95": 9,
+      "p99": 9,
+      "max": 9
+     },
+     "unfollowedCounts": {
+      "n": 8,
+      "p50": 12,
+      "p95": 19,
+      "p99": 19,
+      "max": 19
+     },
+     "followedSitAck": {
+      "n": 4,
+      "p50": 11,
+      "p95": 12,
+      "p99": 12,
+      "max": 12
+     },
+     "followedLeaveAck": {
+      "n": 4,
+      "p50": 10,
+      "p95": 11,
+      "p99": 11,
+      "max": 11
+     },
+     "followedCounts": {
+      "n": 8,
+      "p50": 14,
+      "p95": 18,
+      "p99": 18,
+      "max": 18
+     },
+     "followedRoom": {
+      "n": 8,
+      "p50": 17,
+      "p95": 32,
+      "p99": 32,
+      "max": 32
+     },
+     "unfollowedAction": {
+      "n": 53,
+      "p50": 4,
+      "p95": 7,
+      "p99": 9,
+      "max": 9
+     },
+     "followedAction": {
+      "n": 54,
+      "p50": 4,
+      "p95": 7,
+      "p99": 7,
+      "max": 7
+     }
+    },
+    "roomsCalls": {
+     "perRead": 20,
+     "cold": 20,
+     "warm": 20,
+     "coldUnavailable": 0,
+     "warmUnavailable": 0,
+     "countsEventsAfterCold": 0,
+     "countsEventsAfterWarm": 0
+    },
+    "hands": {
+     "unfollowed": {
+      "hands": 6,
+      "actions": 53,
+      "short": false,
+      "durationMs": 42432
+     },
+     "followed": {
+      "hands": 6,
+      "actions": 54,
+      "short": false,
+      "durationMs": 42452,
+      "roomPushesToOneAdmin": 13
+     }
+    },
+    "missed": {
+     "unfollowedCounts": 0,
+     "followedCounts": 0,
+     "followedRoom": 0
+    },
+    "events": {
+     "perSocket": {
+      "n": 1,
+      "p50": 55,
+      "p95": 55,
+      "p99": 55,
+      "max": 55
+     },
+     "duplicates": 0
+    },
+    "privateFrames": 0,
+    "lostSockets": 0,
+    "errors": []
+   }
+  }
+ },
+ "head": {
+  "commit": "26037df",
+  "r1": {
+   "load": {
+    "environment": "local wrangler dev (workerd) on the developer machine, one process for every table; not the Cloudflare edge",
+    "when": "2026-12-30T05:24:41.224Z",
+    "config": {
+     "tables": 10,
+     "players": 4,
+     "spectators": 2,
+     "hands": 5,
+     "raiseChance": 0.15
+    },
+    "sockets": 60,
+    "durationMs": {
+     "total": 50815,
+     "connectAll": 615,
+     "play": 37381
+    },
+    "hands": {
+     "recordedInD1": 50,
+     "perTableInD1": [
+      17,
+      5,
+      5,
+      5,
+      5,
+      5,
+      5,
+      5,
+      5,
+      5
+     ],
+     "seenByClients": [
+      5,
+      5,
+      5,
+      5,
+      5,
+      5,
+      5,
+      5,
+      5,
+      5
+     ],
+     "perSecond": 1.34,
+     "stoppedEarly": []
+    },
+    "actions": {
+     "total": 1037,
+     "raises": 158,
+     "perHand": 20.7
+    },
+    "latencyMs": {
+     "signup": {
+      "n": 60,
+      "p50": 975,
+      "p95": 1678,
+      "p99": 1912,
+      "max": 1912
+     },
+     "wsConnect": {
+      "n": 60,
+      "p50": 109,
+      "p95": 177,
+      "p99": 178,
+      "max": 178
+     },
+     "sit": {
+      "n": 40,
+      "p50": 91,
+      "p95": 98,
+      "p99": 98,
+      "max": 98
+     },
+     "actionRoundTrip": {
+      "n": 1037,
+      "p50": 17,
+      "p95": 37,
+      "p99": 50,
+      "max": 62
+     },
+     "actionRoundTripEndingHand": {
+      "n": 50,
+      "p50": 18,
+      "p95": 33,
+      "p99": 46,
+      "max": 46
+     },
+     "actionRoundTripWithinHand": {
+      "n": 987,
+      "p50": 17,
+      "p95": 37,
+      "p99": 50,
+      "max": 62
+     },
+     "fanoutSlowestSocket": {
+      "n": 1037,
+      "p50": 17,
+      "p95": 37,
+      "p99": 50,
+      "max": 63
+     },
+     "leave": {
+      "n": 40,
+      "p50": 42,
+      "p95": 63,
+      "p99": 69,
+      "max": 69
+     },
+     "lobbyList": {
+      "n": 38,
+      "p50": 14,
+      "p95": 43,
+      "p99": 49,
+      "max": 49
+     }
+    },
+    "messages": {
+     "clientToServer": 1117,
+     "serverToClient": 8449,
+     "serverToClientPerHand": 169,
+     "serverToClientBytes": 16814895,
+     "missedFanout": 0
+    },
+    "d1RowsAdded": {
+     "hands": 50,
+     "hand_players": 200,
+     "chip_ledger": 80,
+     "table_sessions": 40,
+     "rate_limits": 60,
+     "sessions": 0,
+     "admin_audit_log": 1,
+     "reconciliation_events": 0
+    },
+    "d1RowsAddedPerHand": {
+     "hands": 1,
+     "hand_players": 4
+    },
+    "problems": {
+     "clientErrors": [],
+     "serverErrorMessages": 0,
+     "unexpectedCloses": 0,
+     "lobbyFailures": 0
+    },
+    "conservation": {
+     "playerWallets": 400000,
+     "expected": 400000,
+     "spectatorsUntouched": true,
+     "reconcileMismatches": 0,
+     "openTableSessions": 0
+    }
+   },
+   "realtime": {
+    "at": "2026-12-30T05:25:14.395Z",
+    "config": {
+     "viewers": 100,
+     "changes": 6,
+     "burst": 30,
+     "grantees": 20,
+     "devices": 3,
+     "tablesListed": 20,
+     "d1Stats": false
+    },
+    "note": "local wrangler dev (workerd) on one machine; every hub shares one process. Not edge latency, not billing.",
+    "durationMs": 30119,
+    "accounts": {
+     "n": 100,
+     "signupMs": {
+      "n": 100,
+      "p50": 587,
+      "p95": 1510,
+      "p99": 1512,
+      "max": 1512
+     }
+    },
+    "connect": {
+     "inMs": 533,
+     "perSocketMs": {
+      "n": 100,
+      "p50": 128,
+      "p95": 170,
+      "p99": 172,
+      "max": 172
+     },
+     "failures": 0,
+     "extraDeviceSockets": 40
+    },
+    "d1RowsPerRequest": [
+     {
+      "path": "/api/tables",
+      "status": 200,
+      "queries": null,
+      "rowsRead": null,
+      "rowsWritten": null,
+      "unmeasured": null
+     },
+     {
+      "path": "/api/tables/load-0",
+      "status": 200,
+      "queries": null,
+      "rowsRead": null,
+      "rowsWritten": null,
+      "unmeasured": null
+     },
+     {
+      "path": "/api/messages/unread-count",
+      "status": 200,
+      "queries": null,
+      "rowsRead": null,
+      "rowsWritten": null,
+      "unmeasured": null
+     },
+     {
+      "path": "/api/auth/me",
+      "status": 200,
+      "queries": null,
+      "rowsRead": null,
+      "rowsWritten": null,
+      "unmeasured": null
+     },
+     {
+      "path": "/api/service/status",
+      "status": 200,
+      "queries": null,
+      "rowsRead": null,
+      "rowsWritten": null,
+      "unmeasured": null
+     },
+     {
+      "path": "/api/friends",
+      "status": 200,
+      "queries": null,
+      "rowsRead": null,
+      "rowsWritten": null,
+      "unmeasured": null
+     },
+     {
+      "path": "/api/friends/presence",
+      "status": 200,
+      "queries": null,
+      "rowsRead": null,
+      "rowsWritten": null,
+      "unmeasured": null
+     },
+     {
+      "path": "/api/dm/9d51fda2-a4ae-4b0c-86af-ea278a2e61eb?afterSeq=0",
+      "status": 200,
+      "queries": null,
+      "rowsRead": null,
+      "rowsWritten": null,
+      "unmeasured": null
+     },
+     {
+      "path": "/api/tournaments?status=active&limit=20",
+      "status": 200,
+      "queries": null,
+      "rowsRead": null,
+      "rowsWritten": null,
+      "unmeasured": null
+     }
+    ],
+    "seats": {
+     "changes": 12,
+     "ackMs": {
+      "n": 12,
+      "p50": 9,
+      "p95": 12,
+      "p99": 12,
+      "max": 12
+     },
+     "deliveryMs": {
+      "n": 1200,
+      "p50": 17,
+      "p95": 22,
+      "p99": 24,
+      "max": 24
+     },
+     "missed": 0
+    },
+    "room": {
+     "createMs": 87,
+     "createdMs": {
+      "n": 100,
+      "p50": 100,
+      "p95": 102,
+      "p99": 103,
+      "max": 103
+     },
+     "closedMs": {
+      "n": 100,
+      "p50": 27,
+      "p95": 29,
+      "p99": 29,
+      "max": 29
+     },
+     "missed": 0,
+     "removedEventsPerViewer": {
+      "n": 100,
+      "p50": 1,
+      "p95": 1,
+      "p99": 1,
+      "max": 1
+     }
+    },
+    "burst": {
+     "spectators": 30,
+     "openedAllMs": 256,
+     "lastCountMs": {
+      "n": 100,
+      "p50": 1027,
+      "p95": 1029,
+      "p99": 1029,
+      "max": 1029
+     },
+     "emptiedMs": {
+      "n": 100,
+      "p50": 1035,
+      "p95": 1037,
+      "p99": 1037,
+      "max": 1037
+     },
+     "missed": 0,
+     "eventsPerViewer": {
+      "n": 100,
+      "p50": 4,
+      "p95": 4,
+      "p99": 4,
+      "max": 4
+     },
+     "tableSaysSpectators": {
+      "up": 30,
+      "down": 0
+     }
+    },
+    "grants": {
+     "members": 20,
+     "pagesEach": 3,
+     "grantMs": {
+      "n": 20,
+      "p50": 42,
+      "p95": 76,
+      "p99": 76,
+      "max": 76
+     },
+     "deliveryMs": {
+      "n": 60,
+      "p50": 42,
+      "p95": 75,
+      "p99": 75,
+      "max": 75
+     },
+     "missed": 0,
+     "walletEventsPerPage": {
+      "n": 60,
+      "p50": 1,
+      "p95": 1,
+      "p99": 1,
+      "max": 1
+     },
+     "eventsAfterRetry": 0,
+     "ledgerRowsPerMember": {
+      "n": 20,
+      "p50": 1,
+      "p95": 1,
+      "p99": 1,
+      "max": 1
+     },
+     "balances": {
+      "n": 20,
+      "p50": 10500,
+      "p95": 10500,
+      "p99": 10500,
+      "max": 10500
+     }
+    },
+    "events": {
+     "received": 2744,
+     "duplicates": 0
+    },
+    "lostSockets": [],
+    "errors": []
+   },
+   "monitor": {
+    "at": "2026-12-30T05:23:50.050Z",
+    "config": {
+     "tables": 20,
+     "admins": 1,
+     "closed": 5000,
+     "sits": 4,
+     "hands": 6,
+     "seededTables": 10,
+     "d1Stats": false
+    },
+    "note": "local wrangler dev (workerd) on one machine; every room and hub shares one process. Not edge latency, not billing. Timings with d1Stats on include its re-run reads.",
+    "durationMs": 119005,
+    "listed": {
+     "items": 20,
+     "truncated": false
+    },
+    "rows": {
+     "before": [
+      {
+       "method": "GET",
+       "path": "/api/admin/monitor/tables",
+       "status": 200,
+       "queries": null,
+       "rowsRead": null,
+       "rowsWritten": null,
+       "unmeasured": null
+      },
+      {
+       "method": "GET",
+       "path": "/api/admin/monitor/tables?scope=closed",
+       "status": 200,
+       "queries": null,
+       "rowsRead": null,
+       "rowsWritten": null,
+       "unmeasured": null
+      },
+      {
+       "method": "GET",
+       "path": "/api/admin/monitor/tables?member=pmy9otym813490",
+       "status": 200,
+       "queries": null,
+       "rowsRead": null,
+       "rowsWritten": null,
+       "unmeasured": null
+      },
+      {
+       "method": "GET",
+       "path": "/api/admin/ops/live",
+       "status": 200,
+       "queries": null,
+       "rowsRead": null,
+       "rowsWritten": null,
+       "unmeasured": null
+      },
+      {
+       "method": "GET",
+       "path": "/api/admin/tables?paged=1&limit=50&offset=0",
+       "status": 200,
+       "queries": null,
+       "rowsRead": null,
+       "rowsWritten": null,
+       "unmeasured": null
+      },
+      {
+       "method": "GET",
+       "path": "/api/admin/tables?paged=1&limit=50&offset=0&status=active",
+       "status": 200,
+       "queries": null,
+       "rowsRead": null,
+       "rowsWritten": null,
+       "unmeasured": null
+      },
+      {
+       "method": "POST",
+       "path": "/api/admin/monitor/rooms",
+       "status": 200,
+       "queries": null,
+       "rowsRead": null,
+       "rowsWritten": null,
+       "unmeasured": null
+      },
+      {
+       "method": "GET",
+       "path": "/api/tables",
+       "status": 200,
+       "queries": null,
+       "rowsRead": null,
+       "rowsWritten": null,
+       "unmeasured": null
+      }
+     ],
+     "after": [
+      {
+       "method": "GET",
+       "path": "/api/admin/monitor/tables",
+       "status": 200,
+       "queries": null,
+       "rowsRead": null,
+       "rowsWritten": null,
+       "unmeasured": null
+      },
+      {
+       "method": "GET",
+       "path": "/api/admin/monitor/tables?scope=closed",
+       "status": 200,
+       "queries": null,
+       "rowsRead": null,
+       "rowsWritten": null,
+       "unmeasured": null
+      },
+      {
+       "method": "GET",
+       "path": "/api/admin/monitor/tables?member=pmy9otym813490",
+       "status": 200,
+       "queries": null,
+       "rowsRead": null,
+       "rowsWritten": null,
+       "unmeasured": null
+      },
+      {
+       "method": "GET",
+       "path": "/api/admin/ops/live",
+       "status": 200,
+       "queries": null,
+       "rowsRead": null,
+       "rowsWritten": null,
+       "unmeasured": null
+      },
+      {
+       "method": "GET",
+       "path": "/api/admin/tables?paged=1&limit=50&offset=0",
+       "status": 200,
+       "queries": null,
+       "rowsRead": null,
+       "rowsWritten": null,
+       "unmeasured": null
+      },
+      {
+       "method": "GET",
+       "path": "/api/admin/tables?paged=1&limit=50&offset=0&status=active",
+       "status": 200,
+       "queries": null,
+       "rowsRead": null,
+       "rowsWritten": null,
+       "unmeasured": null
+      },
+      {
+       "method": "POST",
+       "path": "/api/admin/monitor/rooms",
+       "status": 200,
+       "queries": null,
+       "rowsRead": null,
+       "rowsWritten": null,
+       "unmeasured": null
+      },
+      {
+       "method": "GET",
+       "path": "/api/tables",
+       "status": 200,
+       "queries": null,
+       "rowsRead": null,
+       "rowsWritten": null,
+       "unmeasured": null
+      }
+     ]
+    },
+    "latencyMs": {
+     "gridTables": {
+      "n": 3,
+      "p50": 10,
+      "p95": 11,
+      "p99": 11,
+      "max": 11
+     },
+     "gridOps": {
+      "n": 3,
+      "p50": 17,
+      "p95": 17,
+      "p99": 17,
+      "max": 17
+     },
+     "roomsColdRequest": {
+      "n": 1,
+      "p50": 205,
+      "p95": 205,
+      "p99": 205,
+      "max": 205
+     },
+     "roomsColdRoom": {
+      "n": 20,
+      "p50": 149,
+      "p95": 194,
+      "p99": 194,
+      "max": 194
+     },
+     "roomsWarmRequest": {
+      "n": 1,
+      "p50": 22,
+      "p95": 22,
+      "p99": 22,
+      "max": 22
+     },
+     "roomsWarmRoom": {
+      "n": 20,
+      "p50": 3,
+      "p95": 4,
+      "p99": 4,
+      "max": 4
+     },
+     "unfollowedSitAck": {
+      "n": 4,
+      "p50": 10,
+      "p95": 11,
+      "p99": 11,
+      "max": 11
+     },
+     "unfollowedLeaveAck": {
+      "n": 4,
+      "p50": 9,
+      "p95": 10,
+      "p99": 10,
+      "max": 10
+     },
+     "unfollowedCounts": {
+      "n": 8,
+      "p50": 15,
+      "p95": 18,
+      "p99": 18,
+      "max": 18
+     },
+     "followedSitAck": {
+      "n": 4,
+      "p50": 9,
+      "p95": 11,
+      "p99": 11,
+      "max": 11
+     },
+     "followedLeaveAck": {
+      "n": 4,
+      "p50": 7,
+      "p95": 14,
+      "p99": 14,
+      "max": 14
+     },
+     "followedCounts": {
+      "n": 8,
+      "p50": 15,
+      "p95": 18,
+      "p99": 18,
+      "max": 18
+     },
+     "followedRoom": {
+      "n": 8,
+      "p50": 17,
+      "p95": 34,
+      "p99": 34,
+      "max": 34
+     },
+     "unfollowedAction": {
+      "n": 51,
+      "p50": 4,
+      "p95": 7,
+      "p99": 10,
+      "max": 10
+     },
+     "followedAction": {
+      "n": 50,
+      "p50": 5,
+      "p95": 6,
+      "p99": 7,
+      "max": 7
+     }
+    },
+    "roomsCalls": {
+     "perRead": 20,
+     "cold": 20,
+     "warm": 20,
+     "coldUnavailable": 0,
+     "warmUnavailable": 0,
+     "countsEventsAfterCold": 0,
+     "countsEventsAfterWarm": 0
+    },
+    "hands": {
+     "unfollowed": {
+      "hands": 6,
+      "actions": 51,
+      "short": false,
+      "durationMs": 42433
+     },
+     "followed": {
+      "hands": 6,
+      "actions": 50,
+      "short": false,
+      "durationMs": 42465,
+      "roomPushesToOneAdmin": 13
+     }
+    },
+    "missed": {
+     "unfollowedCounts": 0,
+     "followedCounts": 0,
+     "followedRoom": 0
+    },
+    "events": {
+     "perSocket": {
+      "n": 1,
+      "p50": 55,
+      "p95": 55,
+      "p99": 55,
+      "max": 55
+     },
+     "duplicates": 0
+    },
+    "privateFrames": 0,
+    "lostSockets": 0,
+    "errors": []
+   }
+  },
+  "r3": {
+   "load": {
+    "environment": "local wrangler dev (workerd) on the developer machine, one process for every table; not the Cloudflare edge",
+    "when": "2026-12-30T05:36:20.367Z",
+    "config": {
+     "tables": 10,
+     "players": 4,
+     "spectators": 2,
+     "hands": 5,
+     "raiseChance": 0.15
+    },
+    "sockets": 60,
+    "durationMs": {
+     "total": 45484,
+     "connectAll": 631,
+     "play": 37443
+    },
+    "hands": {
+     "recordedInD1": 49,
+     "perTableInD1": [
+      16,
+      5,
+      5,
+      5,
+      5,
+      5,
+      5,
+      5,
+      5,
+      5
+     ],
+     "seenByClients": [
+      5,
+      5,
+      5,
+      5,
+      5,
+      5,
+      5,
+      5,
+      5,
+      5
+     ],
+     "perSecond": 1.31,
+     "stoppedEarly": []
+    },
+    "actions": {
+     "total": 1002,
+     "raises": 146,
+     "perHand": 20.4
+    },
+    "latencyMs": {
+     "signup": {
+      "n": 60,
+      "p50": 305,
+      "p95": 314,
+      "p99": 317,
+      "max": 317
+     },
+     "wsConnect": {
+      "n": 60,
+      "p50": 120,
+      "p95": 184,
+      "p99": 185,
+      "max": 185
+     },
+     "sit": {
+      "n": 40,
+      "p50": 91,
+      "p95": 103,
+      "p99": 103,
+      "max": 103
+     },
+     "actionRoundTrip": {
+      "n": 1002,
+      "p50": 17,
+      "p95": 42,
+      "p99": 55,
+      "max": 81
+     },
+     "actionRoundTripEndingHand": {
+      "n": 49,
+      "p50": 15,
+      "p95": 47,
+      "p99": 55,
+      "max": 55
+     },
+     "actionRoundTripWithinHand": {
+      "n": 953,
+      "p50": 17,
+      "p95": 42,
+      "p99": 55,
+      "max": 81
+     },
+     "fanoutSlowestSocket": {
+      "n": 1002,
+      "p50": 17,
+      "p95": 42,
+      "p99": 55,
+      "max": 81
+     },
+     "leave": {
+      "n": 40,
+      "p50": 42,
+      "p95": 82,
+      "p99": 90,
+      "max": 90
+     },
+     "lobbyList": {
+      "n": 38,
+      "p50": 14,
+      "p95": 22,
+      "p99": 70,
+      "max": 70
+     }
+    },
+    "messages": {
+     "clientToServer": 1082,
+     "serverToClient": 8204,
+     "serverToClientPerHand": 167,
+     "serverToClientBytes": 16327364,
+     "missedFanout": 0
+    },
+    "d1RowsAdded": {
+     "hands": 49,
+     "hand_players": 196,
+     "chip_ledger": 80,
+     "table_sessions": 40,
+     "rate_limits": 60,
+     "sessions": 0,
+     "admin_audit_log": 1,
+     "reconciliation_events": 0
+    },
+    "d1RowsAddedPerHand": {
+     "hands": 1,
+     "hand_players": 4
+    },
+    "problems": {
+     "clientErrors": [],
+     "serverErrorMessages": 0,
+     "unexpectedCloses": 0,
+     "lobbyFailures": 0
+    },
+    "conservation": {
+     "playerWallets": 400000,
+     "expected": 400000,
+     "spectatorsUntouched": true,
+     "reconcileMismatches": 0,
+     "openTableSessions": 0
+    }
+   },
+   "realtime": {
+    "at": "2026-12-30T05:36:53.587Z",
+    "config": {
+     "viewers": 100,
+     "changes": 6,
+     "burst": 30,
+     "grantees": 20,
+     "devices": 3,
+     "tablesListed": 20,
+     "d1Stats": false
+    },
+    "note": "local wrangler dev (workerd) on one machine; every hub shares one process. Not edge latency, not billing.",
+    "durationMs": 30175,
+    "accounts": {
+     "n": 100,
+     "signupMs": {
+      "n": 100,
+      "p50": 579,
+      "p95": 1473,
+      "p99": 1476,
+      "max": 1476
+     }
+    },
+    "connect": {
+     "inMs": 543,
+     "perSocketMs": {
+      "n": 100,
+      "p50": 130,
+      "p95": 168,
+      "p99": 169,
+      "max": 169
+     },
+     "failures": 0,
+     "extraDeviceSockets": 40
+    },
+    "d1RowsPerRequest": [
+     {
+      "path": "/api/tables",
+      "status": 200,
+      "queries": null,
+      "rowsRead": null,
+      "rowsWritten": null,
+      "unmeasured": null
+     },
+     {
+      "path": "/api/tables/load-0",
+      "status": 200,
+      "queries": null,
+      "rowsRead": null,
+      "rowsWritten": null,
+      "unmeasured": null
+     },
+     {
+      "path": "/api/messages/unread-count",
+      "status": 200,
+      "queries": null,
+      "rowsRead": null,
+      "rowsWritten": null,
+      "unmeasured": null
+     },
+     {
+      "path": "/api/auth/me",
+      "status": 200,
+      "queries": null,
+      "rowsRead": null,
+      "rowsWritten": null,
+      "unmeasured": null
+     },
+     {
+      "path": "/api/service/status",
+      "status": 200,
+      "queries": null,
+      "rowsRead": null,
+      "rowsWritten": null,
+      "unmeasured": null
+     },
+     {
+      "path": "/api/friends",
+      "status": 200,
+      "queries": null,
+      "rowsRead": null,
+      "rowsWritten": null,
+      "unmeasured": null
+     },
+     {
+      "path": "/api/friends/presence",
+      "status": 200,
+      "queries": null,
+      "rowsRead": null,
+      "rowsWritten": null,
+      "unmeasured": null
+     },
+     {
+      "path": "/api/dm/6cefbcdd-143c-4b92-a2fc-86490d4373f4?afterSeq=0",
+      "status": 200,
+      "queries": null,
+      "rowsRead": null,
+      "rowsWritten": null,
+      "unmeasured": null
+     },
+     {
+      "path": "/api/tournaments?status=active&limit=20",
+      "status": 200,
+      "queries": null,
+      "rowsRead": null,
+      "rowsWritten": null,
+      "unmeasured": null
+     }
+    ],
+    "seats": {
+     "changes": 12,
+     "ackMs": {
+      "n": 12,
+      "p50": 10,
+      "p95": 11,
+      "p99": 11,
+      "max": 11
+     },
+     "deliveryMs": {
+      "n": 1200,
+      "p50": 17,
+      "p95": 22,
+      "p99": 23,
+      "max": 23
+     },
+     "missed": 0
+    },
+    "room": {
+     "createMs": 43,
+     "createdMs": {
+      "n": 100,
+      "p50": 59,
+      "p95": 62,
+      "p99": 62,
+      "max": 62
+     },
+     "closedMs": {
+      "n": 100,
+      "p50": 31,
+      "p95": 33,
+      "p99": 33,
+      "max": 33
+     },
+     "missed": 0,
+     "removedEventsPerViewer": {
+      "n": 100,
+      "p50": 1,
+      "p95": 1,
+      "p99": 1,
+      "max": 1
+     }
+    },
+    "burst": {
+     "spectators": 30,
+     "openedAllMs": 275,
+     "lastCountMs": {
+      "n": 100,
+      "p50": 1041,
+      "p95": 1044,
+      "p99": 1044,
+      "max": 1044
+     },
+     "emptiedMs": {
+      "n": 100,
+      "p50": 1042,
+      "p95": 1045,
+      "p99": 1045,
+      "max": 1045
+     },
+     "missed": 0,
+     "eventsPerViewer": {
+      "n": 100,
+      "p50": 4,
+      "p95": 4,
+      "p99": 4,
+      "max": 4
+     },
+     "tableSaysSpectators": {
+      "up": 30,
+      "down": 0
+     }
+    },
+    "grants": {
+     "members": 20,
+     "pagesEach": 3,
+     "grantMs": {
+      "n": 20,
+      "p50": 50,
+      "p95": 83,
+      "p99": 83,
+      "max": 83
+     },
+     "deliveryMs": {
+      "n": 60,
+      "p50": 50,
+      "p95": 82,
+      "p99": 82,
+      "max": 82
+     },
+     "missed": 0,
+     "walletEventsPerPage": {
+      "n": 60,
+      "p50": 1,
+      "p95": 1,
+      "p99": 1,
+      "max": 1
+     },
+     "eventsAfterRetry": 0,
+     "ledgerRowsPerMember": {
+      "n": 20,
+      "p50": 1,
+      "p95": 1,
+      "p99": 1,
+      "max": 1
+     },
+     "balances": {
+      "n": 20,
+      "p50": 10500,
+      "p95": 10500,
+      "p99": 10500,
+      "max": 10500
+     }
+    },
+    "events": {
+     "received": 2744,
+     "duplicates": 0
+    },
+    "lostSockets": [],
+    "errors": []
+   },
+   "monitor": {
+    "at": "2026-12-30T05:35:34.526Z",
+    "config": {
+     "tables": 20,
+     "admins": 1,
+     "closed": 5000,
+     "sits": 4,
+     "hands": 6,
+     "seededTables": 10,
+     "d1Stats": false
+    },
+    "note": "local wrangler dev (workerd) on one machine; every room and hub shares one process. Not edge latency, not billing. Timings with d1Stats on include its re-run reads.",
+    "durationMs": 118968,
+    "listed": {
+     "items": 20,
+     "truncated": false
+    },
+    "rows": {
+     "before": [
+      {
+       "method": "GET",
+       "path": "/api/admin/monitor/tables",
+       "status": 200,
+       "queries": null,
+       "rowsRead": null,
+       "rowsWritten": null,
+       "unmeasured": null
+      },
+      {
+       "method": "GET",
+       "path": "/api/admin/monitor/tables?scope=closed",
+       "status": 200,
+       "queries": null,
+       "rowsRead": null,
+       "rowsWritten": null,
+       "unmeasured": null
+      },
+      {
+       "method": "GET",
+       "path": "/api/admin/monitor/tables?member=pmy9p927215896",
+       "status": 200,
+       "queries": null,
+       "rowsRead": null,
+       "rowsWritten": null,
+       "unmeasured": null
+      },
+      {
+       "method": "GET",
+       "path": "/api/admin/ops/live",
+       "status": 200,
+       "queries": null,
+       "rowsRead": null,
+       "rowsWritten": null,
+       "unmeasured": null
+      },
+      {
+       "method": "GET",
+       "path": "/api/admin/tables?paged=1&limit=50&offset=0",
+       "status": 200,
+       "queries": null,
+       "rowsRead": null,
+       "rowsWritten": null,
+       "unmeasured": null
+      },
+      {
+       "method": "GET",
+       "path": "/api/admin/tables?paged=1&limit=50&offset=0&status=active",
+       "status": 200,
+       "queries": null,
+       "rowsRead": null,
+       "rowsWritten": null,
+       "unmeasured": null
+      },
+      {
+       "method": "POST",
+       "path": "/api/admin/monitor/rooms",
+       "status": 200,
+       "queries": null,
+       "rowsRead": null,
+       "rowsWritten": null,
+       "unmeasured": null
+      },
+      {
+       "method": "GET",
+       "path": "/api/tables",
+       "status": 200,
+       "queries": null,
+       "rowsRead": null,
+       "rowsWritten": null,
+       "unmeasured": null
+      }
+     ],
+     "after": [
+      {
+       "method": "GET",
+       "path": "/api/admin/monitor/tables",
+       "status": 200,
+       "queries": null,
+       "rowsRead": null,
+       "rowsWritten": null,
+       "unmeasured": null
+      },
+      {
+       "method": "GET",
+       "path": "/api/admin/monitor/tables?scope=closed",
+       "status": 200,
+       "queries": null,
+       "rowsRead": null,
+       "rowsWritten": null,
+       "unmeasured": null
+      },
+      {
+       "method": "GET",
+       "path": "/api/admin/monitor/tables?member=pmy9p927215896",
+       "status": 200,
+       "queries": null,
+       "rowsRead": null,
+       "rowsWritten": null,
+       "unmeasured": null
+      },
+      {
+       "method": "GET",
+       "path": "/api/admin/ops/live",
+       "status": 200,
+       "queries": null,
+       "rowsRead": null,
+       "rowsWritten": null,
+       "unmeasured": null
+      },
+      {
+       "method": "GET",
+       "path": "/api/admin/tables?paged=1&limit=50&offset=0",
+       "status": 200,
+       "queries": null,
+       "rowsRead": null,
+       "rowsWritten": null,
+       "unmeasured": null
+      },
+      {
+       "method": "GET",
+       "path": "/api/admin/tables?paged=1&limit=50&offset=0&status=active",
+       "status": 200,
+       "queries": null,
+       "rowsRead": null,
+       "rowsWritten": null,
+       "unmeasured": null
+      },
+      {
+       "method": "POST",
+       "path": "/api/admin/monitor/rooms",
+       "status": 200,
+       "queries": null,
+       "rowsRead": null,
+       "rowsWritten": null,
+       "unmeasured": null
+      },
+      {
+       "method": "GET",
+       "path": "/api/tables",
+       "status": 200,
+       "queries": null,
+       "rowsRead": null,
+       "rowsWritten": null,
+       "unmeasured": null
+      }
+     ]
+    },
+    "latencyMs": {
+     "gridTables": {
+      "n": 3,
+      "p50": 10,
+      "p95": 10,
+      "p99": 10,
+      "max": 10
+     },
+     "gridOps": {
+      "n": 3,
+      "p50": 17,
+      "p95": 17,
+      "p99": 17,
+      "max": 17
+     },
+     "roomsColdRequest": {
+      "n": 1,
+      "p50": 217,
+      "p95": 217,
+      "p99": 217,
+      "max": 217
+     },
+     "roomsColdRoom": {
+      "n": 20,
+      "p50": 155,
+      "p95": 203,
+      "p99": 203,
+      "max": 203
+     },
+     "roomsWarmRequest": {
+      "n": 1,
+      "p50": 15,
+      "p95": 15,
+      "p99": 15,
+      "max": 15
+     },
+     "roomsWarmRoom": {
+      "n": 20,
+      "p50": 3,
+      "p95": 3,
+      "p99": 3,
+      "max": 3
+     },
+     "unfollowedSitAck": {
+      "n": 4,
+      "p50": 8,
+      "p95": 14,
+      "p99": 14,
+      "max": 14
+     },
+     "unfollowedLeaveAck": {
+      "n": 4,
+      "p50": 8,
+      "p95": 9,
+      "p99": 9,
+      "max": 9
+     },
+     "unfollowedCounts": {
+      "n": 8,
+      "p50": 12,
+      "p95": 22,
+      "p99": 22,
+      "max": 22
+     },
+     "followedSitAck": {
+      "n": 4,
+      "p50": 9,
+      "p95": 9,
+      "p99": 9,
+      "max": 9
+     },
+     "followedLeaveAck": {
+      "n": 4,
+      "p50": 11,
+      "p95": 15,
+      "p99": 15,
+      "max": 15
+     },
+     "followedCounts": {
+      "n": 8,
+      "p50": 15,
+      "p95": 19,
+      "p99": 19,
+      "max": 19
+     },
+     "followedRoom": {
+      "n": 8,
+      "p50": 17,
+      "p95": 32,
+      "p99": 32,
+      "max": 32
+     },
+     "unfollowedAction": {
+      "n": 50,
+      "p50": 5,
+      "p95": 7,
+      "p99": 9,
+      "max": 9
+     },
+     "followedAction": {
+      "n": 53,
+      "p50": 4,
+      "p95": 7,
+      "p99": 7,
+      "max": 7
+     }
+    },
+    "roomsCalls": {
+     "perRead": 20,
+     "cold": 20,
+     "warm": 20,
+     "coldUnavailable": 0,
+     "warmUnavailable": 0,
+     "countsEventsAfterCold": 0,
+     "countsEventsAfterWarm": 0
+    },
+    "hands": {
+     "unfollowed": {
+      "hands": 6,
+      "actions": 50,
+      "short": false,
+      "durationMs": 42553
+     },
+     "followed": {
+      "hands": 6,
+      "actions": 53,
+      "short": false,
+      "durationMs": 42471,
+      "roomPushesToOneAdmin": 13
+     }
+    },
+    "missed": {
+     "unfollowedCounts": 0,
+     "followedCounts": 0,
+     "followedRoom": 0
+    },
+    "events": {
+     "perSocket": {
+      "n": 1,
+      "p50": 55,
+      "p95": 55,
+      "p99": 55,
+      "max": 55
+     },
+     "duplicates": 0
+    },
+    "privateFrames": 0,
+    "lostSockets": 0,
+    "errors": []
+   }
+  },
+  "r5": {
+   "load": {
+    "environment": "local wrangler dev (workerd) on the developer machine, one process for every table; not the Cloudflare edge",
+    "when": "2026-12-30T05:59:59.586Z",
+    "config": {
+     "tables": 10,
+     "players": 4,
+     "spectators": 2,
+     "hands": 5,
+     "raiseChance": 0.15
+    },
+    "sockets": 60,
+    "durationMs": {
+     "total": 44359,
+     "connectAll": 605,
+     "play": 36974
+    },
+    "hands": {
+     "recordedInD1": 49,
+     "perTableInD1": [
+      16,
+      5,
+      5,
+      5,
+      5,
+      5,
+      5,
+      5,
+      5,
+      5
+     ],
+     "seenByClients": [
+      5,
+      5,
+      5,
+      5,
+      5,
+      5,
+      5,
+      5,
+      5,
+      5
+     ],
+     "perSecond": 1.33,
+     "stoppedEarly": []
+    },
+    "actions": {
+     "total": 1015,
+     "raises": 145,
+     "perHand": 20.7
+    },
+    "latencyMs": {
+     "signup": {
+      "n": 60,
+      "p50": 296,
+      "p95": 321,
+      "p99": 322,
+      "max": 322
+     },
+     "wsConnect": {
+      "n": 60,
+      "p50": 124,
+      "p95": 153,
+      "p99": 212,
+      "max": 212
+     },
+     "sit": {
+      "n": 40,
+      "p50": 94,
+      "p95": 96,
+      "p99": 96,
+      "max": 96
+     },
+     "actionRoundTrip": {
+      "n": 1015,
+      "p50": 12,
+      "p95": 34,
+      "p99": 50,
+      "max": 70
+     },
+     "actionRoundTripEndingHand": {
+      "n": 49,
+      "p50": 12,
+      "p95": 36,
+      "p99": 50,
+      "max": 50
+     },
+     "actionRoundTripWithinHand": {
+      "n": 966,
+      "p50": 12,
+      "p95": 34,
+      "p99": 50,
+      "max": 70
+     },
+     "fanoutSlowestSocket": {
+      "n": 1015,
+      "p50": 12,
+      "p95": 34,
+      "p99": 50,
+      "max": 70
+     },
+     "leave": {
+      "n": 40,
+      "p50": 45,
+      "p95": 83,
+      "p99": 89,
+      "max": 89
+     },
+     "lobbyList": {
+      "n": 37,
+      "p50": 14,
+      "p95": 31,
+      "p99": 35,
+      "max": 35
+     }
+    },
+    "messages": {
+     "clientToServer": 1095,
+     "serverToClient": 8295,
+     "serverToClientPerHand": 169,
+     "serverToClientBytes": 16538763,
+     "missedFanout": 0
+    },
+    "d1RowsAdded": {
+     "hands": 49,
+     "hand_players": 196,
+     "chip_ledger": 80,
+     "table_sessions": 40,
+     "rate_limits": 60,
+     "sessions": 0,
+     "admin_audit_log": 1,
+     "reconciliation_events": 0
+    },
+    "d1RowsAddedPerHand": {
+     "hands": 1,
+     "hand_players": 4
+    },
+    "problems": {
+     "clientErrors": [],
+     "serverErrorMessages": 0,
+     "unexpectedCloses": 0,
+     "lobbyFailures": 0
+    },
+    "conservation": {
+     "playerWallets": 400000,
+     "expected": 400000,
+     "spectatorsUntouched": true,
+     "reconcileMismatches": 0,
+     "openTableSessions": 0
+    }
+   },
+   "realtime": {
+    "at": "2026-12-30T06:00:32.890Z",
+    "config": {
+     "viewers": 100,
+     "changes": 6,
+     "burst": 30,
+     "grantees": 20,
+     "devices": 3,
+     "tablesListed": 20,
+     "d1Stats": false
+    },
+    "note": "local wrangler dev (workerd) on one machine; every hub shares one process. Not edge latency, not billing.",
+    "durationMs": 30221,
+    "accounts": {
+     "n": 100,
+     "signupMs": {
+      "n": 100,
+      "p50": 652,
+      "p95": 1527,
+      "p99": 1529,
+      "max": 1529
+     }
+    },
+    "connect": {
+     "inMs": 539,
+     "perSocketMs": {
+      "n": 100,
+      "p50": 132,
+      "p95": 225,
+      "p99": 226,
+      "max": 226
+     },
+     "failures": 0,
+     "extraDeviceSockets": 40
+    },
+    "d1RowsPerRequest": [
+     {
+      "path": "/api/tables",
+      "status": 200,
+      "queries": null,
+      "rowsRead": null,
+      "rowsWritten": null,
+      "unmeasured": null
+     },
+     {
+      "path": "/api/tables/load-0",
+      "status": 200,
+      "queries": null,
+      "rowsRead": null,
+      "rowsWritten": null,
+      "unmeasured": null
+     },
+     {
+      "path": "/api/messages/unread-count",
+      "status": 200,
+      "queries": null,
+      "rowsRead": null,
+      "rowsWritten": null,
+      "unmeasured": null
+     },
+     {
+      "path": "/api/auth/me",
+      "status": 200,
+      "queries": null,
+      "rowsRead": null,
+      "rowsWritten": null,
+      "unmeasured": null
+     },
+     {
+      "path": "/api/service/status",
+      "status": 200,
+      "queries": null,
+      "rowsRead": null,
+      "rowsWritten": null,
+      "unmeasured": null
+     },
+     {
+      "path": "/api/friends",
+      "status": 200,
+      "queries": null,
+      "rowsRead": null,
+      "rowsWritten": null,
+      "unmeasured": null
+     },
+     {
+      "path": "/api/friends/presence",
+      "status": 200,
+      "queries": null,
+      "rowsRead": null,
+      "rowsWritten": null,
+      "unmeasured": null
+     },
+     {
+      "path": "/api/dm/0dc02397-fe19-4267-88ca-b30932e516f9?afterSeq=0",
+      "status": 200,
+      "queries": null,
+      "rowsRead": null,
+      "rowsWritten": null,
+      "unmeasured": null
+     },
+     {
+      "path": "/api/tournaments?status=active&limit=20",
+      "status": 200,
+      "queries": null,
+      "rowsRead": null,
+      "rowsWritten": null,
+      "unmeasured": null
+     }
+    ],
+    "seats": {
+     "changes": 12,
+     "ackMs": {
+      "n": 12,
+      "p50": 10,
+      "p95": 12,
+      "p99": 12,
+      "max": 12
+     },
+     "deliveryMs": {
+      "n": 1200,
+      "p50": 16,
+      "p95": 22,
+      "p99": 24,
+      "max": 25
+     },
+     "missed": 0
+    },
+    "room": {
+     "createMs": 34,
+     "createdMs": {
+      "n": 100,
+      "p50": 46,
+      "p95": 49,
+      "p99": 49,
+      "max": 49
+     },
+     "closedMs": {
+      "n": 100,
+      "p50": 30,
+      "p95": 32,
+      "p99": 32,
+      "max": 32
+     },
+     "missed": 0,
+     "removedEventsPerViewer": {
+      "n": 100,
+      "p50": 1,
+      "p95": 1,
+      "p99": 1,
+      "max": 1
+     }
+    },
+    "burst": {
+     "spectators": 30,
+     "openedAllMs": 267,
+     "lastCountMs": {
+      "n": 100,
+      "p50": 1027,
+      "p95": 1029,
+      "p99": 1030,
+      "max": 1030
+     },
+     "emptiedMs": {
+      "n": 100,
+      "p50": 1042,
+      "p95": 1044,
+      "p99": 1045,
+      "max": 1045
+     },
+     "missed": 0,
+     "eventsPerViewer": {
+      "n": 100,
+      "p50": 4,
+      "p95": 4,
+      "p99": 4,
+      "max": 4
+     },
+     "tableSaysSpectators": {
+      "up": 30,
+      "down": 0
+     }
+    },
+    "grants": {
+     "members": 20,
+     "pagesEach": 3,
+     "grantMs": {
+      "n": 20,
+      "p50": 44,
+      "p95": 82,
+      "p99": 82,
+      "max": 82
+     },
+     "deliveryMs": {
+      "n": 60,
+      "p50": 44,
+      "p95": 82,
+      "p99": 82,
+      "max": 82
+     },
+     "missed": 0,
+     "walletEventsPerPage": {
+      "n": 60,
+      "p50": 1,
+      "p95": 1,
+      "p99": 1,
+      "max": 1
+     },
+     "eventsAfterRetry": 0,
+     "ledgerRowsPerMember": {
+      "n": 20,
+      "p50": 1,
+      "p95": 1,
+      "p99": 1,
+      "max": 1
+     },
+     "balances": {
+      "n": 20,
+      "p50": 10500,
+      "p95": 10500,
+      "p99": 10500,
+      "max": 10500
+     }
+    },
+    "events": {
+     "received": 2744,
+     "duplicates": 0
+    },
+    "lostSockets": [],
+    "errors": []
+   },
+   "monitor": {
+    "at": "2026-12-30T05:59:14.869Z",
+    "config": {
+     "tables": 20,
+     "admins": 1,
+     "closed": 5000,
+     "sits": 4,
+     "hands": 6,
+     "seededTables": 10,
+     "d1Stats": false
+    },
+    "note": "local wrangler dev (workerd) on one machine; every room and hub shares one process. Not edge latency, not billing. Timings with d1Stats on include its re-run reads.",
+    "durationMs": 119226,
+    "listed": {
+     "items": 20,
+     "truncated": false
+    },
+    "rows": {
+     "before": [
+      {
+       "method": "GET",
+       "path": "/api/admin/monitor/tables",
+       "status": 200,
+       "queries": null,
+       "rowsRead": null,
+       "rowsWritten": null,
+       "unmeasured": null
+      },
+      {
+       "method": "GET",
+       "path": "/api/admin/monitor/tables?scope=closed",
+       "status": 200,
+       "queries": null,
+       "rowsRead": null,
+       "rowsWritten": null,
+       "unmeasured": null
+      },
+      {
+       "method": "GET",
+       "path": "/api/admin/monitor/tables?member=pmy9q3hwx15373",
+       "status": 200,
+       "queries": null,
+       "rowsRead": null,
+       "rowsWritten": null,
+       "unmeasured": null
+      },
+      {
+       "method": "GET",
+       "path": "/api/admin/ops/live",
+       "status": 200,
+       "queries": null,
+       "rowsRead": null,
+       "rowsWritten": null,
+       "unmeasured": null
+      },
+      {
+       "method": "GET",
+       "path": "/api/admin/tables?paged=1&limit=50&offset=0",
+       "status": 200,
+       "queries": null,
+       "rowsRead": null,
+       "rowsWritten": null,
+       "unmeasured": null
+      },
+      {
+       "method": "GET",
+       "path": "/api/admin/tables?paged=1&limit=50&offset=0&status=active",
+       "status": 200,
+       "queries": null,
+       "rowsRead": null,
+       "rowsWritten": null,
+       "unmeasured": null
+      },
+      {
+       "method": "POST",
+       "path": "/api/admin/monitor/rooms",
+       "status": 200,
+       "queries": null,
+       "rowsRead": null,
+       "rowsWritten": null,
+       "unmeasured": null
+      },
+      {
+       "method": "GET",
+       "path": "/api/tables",
+       "status": 200,
+       "queries": null,
+       "rowsRead": null,
+       "rowsWritten": null,
+       "unmeasured": null
+      }
+     ],
+     "after": [
+      {
+       "method": "GET",
+       "path": "/api/admin/monitor/tables",
+       "status": 200,
+       "queries": null,
+       "rowsRead": null,
+       "rowsWritten": null,
+       "unmeasured": null
+      },
+      {
+       "method": "GET",
+       "path": "/api/admin/monitor/tables?scope=closed",
+       "status": 200,
+       "queries": null,
+       "rowsRead": null,
+       "rowsWritten": null,
+       "unmeasured": null
+      },
+      {
+       "method": "GET",
+       "path": "/api/admin/monitor/tables?member=pmy9q3hwx15373",
+       "status": 200,
+       "queries": null,
+       "rowsRead": null,
+       "rowsWritten": null,
+       "unmeasured": null
+      },
+      {
+       "method": "GET",
+       "path": "/api/admin/ops/live",
+       "status": 200,
+       "queries": null,
+       "rowsRead": null,
+       "rowsWritten": null,
+       "unmeasured": null
+      },
+      {
+       "method": "GET",
+       "path": "/api/admin/tables?paged=1&limit=50&offset=0",
+       "status": 200,
+       "queries": null,
+       "rowsRead": null,
+       "rowsWritten": null,
+       "unmeasured": null
+      },
+      {
+       "method": "GET",
+       "path": "/api/admin/tables?paged=1&limit=50&offset=0&status=active",
+       "status": 200,
+       "queries": null,
+       "rowsRead": null,
+       "rowsWritten": null,
+       "unmeasured": null
+      },
+      {
+       "method": "POST",
+       "path": "/api/admin/monitor/rooms",
+       "status": 200,
+       "queries": null,
+       "rowsRead": null,
+       "rowsWritten": null,
+       "unmeasured": null
+      },
+      {
+       "method": "GET",
+       "path": "/api/tables",
+       "status": 200,
+       "queries": null,
+       "rowsRead": null,
+       "rowsWritten": null,
+       "unmeasured": null
+      }
+     ]
+    },
+    "latencyMs": {
+     "gridTables": {
+      "n": 3,
+      "p50": 10,
+      "p95": 10,
+      "p99": 10,
+      "max": 10
+     },
+     "gridOps": {
+      "n": 3,
+      "p50": 17,
+      "p95": 18,
+      "p99": 18,
+      "max": 18
+     },
+     "roomsColdRequest": {
+      "n": 1,
+      "p50": 217,
+      "p95": 217,
+      "p99": 217,
+      "max": 217
+     },
+     "roomsColdRoom": {
+      "n": 20,
+      "p50": 156,
+      "p95": 207,
+      "p99": 207,
+      "max": 207
+     },
+     "roomsWarmRequest": {
+      "n": 1,
+      "p50": 17,
+      "p95": 17,
+      "p99": 17,
+      "max": 17
+     },
+     "roomsWarmRoom": {
+      "n": 20,
+      "p50": 2,
+      "p95": 3,
+      "p99": 3,
+      "max": 3
+     },
+     "unfollowedSitAck": {
+      "n": 4,
+      "p50": 7,
+      "p95": 12,
+      "p99": 12,
+      "max": 12
+     },
+     "unfollowedLeaveAck": {
+      "n": 4,
+      "p50": 11,
+      "p95": 12,
+      "p99": 12,
+      "max": 12
+     },
+     "unfollowedCounts": {
+      "n": 8,
+      "p50": 15,
+      "p95": 17,
+      "p99": 17,
+      "max": 17
+     },
+     "followedSitAck": {
+      "n": 4,
+      "p50": 10,
+      "p95": 10,
+      "p99": 10,
+      "max": 10
+     },
+     "followedLeaveAck": {
+      "n": 4,
+      "p50": 11,
+      "p95": 15,
+      "p99": 15,
+      "max": 15
+     },
+     "followedCounts": {
+      "n": 8,
+      "p50": 16,
+      "p95": 22,
+      "p99": 22,
+      "max": 22
+     },
+     "followedRoom": {
+      "n": 8,
+      "p50": 17,
+      "p95": 34,
+      "p99": 34,
+      "max": 34
+     },
+     "unfollowedAction": {
+      "n": 52,
+      "p50": 5,
+      "p95": 9,
+      "p99": 10,
+      "max": 10
+     },
+     "followedAction": {
+      "n": 57,
+      "p50": 4,
+      "p95": 6,
+      "p99": 7,
+      "max": 7
+     }
+    },
+    "roomsCalls": {
+     "perRead": 20,
+     "cold": 20,
+     "warm": 20,
+     "coldUnavailable": 0,
+     "warmUnavailable": 0,
+     "countsEventsAfterCold": 0,
+     "countsEventsAfterWarm": 0
+    },
+    "hands": {
+     "unfollowed": {
+      "hands": 6,
+      "actions": 52,
+      "short": false,
+      "durationMs": 42496
+     },
+     "followed": {
+      "hands": 6,
+      "actions": 57,
+      "short": false,
+      "durationMs": 42578,
+      "roomPushesToOneAdmin": 13
+     }
+    },
+    "missed": {
+     "unfollowedCounts": 0,
+     "followedCounts": 0,
+     "followedRoom": 0
+    },
+    "events": {
+     "perSocket": {
+      "n": 1,
+      "p50": 55,
+      "p95": 55,
+      "p99": 55,
+      "max": 55
+     },
+     "duplicates": 0
+    },
+    "privateFrames": 0,
+    "lostSockets": 0,
+    "errors": []
+   }
+  },
+  "d1": {
+   "load": {
+    "environment": "local wrangler dev (workerd) on the developer machine, one process for every table; not the Cloudflare edge",
+    "when": "2026-12-30T05:44:02.752Z",
+    "config": {
+     "tables": 10,
+     "players": 4,
+     "spectators": 2,
+     "hands": 5,
+     "raiseChance": 0.15
+    },
+    "sockets": 60,
+    "durationMs": {
+     "total": 45853,
+     "connectAll": 866,
+     "play": 37214
+    },
+    "hands": {
+     "recordedInD1": 49,
+     "perTableInD1": [
+      16,
+      5,
+      5,
+      5,
+      5,
+      5,
+      5,
+      5,
+      5,
+      5
+     ],
+     "seenByClients": [
+      5,
+      5,
+      5,
+      5,
+      5,
+      5,
+      5,
+      5,
+      5,
+      5
+     ],
+     "perSecond": 1.32,
+     "stoppedEarly": []
+    },
+    "actions": {
+     "total": 1022,
+     "raises": 151,
+     "perHand": 20.9
+    },
+    "latencyMs": {
+     "signup": {
+      "n": 60,
+      "p50": 421,
+      "p95": 441,
+      "p99": 441,
+      "max": 441
+     },
+     "wsConnect": {
+      "n": 60,
+      "p50": 154,
+      "p95": 247,
+      "p99": 248,
+      "max": 248
+     },
+     "sit": {
+      "n": 40,
+      "p50": 94,
+      "p95": 105,
+      "p99": 105,
+      "max": 105
+     },
+     "actionRoundTrip": {
+      "n": 1022,
+      "p50": 14,
+      "p95": 35,
+      "p99": 58,
+      "max": 82
+     },
+     "actionRoundTripEndingHand": {
+      "n": 49,
+      "p50": 15,
+      "p95": 42,
+      "p99": 58,
+      "max": 58
+     },
+     "actionRoundTripWithinHand": {
+      "n": 973,
+      "p50": 14,
+      "p95": 34,
+      "p99": 59,
+      "max": 82
+     },
+     "fanoutSlowestSocket": {
+      "n": 1022,
+      "p50": 15,
+      "p95": 35,
+      "p99": 58,
+      "max": 82
+     },
+     "leave": {
+      "n": 40,
+      "p50": 45,
+      "p95": 148,
+      "p99": 150,
+      "max": 150
+     },
+     "lobbyList": {
+      "n": 37,
+      "p50": 20,
+      "p95": 52,
+      "p99": 243,
+      "max": 243
+     }
+    },
+    "messages": {
+     "clientToServer": 1102,
+     "serverToClient": 8344,
+     "serverToClientPerHand": 170,
+     "serverToClientBytes": 16615298,
+     "missedFanout": 0
+    },
+    "d1RowsAdded": {
+     "hands": 49,
+     "hand_players": 196,
+     "chip_ledger": 80,
+     "table_sessions": 40,
+     "rate_limits": 60,
+     "sessions": 0,
+     "admin_audit_log": 1,
+     "reconciliation_events": 0
+    },
+    "d1RowsAddedPerHand": {
+     "hands": 1,
+     "hand_players": 4
+    },
+    "problems": {
+     "clientErrors": [],
+     "serverErrorMessages": 0,
+     "unexpectedCloses": 0,
+     "lobbyFailures": 0
+    },
+    "conservation": {
+     "playerWallets": 400000,
+     "expected": 400000,
+     "spectatorsUntouched": true,
+     "reconcileMismatches": 0,
+     "openTableSessions": 0
+    }
+   },
+   "realtime": {
+    "at": "2026-12-30T05:44:39.960Z",
+    "config": {
+     "viewers": 100,
+     "changes": 6,
+     "burst": 30,
+     "grantees": 20,
+     "devices": 3,
+     "tablesListed": 20,
+     "d1Stats": true
+    },
+    "note": "local wrangler dev (workerd) on one machine; every hub shares one process. Not edge latency, not billing.",
+    "durationMs": 34167,
+    "accounts": {
+     "n": 100,
+     "signupMs": {
+      "n": 100,
+      "p50": 983,
+      "p95": 1815,
+      "p99": 1817,
+      "max": 1817
+     }
+    },
+    "connect": {
+     "inMs": 909,
+     "perSocketMs": {
+      "n": 100,
+      "p50": 218,
+      "p95": 245,
+      "p99": 248,
+      "max": 248
+     },
+     "failures": 0,
+     "extraDeviceSockets": 40
+    },
+    "d1RowsPerRequest": [
+     {
+      "path": "/api/tables",
+      "status": 200,
+      "queries": 3,
+      "rowsRead": 44,
+      "rowsWritten": 0,
+      "unmeasured": 0
+     },
+     {
+      "path": "/api/tables/load-0",
+      "status": 200,
+      "queries": 3,
+      "rowsRead": 3,
+      "rowsWritten": 0,
+      "unmeasured": 0
+     },
+     {
+      "path": "/api/messages/unread-count",
+      "status": 200,
+      "queries": 2,
+      "rowsRead": 26,
+      "rowsWritten": 0,
+      "unmeasured": 0
+     },
+     {
+      "path": "/api/auth/me",
+      "status": 200,
+      "queries": 1,
+      "rowsRead": 2,
+      "rowsWritten": 0,
+      "unmeasured": 0
+     },
+     {
+      "path": "/api/service/status",
+      "status": 200,
+      "queries": 3,
+      "rowsRead": 6,
+      "rowsWritten": 0,
+      "unmeasured": 0
+     },
+     {
+      "path": "/api/friends",
+      "status": 200,
+      "queries": 2,
+      "rowsRead": 9,
+      "rowsWritten": 0,
+      "unmeasured": 0
+     },
+     {
+      "path": "/api/friends/presence",
+      "status": 200,
+      "queries": 2,
+      "rowsRead": 4,
+      "rowsWritten": 0,
+      "unmeasured": 0
+     },
+     {
+      "path": "/api/dm/a60365e4-79a0-451f-be02-04c4182d954d?afterSeq=0",
+      "status": 200,
+      "queries": 6,
+      "rowsRead": 6,
+      "rowsWritten": 0,
+      "unmeasured": 0
+     },
+     {
+      "path": "/api/tournaments?status=active&limit=20",
+      "status": 200,
+      "queries": 3,
+      "rowsRead": 7,
+      "rowsWritten": 0,
+      "unmeasured": 0
+     }
+    ],
+    "seats": {
+     "changes": 12,
+     "ackMs": {
+      "n": 12,
+      "p50": 9,
+      "p95": 12,
+      "p99": 12,
+      "max": 12
+     },
+     "deliveryMs": {
+      "n": 1200,
+      "p50": 17,
+      "p95": 20,
+      "p99": 21,
+      "max": 21
+     },
+     "missed": 0
+    },
+    "room": {
+     "createMs": 40,
+     "createdMs": {
+      "n": 100,
+      "p50": 57,
+      "p95": 59,
+      "p99": 59,
+      "max": 59
+     },
+     "closedMs": {
+      "n": 100,
+      "p50": 33,
+      "p95": 35,
+      "p99": 35,
+      "max": 35
+     },
+     "missed": 0,
+     "removedEventsPerViewer": {
+      "n": 100,
+      "p50": 1,
+      "p95": 1,
+      "p99": 1,
+      "max": 1
+     }
+    },
+    "burst": {
+     "spectators": 30,
+     "openedAllMs": 408,
+     "lastCountMs": {
+      "n": 100,
+      "p50": 1050,
+      "p95": 1052,
+      "p99": 1052,
+      "max": 1052
+     },
+     "emptiedMs": {
+      "n": 100,
+      "p50": 1041,
+      "p95": 1044,
+      "p99": 1044,
+      "max": 1044
+     },
+     "missed": 0,
+     "eventsPerViewer": {
+      "n": 100,
+      "p50": 4,
+      "p95": 4,
+      "p99": 4,
+      "max": 4
+     },
+     "tableSaysSpectators": {
+      "up": 30,
+      "down": 0
+     }
+    },
+    "grants": {
+     "members": 20,
+     "pagesEach": 3,
+     "grantMs": {
+      "n": 20,
+      "p50": 81,
+      "p95": 130,
+      "p99": 130,
+      "max": 130
+     },
+     "deliveryMs": {
+      "n": 60,
+      "p50": 80,
+      "p95": 127,
+      "p99": 127,
+      "max": 127
+     },
+     "missed": 0,
+     "walletEventsPerPage": {
+      "n": 60,
+      "p50": 1,
+      "p95": 1,
+      "p99": 1,
+      "max": 1
+     },
+     "eventsAfterRetry": 0,
+     "ledgerRowsPerMember": {
+      "n": 20,
+      "p50": 1,
+      "p95": 1,
+      "p99": 1,
+      "max": 1
+     },
+     "balances": {
+      "n": 20,
+      "p50": 10500,
+      "p95": 10500,
+      "p99": 10500,
+      "max": 10500
+     }
+    },
+    "events": {
+     "received": 2744,
+     "duplicates": 0
+    },
+    "lostSockets": [],
+    "errors": []
+   },
+   "monitor": {
+    "at": "2026-12-30T05:43:16.542Z",
+    "config": {
+     "tables": 20,
+     "admins": 1,
+     "closed": 5000,
+     "sits": 4,
+     "hands": 6,
+     "seededTables": 10,
+     "d1Stats": true
+    },
+    "note": "local wrangler dev (workerd) on one machine; every room and hub shares one process. Not edge latency, not billing. Timings with d1Stats on include its re-run reads.",
+    "durationMs": 119393,
+    "listed": {
+     "items": 20,
+     "truncated": false
+    },
+    "rows": {
+     "before": [
+      {
+       "method": "GET",
+       "path": "/api/admin/monitor/tables",
+       "status": 200,
+       "queries": 4,
+       "rowsRead": 46,
+       "rowsWritten": 0,
+       "unmeasured": 0
+      },
+      {
+       "method": "GET",
+       "path": "/api/admin/monitor/tables?scope=closed",
+       "status": 200,
+       "queries": 4,
+       "rowsRead": 5,
+       "rowsWritten": 0,
+       "unmeasured": 0
+      },
+      {
+       "method": "GET",
+       "path": "/api/admin/monitor/tables?member=pmy9piyc814817",
+       "status": 200,
+       "queries": 4,
+       "rowsRead": 29,
+       "rowsWritten": 0,
+       "unmeasured": 0
+      },
+      {
+       "method": "GET",
+       "path": "/api/admin/ops/live",
+       "status": 200,
+       "queries": 10,
+       "rowsRead": 83,
+       "rowsWritten": 0,
+       "unmeasured": 0
+      },
+      {
+       "method": "GET",
+       "path": "/api/admin/tables?paged=1&limit=50&offset=0",
+       "status": 200,
+       "queries": 4,
+       "rowsRead": 63,
+       "rowsWritten": 0,
+       "unmeasured": 0
+      },
+      {
+       "method": "GET",
+       "path": "/api/admin/tables?paged=1&limit=50&offset=0&status=active",
+       "status": 200,
+       "queries": 4,
+       "rowsRead": 67,
+       "rowsWritten": 0,
+       "unmeasured": 0
+      },
+      {
+       "method": "POST",
+       "path": "/api/admin/monitor/rooms",
+       "status": 200,
+       "queries": 3,
+       "rowsRead": 11,
+       "rowsWritten": 0,
+       "unmeasured": 0
+      },
+      {
+       "method": "GET",
+       "path": "/api/tables",
+       "status": 200,
+       "queries": 3,
+       "rowsRead": 44,
+       "rowsWritten": 0,
+       "unmeasured": 0
+      }
+     ],
+     "after": [
+      {
+       "method": "GET",
+       "path": "/api/admin/monitor/tables",
+       "status": 200,
+       "queries": 4,
+       "rowsRead": 46,
+       "rowsWritten": 0,
+       "unmeasured": 0
+      },
+      {
+       "method": "GET",
+       "path": "/api/admin/monitor/tables?scope=closed",
+       "status": 200,
+       "queries": 4,
+       "rowsRead": 10005,
+       "rowsWritten": 0,
+       "unmeasured": 0
+      },
+      {
+       "method": "GET",
+       "path": "/api/admin/monitor/tables?member=pmy9piyc814817",
+       "status": 200,
+       "queries": 4,
+       "rowsRead": 29,
+       "rowsWritten": 0,
+       "unmeasured": 0
+      },
+      {
+       "method": "GET",
+       "path": "/api/admin/ops/live",
+       "status": 200,
+       "queries": 10,
+       "rowsRead": 83,
+       "rowsWritten": 0,
+       "unmeasured": 0
+      },
+      {
+       "method": "GET",
+       "path": "/api/admin/tables?paged=1&limit=50&offset=0",
+       "status": 200,
+       "queries": 4,
+       "rowsRead": 15063,
+       "rowsWritten": 0,
+       "unmeasured": 0
+      },
+      {
+       "method": "GET",
+       "path": "/api/admin/tables?paged=1&limit=50&offset=0&status=active",
+       "status": 200,
+       "queries": 4,
+       "rowsRead": 67,
+       "rowsWritten": 0,
+       "unmeasured": 0
+      },
+      {
+       "method": "POST",
+       "path": "/api/admin/monitor/rooms",
+       "status": 200,
+       "queries": 3,
+       "rowsRead": 11,
+       "rowsWritten": 0,
+       "unmeasured": 0
+      },
+      {
+       "method": "GET",
+       "path": "/api/tables",
+       "status": 200,
+       "queries": 3,
+       "rowsRead": 44,
+       "rowsWritten": 0,
+       "unmeasured": 0
+      }
+     ]
+    },
+    "latencyMs": {
+     "gridTables": {
+      "n": 3,
+      "p50": 15,
+      "p95": 16,
+      "p99": 16,
+      "max": 16
+     },
+     "gridOps": {
+      "n": 3,
+      "p50": 29,
+      "p95": 30,
+      "p99": 30,
+      "max": 30
+     },
+     "roomsColdRequest": {
+      "n": 1,
+      "p50": 220,
+      "p95": 220,
+      "p99": 220,
+      "max": 220
+     },
+     "roomsColdRoom": {
+      "n": 20,
+      "p50": 153,
+      "p95": 203,
+      "p99": 203,
+      "max": 203
+     },
+     "roomsWarmRequest": {
+      "n": 1,
+      "p50": 21,
+      "p95": 21,
+      "p99": 21,
+      "max": 21
+     },
+     "roomsWarmRoom": {
+      "n": 20,
+      "p50": 3,
+      "p95": 3,
+      "p99": 3,
+      "max": 3
+     },
+     "unfollowedSitAck": {
+      "n": 4,
+      "p50": 10,
+      "p95": 11,
+      "p99": 11,
+      "max": 11
+     },
+     "unfollowedLeaveAck": {
+      "n": 4,
+      "p50": 8,
+      "p95": 11,
+      "p99": 11,
+      "max": 11
+     },
+     "unfollowedCounts": {
+      "n": 8,
+      "p50": 10,
+      "p95": 18,
+      "p99": 18,
+      "max": 18
+     },
+     "followedSitAck": {
+      "n": 4,
+      "p50": 9,
+      "p95": 13,
+      "p99": 13,
+      "max": 13
+     },
+     "followedLeaveAck": {
+      "n": 4,
+      "p50": 10,
+      "p95": 10,
+      "p99": 10,
+      "max": 10
+     },
+     "followedCounts": {
+      "n": 8,
+      "p50": 14,
+      "p95": 17,
+      "p99": 17,
+      "max": 17
+     },
+     "followedRoom": {
+      "n": 8,
+      "p50": 17,
+      "p95": 34,
+      "p99": 34,
+      "max": 34
+     },
+     "unfollowedAction": {
+      "n": 53,
+      "p50": 4,
+      "p95": 6,
+      "p99": 9,
+      "max": 9
+     },
+     "followedAction": {
+      "n": 51,
+      "p50": 4,
+      "p95": 6,
+      "p99": 8,
+      "max": 8
+     }
+    },
+    "roomsCalls": {
+     "perRead": 20,
+     "cold": 20,
+     "warm": 20,
+     "coldUnavailable": 0,
+     "warmUnavailable": 0,
+     "countsEventsAfterCold": 0,
+     "countsEventsAfterWarm": 0
+    },
+    "hands": {
+     "unfollowed": {
+      "hands": 6,
+      "actions": 53,
+      "short": false,
+      "durationMs": 42530
+     },
+     "followed": {
+      "hands": 6,
+      "actions": 51,
+      "short": false,
+      "durationMs": 42429,
+      "roomPushesToOneAdmin": 13
+     }
+    },
+    "missed": {
+     "unfollowedCounts": 0,
+     "followedCounts": 0,
+     "followedRoom": 0
+    },
+    "events": {
+     "perSocket": {
+      "n": 1,
+      "p50": 55,
+      "p95": 55,
+      "p99": 55,
+      "max": 55
+     },
+     "duplicates": 0
+    },
+    "privateFrames": 0,
+    "lostSockets": 0,
+    "errors": []
+   }
+  }
+ },
+ "grants60": {
+  "base": {
+   "r1": {
+    "at": "2026-12-30T06:12:47.773Z",
+    "config": {
+     "viewers": 100,
+     "changes": 6,
+     "burst": 30,
+     "grantees": 60,
+     "devices": 3,
+     "tablesListed": 10,
+     "d1Stats": false
+    },
+    "note": "local wrangler dev (workerd) on one machine; every hub shares one process. Not edge latency, not billing.",
+    "durationMs": 32861,
+    "accounts": {
+     "n": 100,
+     "signupMs": {
+      "n": 100,
+      "p50": 701,
+      "p95": 940,
+      "p99": 943,
+      "max": 943
+     }
+    },
+    "connect": {
+     "inMs": 660,
+     "perSocketMs": {
+      "n": 100,
+      "p50": 161,
+      "p95": 183,
+      "p99": 193,
+      "max": 193
+     },
+     "failures": 0,
+     "extraDeviceSockets": 120
+    },
+    "d1RowsPerRequest": [
+     {
+      "path": "/api/tables",
+      "status": 200,
+      "queries": null,
+      "rowsRead": null,
+      "rowsWritten": null,
+      "unmeasured": null
+     },
+     {
+      "path": "/api/tables/load-0",
+      "status": 200,
+      "queries": null,
+      "rowsRead": null,
+      "rowsWritten": null,
+      "unmeasured": null
+     },
+     {
+      "path": "/api/messages/unread-count",
+      "status": 200,
+      "queries": null,
+      "rowsRead": null,
+      "rowsWritten": null,
+      "unmeasured": null
+     },
+     {
+      "path": "/api/auth/me",
+      "status": 200,
+      "queries": null,
+      "rowsRead": null,
+      "rowsWritten": null,
+      "unmeasured": null
+     },
+     {
+      "path": "/api/service/status",
+      "status": 200,
+      "queries": null,
+      "rowsRead": null,
+      "rowsWritten": null,
+      "unmeasured": null
+     },
+     {
+      "path": "/api/friends",
+      "status": 200,
+      "queries": null,
+      "rowsRead": null,
+      "rowsWritten": null,
+      "unmeasured": null
+     },
+     {
+      "path": "/api/friends/presence",
+      "status": 200,
+      "queries": null,
+      "rowsRead": null,
+      "rowsWritten": null,
+      "unmeasured": null
+     },
+     {
+      "path": "/api/dm/4e870317-624c-437b-a032-3575f985e4ae?afterSeq=0",
+      "status": 200,
+      "queries": null,
+      "rowsRead": null,
+      "rowsWritten": null,
+      "unmeasured": null
+     },
+     {
+      "path": "/api/tournaments?status=active&limit=20",
+      "status": 200,
+      "queries": null,
+      "rowsRead": null,
+      "rowsWritten": null,
+      "unmeasured": null
+     }
+    ],
+    "seats": {
+     "changes": 12,
+     "ackMs": {
+      "n": 12,
+      "p50": 10,
+      "p95": 16,
+      "p99": 16,
+      "max": 16
+     },
+     "deliveryMs": {
+      "n": 1200,
+      "p50": 17,
+      "p95": 25,
+      "p99": 27,
+      "max": 28
+     },
+     "missed": 0
+    },
+    "room": {
+     "createMs": 40,
+     "createdMs": {
+      "n": 100,
+      "p50": 53,
+      "p95": 56,
+      "p99": 56,
+      "max": 56
+     },
+     "closedMs": {
+      "n": 100,
+      "p50": 30,
+      "p95": 32,
+      "p99": 32,
+      "max": 32
+     },
+     "missed": 0,
+     "removedEventsPerViewer": {
+      "n": 100,
+      "p50": 1,
+      "p95": 1,
+      "p99": 1,
+      "max": 1
+     }
+    },
+    "burst": {
+     "spectators": 30,
+     "openedAllMs": 786,
+     "lastCountMs": {
+      "n": 100,
+      "p50": 1197,
+      "p95": 1199,
+      "p99": 1199,
+      "max": 1199
+     },
+     "emptiedMs": {
+      "n": 100,
+      "p50": 1293,
+      "p95": 1295,
+      "p99": 1295,
+      "max": 1295
+     },
+     "missed": 0,
+     "eventsPerViewer": {
+      "n": 100,
+      "p50": 4,
+      "p95": 4,
+      "p99": 4,
+      "max": 4
+     },
+     "tableSaysSpectators": {
+      "up": 30,
+      "down": 0
+     }
+    },
+    "grants": {
+     "members": 60,
+     "pagesEach": 3,
+     "grantMs": {
+      "n": 60,
+      "p50": 38,
+      "p95": 55,
+      "p99": 69,
+      "max": 69
+     },
+     "deliveryMs": {
+      "n": 180,
+      "p50": 37,
+      "p95": 55,
+      "p99": 67,
+      "max": 67
+     },
+     "missed": 0,
+     "walletEventsPerPage": {
+      "n": 180,
+      "p50": 1,
+      "p95": 1,
+      "p99": 1,
+      "max": 1
+     },
+     "eventsAfterRetry": 0,
+     "ledgerRowsPerMember": {
+      "n": 60,
+      "p50": 1,
+      "p95": 1,
+      "p99": 1,
+      "max": 1
+     },
+     "balances": {
+      "n": 60,
+      "p50": 10500,
+      "p95": 10500,
+      "p99": 10500,
+      "max": 10500
+     }
+    },
+    "events": {
+     "received": 2984,
+     "duplicates": 0
+    },
+    "lostSockets": [],
+    "errors": []
+   },
+   "r2": {
+    "at": "2026-12-30T06:14:46.100Z",
+    "config": {
+     "viewers": 100,
+     "changes": 6,
+     "burst": 30,
+     "grantees": 60,
+     "devices": 3,
+     "tablesListed": 10,
+     "d1Stats": false
+    },
+    "note": "local wrangler dev (workerd) on one machine; every hub shares one process. Not edge latency, not billing.",
+    "durationMs": 30993,
+    "accounts": {
+     "n": 100,
+     "signupMs": {
+      "n": 100,
+      "p50": 610,
+      "p95": 712,
+      "p99": 888,
+      "max": 888
+     }
+    },
+    "connect": {
+     "inMs": 539,
+     "perSocketMs": {
+      "n": 100,
+      "p50": 129,
+      "p95": 171,
+      "p99": 172,
+      "max": 172
+     },
+     "failures": 0,
+     "extraDeviceSockets": 120
+    },
+    "d1RowsPerRequest": [
+     {
+      "path": "/api/tables",
+      "status": 200,
+      "queries": null,
+      "rowsRead": null,
+      "rowsWritten": null,
+      "unmeasured": null
+     },
+     {
+      "path": "/api/tables/load-0",
+      "status": 200,
+      "queries": null,
+      "rowsRead": null,
+      "rowsWritten": null,
+      "unmeasured": null
+     },
+     {
+      "path": "/api/messages/unread-count",
+      "status": 200,
+      "queries": null,
+      "rowsRead": null,
+      "rowsWritten": null,
+      "unmeasured": null
+     },
+     {
+      "path": "/api/auth/me",
+      "status": 200,
+      "queries": null,
+      "rowsRead": null,
+      "rowsWritten": null,
+      "unmeasured": null
+     },
+     {
+      "path": "/api/service/status",
+      "status": 200,
+      "queries": null,
+      "rowsRead": null,
+      "rowsWritten": null,
+      "unmeasured": null
+     },
+     {
+      "path": "/api/friends",
+      "status": 200,
+      "queries": null,
+      "rowsRead": null,
+      "rowsWritten": null,
+      "unmeasured": null
+     },
+     {
+      "path": "/api/friends/presence",
+      "status": 200,
+      "queries": null,
+      "rowsRead": null,
+      "rowsWritten": null,
+      "unmeasured": null
+     },
+     {
+      "path": "/api/dm/c3d2a07c-5dbe-4d36-a55f-8aee0349c3ff?afterSeq=0",
+      "status": 200,
+      "queries": null,
+      "rowsRead": null,
+      "rowsWritten": null,
+      "unmeasured": null
+     },
+     {
+      "path": "/api/tournaments?status=active&limit=20",
+      "status": 200,
+      "queries": null,
+      "rowsRead": null,
+      "rowsWritten": null,
+      "unmeasured": null
+     }
+    ],
+    "seats": {
+     "changes": 12,
+     "ackMs": {
+      "n": 12,
+      "p50": 10,
+      "p95": 14,
+      "p99": 14,
+      "max": 14
+     },
+     "deliveryMs": {
+      "n": 1200,
+      "p50": 16,
+      "p95": 21,
+      "p99": 23,
+      "max": 23
+     },
+     "missed": 0
+    },
+    "room": {
+     "createMs": 38,
+     "createdMs": {
+      "n": 100,
+      "p50": 51,
+      "p95": 54,
+      "p99": 54,
+      "max": 54
+     },
+     "closedMs": {
+      "n": 100,
+      "p50": 30,
+      "p95": 33,
+      "p99": 33,
+      "max": 33
+     },
+     "missed": 0,
+     "removedEventsPerViewer": {
+      "n": 100,
+      "p50": 1,
+      "p95": 1,
+      "p99": 1,
+      "max": 1
+     }
+    },
+    "burst": {
+     "spectators": 30,
+     "openedAllMs": 268,
+     "lastCountMs": {
+      "n": 100,
+      "p50": 1045,
+      "p95": 1047,
+      "p99": 1047,
+      "max": 1047
+     },
+     "emptiedMs": {
+      "n": 100,
+      "p50": 1057,
+      "p95": 1059,
+      "p99": 1059,
+      "max": 1059
+     },
+     "missed": 0,
+     "eventsPerViewer": {
+      "n": 100,
+      "p50": 4,
+      "p95": 4,
+      "p99": 4,
+      "max": 4
+     },
+     "tableSaysSpectators": {
+      "up": 30,
+      "down": 0
+     }
+    },
+    "grants": {
+     "members": 60,
+     "pagesEach": 3,
+     "grantMs": {
+      "n": 60,
+      "p50": 40,
+      "p95": 65,
+      "p99": 75,
+      "max": 75
+     },
+     "deliveryMs": {
+      "n": 180,
+      "p50": 39,
+      "p95": 66,
+      "p99": 73,
+      "max": 73
+     },
+     "missed": 0,
+     "walletEventsPerPage": {
+      "n": 180,
+      "p50": 1,
+      "p95": 1,
+      "p99": 1,
+      "max": 1
+     },
+     "eventsAfterRetry": 0,
+     "ledgerRowsPerMember": {
+      "n": 60,
+      "p50": 1,
+      "p95": 1,
+      "p99": 1,
+      "max": 1
+     },
+     "balances": {
+      "n": 60,
+      "p50": 10500,
+      "p95": 10500,
+      "p99": 10500,
+      "max": 10500
+     }
+    },
+    "events": {
+     "received": 2984,
+     "duplicates": 0
+    },
+    "lostSockets": [],
+    "errors": []
+   },
+   "r3": {
+    "at": "2026-12-30T06:16:44.219Z",
+    "config": {
+     "viewers": 100,
+     "changes": 6,
+     "burst": 30,
+     "grantees": 60,
+     "devices": 3,
+     "tablesListed": 10,
+     "d1Stats": false
+    },
+    "note": "local wrangler dev (workerd) on one machine; every hub shares one process. Not edge latency, not billing.",
+    "durationMs": 30999,
+    "accounts": {
+     "n": 100,
+     "signupMs": {
+      "n": 100,
+      "p50": 587,
+      "p95": 694,
+      "p99": 698,
+      "max": 698
+     }
+    },
+    "connect": {
+     "inMs": 558,
+     "perSocketMs": {
+      "n": 100,
+      "p50": 133,
+      "p95": 180,
+      "p99": 182,
+      "max": 182
+     },
+     "failures": 0,
+     "extraDeviceSockets": 120
+    },
+    "d1RowsPerRequest": [
+     {
+      "path": "/api/tables",
+      "status": 200,
+      "queries": null,
+      "rowsRead": null,
+      "rowsWritten": null,
+      "unmeasured": null
+     },
+     {
+      "path": "/api/tables/load-0",
+      "status": 200,
+      "queries": null,
+      "rowsRead": null,
+      "rowsWritten": null,
+      "unmeasured": null
+     },
+     {
+      "path": "/api/messages/unread-count",
+      "status": 200,
+      "queries": null,
+      "rowsRead": null,
+      "rowsWritten": null,
+      "unmeasured": null
+     },
+     {
+      "path": "/api/auth/me",
+      "status": 200,
+      "queries": null,
+      "rowsRead": null,
+      "rowsWritten": null,
+      "unmeasured": null
+     },
+     {
+      "path": "/api/service/status",
+      "status": 200,
+      "queries": null,
+      "rowsRead": null,
+      "rowsWritten": null,
+      "unmeasured": null
+     },
+     {
+      "path": "/api/friends",
+      "status": 200,
+      "queries": null,
+      "rowsRead": null,
+      "rowsWritten": null,
+      "unmeasured": null
+     },
+     {
+      "path": "/api/friends/presence",
+      "status": 200,
+      "queries": null,
+      "rowsRead": null,
+      "rowsWritten": null,
+      "unmeasured": null
+     },
+     {
+      "path": "/api/dm/72ee4be6-afa0-4e6f-a74e-8635c62a3801?afterSeq=0",
+      "status": 200,
+      "queries": null,
+      "rowsRead": null,
+      "rowsWritten": null,
+      "unmeasured": null
+     },
+     {
+      "path": "/api/tournaments?status=active&limit=20",
+      "status": 200,
+      "queries": null,
+      "rowsRead": null,
+      "rowsWritten": null,
+      "unmeasured": null
+     }
+    ],
+    "seats": {
+     "changes": 12,
+     "ackMs": {
+      "n": 12,
+      "p50": 8,
+      "p95": 14,
+      "p99": 14,
+      "max": 14
+     },
+     "deliveryMs": {
+      "n": 1200,
+      "p50": 15,
+      "p95": 23,
+      "p99": 24,
+      "max": 24
+     },
+     "missed": 0
+    },
+    "room": {
+     "createMs": 34,
+     "createdMs": {
+      "n": 100,
+      "p50": 50,
+      "p95": 52,
+      "p99": 52,
+      "max": 52
+     },
+     "closedMs": {
+      "n": 100,
+      "p50": 33,
+      "p95": 35,
+      "p99": 35,
+      "max": 35
+     },
+     "missed": 0,
+     "removedEventsPerViewer": {
+      "n": 100,
+      "p50": 1,
+      "p95": 1,
+      "p99": 1,
+      "max": 1
+     }
+    },
+    "burst": {
+     "spectators": 30,
+     "openedAllMs": 275,
+     "lastCountMs": {
+      "n": 100,
+      "p50": 1041,
+      "p95": 1043,
+      "p99": 1043,
+      "max": 1043
+     },
+     "emptiedMs": {
+      "n": 100,
+      "p50": 1072,
+      "p95": 1074,
+      "p99": 1074,
+      "max": 1074
+     },
+     "missed": 0,
+     "eventsPerViewer": {
+      "n": 100,
+      "p50": 4,
+      "p95": 4,
+      "p99": 4,
+      "max": 4
+     },
+     "tableSaysSpectators": {
+      "up": 30,
+      "down": 0
+     }
+    },
+    "grants": {
+     "members": 60,
+     "pagesEach": 3,
+     "grantMs": {
+      "n": 60,
+      "p50": 42,
+      "p95": 63,
+      "p99": 70,
+      "max": 70
+     },
+     "deliveryMs": {
+      "n": 180,
+      "p50": 40,
+      "p95": 60,
+      "p99": 70,
+      "max": 70
+     },
+     "missed": 0,
+     "walletEventsPerPage": {
+      "n": 180,
+      "p50": 1,
+      "p95": 1,
+      "p99": 1,
+      "max": 1
+     },
+     "eventsAfterRetry": 0,
+     "ledgerRowsPerMember": {
+      "n": 60,
+      "p50": 1,
+      "p95": 1,
+      "p99": 1,
+      "max": 1
+     },
+     "balances": {
+      "n": 60,
+      "p50": 10500,
+      "p95": 10500,
+      "p99": 10500,
+      "max": 10500
+     }
+    },
+    "events": {
+     "received": 2984,
+     "duplicates": 0
+    },
+    "lostSockets": [],
+    "errors": []
+   },
+   "r4": {
+    "at": "2026-12-30T06:18:43.021Z",
+    "config": {
+     "viewers": 100,
+     "changes": 6,
+     "burst": 30,
+     "grantees": 60,
+     "devices": 3,
+     "tablesListed": 10,
+     "d1Stats": false
+    },
+    "note": "local wrangler dev (workerd) on one machine; every hub shares one process. Not edge latency, not billing.",
+    "durationMs": 31953,
+    "accounts": {
+     "n": 100,
+     "signupMs": {
+      "n": 100,
+      "p50": 618,
+      "p95": 737,
+      "p99": 739,
+      "max": 739
+     }
+    },
+    "connect": {
+     "inMs": 662,
+     "perSocketMs": {
+      "n": 100,
+      "p50": 169,
+      "p95": 212,
+      "p99": 215,
+      "max": 215
+     },
+     "failures": 0,
+     "extraDeviceSockets": 120
+    },
+    "d1RowsPerRequest": [
+     {
+      "path": "/api/tables",
+      "status": 200,
+      "queries": null,
+      "rowsRead": null,
+      "rowsWritten": null,
+      "unmeasured": null
+     },
+     {
+      "path": "/api/tables/load-0",
+      "status": 200,
+      "queries": null,
+      "rowsRead": null,
+      "rowsWritten": null,
+      "unmeasured": null
+     },
+     {
+      "path": "/api/messages/unread-count",
+      "status": 200,
+      "queries": null,
+      "rowsRead": null,
+      "rowsWritten": null,
+      "unmeasured": null
+     },
+     {
+      "path": "/api/auth/me",
+      "status": 200,
+      "queries": null,
+      "rowsRead": null,
+      "rowsWritten": null,
+      "unmeasured": null
+     },
+     {
+      "path": "/api/service/status",
+      "status": 200,
+      "queries": null,
+      "rowsRead": null,
+      "rowsWritten": null,
+      "unmeasured": null
+     },
+     {
+      "path": "/api/friends",
+      "status": 200,
+      "queries": null,
+      "rowsRead": null,
+      "rowsWritten": null,
+      "unmeasured": null
+     },
+     {
+      "path": "/api/friends/presence",
+      "status": 200,
+      "queries": null,
+      "rowsRead": null,
+      "rowsWritten": null,
+      "unmeasured": null
+     },
+     {
+      "path": "/api/dm/b10176c3-100c-4f1a-b9b7-52d50dfcbfbb?afterSeq=0",
+      "status": 200,
+      "queries": null,
+      "rowsRead": null,
+      "rowsWritten": null,
+      "unmeasured": null
+     },
+     {
+      "path": "/api/tournaments?status=active&limit=20",
+      "status": 200,
+      "queries": null,
+      "rowsRead": null,
+      "rowsWritten": null,
+      "unmeasured": null
+     }
+    ],
+    "seats": {
+     "changes": 12,
+     "ackMs": {
+      "n": 12,
+      "p50": 7,
+      "p95": 16,
+      "p99": 16,
+      "max": 16
+     },
+     "deliveryMs": {
+      "n": 1200,
+      "p50": 15,
+      "p95": 34,
+      "p99": 40,
+      "max": 40
+     },
+     "missed": 0
+    },
+    "room": {
+     "createMs": 41,
+     "createdMs": {
+      "n": 100,
+      "p50": 58,
+      "p95": 61,
+      "p99": 61,
+      "max": 61
+     },
+     "closedMs": {
+      "n": 100,
+      "p50": 42,
+      "p95": 46,
+      "p99": 46,
+      "max": 46
+     },
+     "missed": 0,
+     "removedEventsPerViewer": {
+      "n": 100,
+      "p50": 1,
+      "p95": 1,
+      "p99": 1,
+      "max": 1
+     }
+    },
+    "burst": {
+     "spectators": 30,
+     "openedAllMs": 288,
+     "lastCountMs": {
+      "n": 100,
+      "p50": 1040,
+      "p95": 1044,
+      "p99": 1044,
+      "max": 1044
+     },
+     "emptiedMs": {
+      "n": 100,
+      "p50": 1084,
+      "p95": 1087,
+      "p99": 1087,
+      "max": 1087
+     },
+     "missed": 0,
+     "eventsPerViewer": {
+      "n": 100,
+      "p50": 4,
+      "p95": 4,
+      "p99": 4,
+      "max": 4
+     },
+     "tableSaysSpectators": {
+      "up": 30,
+      "down": 0
+     }
+    },
+    "grants": {
+     "members": 60,
+     "pagesEach": 3,
+     "grantMs": {
+      "n": 60,
+      "p50": 50,
+      "p95": 72,
+      "p99": 78,
+      "max": 78
+     },
+     "deliveryMs": {
+      "n": 180,
+      "p50": 49,
+      "p95": 72,
+      "p99": 78,
+      "max": 78
+     },
+     "missed": 0,
+     "walletEventsPerPage": {
+      "n": 180,
+      "p50": 1,
+      "p95": 1,
+      "p99": 1,
+      "max": 1
+     },
+     "eventsAfterRetry": 0,
+     "ledgerRowsPerMember": {
+      "n": 60,
+      "p50": 1,
+      "p95": 1,
+      "p99": 1,
+      "max": 1
+     },
+     "balances": {
+      "n": 60,
+      "p50": 10500,
+      "p95": 10500,
+      "p99": 10500,
+      "max": 10500
+     }
+    },
+    "events": {
+     "received": 2984,
+     "duplicates": 0
+    },
+    "lostSockets": [],
+    "errors": []
+   }
+  },
+  "head": {
+   "r1": {
+    "at": "2026-12-30T06:13:47.220Z",
+    "config": {
+     "viewers": 100,
+     "changes": 6,
+     "burst": 30,
+     "grantees": 60,
+     "devices": 3,
+     "tablesListed": 10,
+     "d1Stats": false
+    },
+    "note": "local wrangler dev (workerd) on one machine; every hub shares one process. Not edge latency, not billing.",
+    "durationMs": 31040,
+    "accounts": {
+     "n": 100,
+     "signupMs": {
+      "n": 100,
+      "p50": 634,
+      "p95": 670,
+      "p99": 891,
+      "max": 891
+     }
+    },
+    "connect": {
+     "inMs": 553,
+     "perSocketMs": {
+      "n": 100,
+      "p50": 136,
+      "p95": 162,
+      "p99": 177,
+      "max": 177
+     },
+     "failures": 0,
+     "extraDeviceSockets": 120
+    },
+    "d1RowsPerRequest": [
+     {
+      "path": "/api/tables",
+      "status": 200,
+      "queries": null,
+      "rowsRead": null,
+      "rowsWritten": null,
+      "unmeasured": null
+     },
+     {
+      "path": "/api/tables/load-0",
+      "status": 200,
+      "queries": null,
+      "rowsRead": null,
+      "rowsWritten": null,
+      "unmeasured": null
+     },
+     {
+      "path": "/api/messages/unread-count",
+      "status": 200,
+      "queries": null,
+      "rowsRead": null,
+      "rowsWritten": null,
+      "unmeasured": null
+     },
+     {
+      "path": "/api/auth/me",
+      "status": 200,
+      "queries": null,
+      "rowsRead": null,
+      "rowsWritten": null,
+      "unmeasured": null
+     },
+     {
+      "path": "/api/service/status",
+      "status": 200,
+      "queries": null,
+      "rowsRead": null,
+      "rowsWritten": null,
+      "unmeasured": null
+     },
+     {
+      "path": "/api/friends",
+      "status": 200,
+      "queries": null,
+      "rowsRead": null,
+      "rowsWritten": null,
+      "unmeasured": null
+     },
+     {
+      "path": "/api/friends/presence",
+      "status": 200,
+      "queries": null,
+      "rowsRead": null,
+      "rowsWritten": null,
+      "unmeasured": null
+     },
+     {
+      "path": "/api/dm/f18510d7-8b2b-4dc7-9829-6f735e328bae?afterSeq=0",
+      "status": 200,
+      "queries": null,
+      "rowsRead": null,
+      "rowsWritten": null,
+      "unmeasured": null
+     },
+     {
+      "path": "/api/tournaments?status=active&limit=20",
+      "status": 200,
+      "queries": null,
+      "rowsRead": null,
+      "rowsWritten": null,
+      "unmeasured": null
+     }
+    ],
+    "seats": {
+     "changes": 12,
+     "ackMs": {
+      "n": 12,
+      "p50": 9,
+      "p95": 12,
+      "p99": 12,
+      "max": 12
+     },
+     "deliveryMs": {
+      "n": 1200,
+      "p50": 15,
+      "p95": 21,
+      "p99": 24,
+      "max": 24
+     },
+     "missed": 0
+    },
+    "room": {
+     "createMs": 44,
+     "createdMs": {
+      "n": 100,
+      "p50": 59,
+      "p95": 61,
+      "p99": 62,
+      "max": 62
+     },
+     "closedMs": {
+      "n": 100,
+      "p50": 30,
+      "p95": 32,
+      "p99": 32,
+      "max": 32
+     },
+     "missed": 0,
+     "removedEventsPerViewer": {
+      "n": 100,
+      "p50": 1,
+      "p95": 1,
+      "p99": 1,
+      "max": 1
+     }
+    },
+    "burst": {
+     "spectators": 30,
+     "openedAllMs": 267,
+     "lastCountMs": {
+      "n": 100,
+      "p50": 1042,
+      "p95": 1044,
+      "p99": 1044,
+      "max": 1044
+     },
+     "emptiedMs": {
+      "n": 100,
+      "p50": 1058,
+      "p95": 1059,
+      "p99": 1059,
+      "max": 1059
+     },
+     "missed": 0,
+     "eventsPerViewer": {
+      "n": 100,
+      "p50": 4,
+      "p95": 4,
+      "p99": 4,
+      "max": 4
+     },
+     "tableSaysSpectators": {
+      "up": 30,
+      "down": 0
+     }
+    },
+    "grants": {
+     "members": 60,
+     "pagesEach": 3,
+     "grantMs": {
+      "n": 60,
+      "p50": 37,
+      "p95": 57,
+      "p99": 68,
+      "max": 68
+     },
+     "deliveryMs": {
+      "n": 180,
+      "p50": 37,
+      "p95": 57,
+      "p99": 68,
+      "max": 68
+     },
+     "missed": 0,
+     "walletEventsPerPage": {
+      "n": 180,
+      "p50": 1,
+      "p95": 1,
+      "p99": 1,
+      "max": 1
+     },
+     "eventsAfterRetry": 0,
+     "ledgerRowsPerMember": {
+      "n": 60,
+      "p50": 1,
+      "p95": 1,
+      "p99": 1,
+      "max": 1
+     },
+     "balances": {
+      "n": 60,
+      "p50": 10500,
+      "p95": 10500,
+      "p99": 10500,
+      "max": 10500
+     }
+    },
+    "events": {
+     "received": 2984,
+     "duplicates": 0
+    },
+    "lostSockets": [],
+    "errors": []
+   },
+   "r2": {
+    "at": "2026-12-30T06:15:45.482Z",
+    "config": {
+     "viewers": 100,
+     "changes": 6,
+     "burst": 30,
+     "grantees": 60,
+     "devices": 3,
+     "tablesListed": 10,
+     "d1Stats": false
+    },
+    "note": "local wrangler dev (workerd) on one machine; every hub shares one process. Not edge latency, not billing.",
+    "durationMs": 31177,
+    "accounts": {
+     "n": 100,
+     "signupMs": {
+      "n": 100,
+      "p50": 596,
+      "p95": 695,
+      "p99": 802,
+      "max": 802
+     }
+    },
+    "connect": {
+     "inMs": 573,
+     "perSocketMs": {
+      "n": 100,
+      "p50": 139,
+      "p95": 185,
+      "p99": 188,
+      "max": 188
+     },
+     "failures": 0,
+     "extraDeviceSockets": 120
+    },
+    "d1RowsPerRequest": [
+     {
+      "path": "/api/tables",
+      "status": 200,
+      "queries": null,
+      "rowsRead": null,
+      "rowsWritten": null,
+      "unmeasured": null
+     },
+     {
+      "path": "/api/tables/load-0",
+      "status": 200,
+      "queries": null,
+      "rowsRead": null,
+      "rowsWritten": null,
+      "unmeasured": null
+     },
+     {
+      "path": "/api/messages/unread-count",
+      "status": 200,
+      "queries": null,
+      "rowsRead": null,
+      "rowsWritten": null,
+      "unmeasured": null
+     },
+     {
+      "path": "/api/auth/me",
+      "status": 200,
+      "queries": null,
+      "rowsRead": null,
+      "rowsWritten": null,
+      "unmeasured": null
+     },
+     {
+      "path": "/api/service/status",
+      "status": 200,
+      "queries": null,
+      "rowsRead": null,
+      "rowsWritten": null,
+      "unmeasured": null
+     },
+     {
+      "path": "/api/friends",
+      "status": 200,
+      "queries": null,
+      "rowsRead": null,
+      "rowsWritten": null,
+      "unmeasured": null
+     },
+     {
+      "path": "/api/friends/presence",
+      "status": 200,
+      "queries": null,
+      "rowsRead": null,
+      "rowsWritten": null,
+      "unmeasured": null
+     },
+     {
+      "path": "/api/dm/0b1288c2-81a5-4211-bc3a-6b3de4bb9824?afterSeq=0",
+      "status": 200,
+      "queries": null,
+      "rowsRead": null,
+      "rowsWritten": null,
+      "unmeasured": null
+     },
+     {
+      "path": "/api/tournaments?status=active&limit=20",
+      "status": 200,
+      "queries": null,
+      "rowsRead": null,
+      "rowsWritten": null,
+      "unmeasured": null
+     }
+    ],
+    "seats": {
+     "changes": 12,
+     "ackMs": {
+      "n": 12,
+      "p50": 10,
+      "p95": 13,
+      "p99": 13,
+      "max": 13
+     },
+     "deliveryMs": {
+      "n": 1200,
+      "p50": 18,
+      "p95": 23,
+      "p99": 24,
+      "max": 24
+     },
+     "missed": 0
+    },
+    "room": {
+     "createMs": 43,
+     "createdMs": {
+      "n": 100,
+      "p50": 57,
+      "p95": 59,
+      "p99": 59,
+      "max": 59
+     },
+     "closedMs": {
+      "n": 100,
+      "p50": 31,
+      "p95": 33,
+      "p99": 33,
+      "max": 33
+     },
+     "missed": 0,
+     "removedEventsPerViewer": {
+      "n": 100,
+      "p50": 1,
+      "p95": 1,
+      "p99": 1,
+      "max": 1
+     }
+    },
+    "burst": {
+     "spectators": 30,
+     "openedAllMs": 271,
+     "lastCountMs": {
+      "n": 100,
+      "p50": 1041,
+      "p95": 1042,
+      "p99": 1042,
+      "max": 1042
+     },
+     "emptiedMs": {
+      "n": 100,
+      "p50": 1068,
+      "p95": 1070,
+      "p99": 1070,
+      "max": 1070
+     },
+     "missed": 0,
+     "eventsPerViewer": {
+      "n": 100,
+      "p50": 4,
+      "p95": 4,
+      "p99": 4,
+      "max": 4
+     },
+     "tableSaysSpectators": {
+      "up": 30,
+      "down": 0
+     }
+    },
+    "grants": {
+     "members": 60,
+     "pagesEach": 3,
+     "grantMs": {
+      "n": 60,
+      "p50": 42,
+      "p95": 62,
+      "p99": 81,
+      "max": 81
+     },
+     "deliveryMs": {
+      "n": 180,
+      "p50": 40,
+      "p95": 62,
+      "p99": 81,
+      "max": 81
+     },
+     "missed": 0,
+     "walletEventsPerPage": {
+      "n": 180,
+      "p50": 1,
+      "p95": 1,
+      "p99": 1,
+      "max": 1
+     },
+     "eventsAfterRetry": 0,
+     "ledgerRowsPerMember": {
+      "n": 60,
+      "p50": 1,
+      "p95": 1,
+      "p99": 1,
+      "max": 1
+     },
+     "balances": {
+      "n": 60,
+      "p50": 10500,
+      "p95": 10500,
+      "p99": 10500,
+      "max": 10500
+     }
+    },
+    "events": {
+     "received": 2984,
+     "duplicates": 0
+    },
+    "lostSockets": [],
+    "errors": []
+   },
+   "r3": {
+    "at": "2026-12-30T06:17:43.322Z",
+    "config": {
+     "viewers": 100,
+     "changes": 6,
+     "burst": 30,
+     "grantees": 60,
+     "devices": 3,
+     "tablesListed": 10,
+     "d1Stats": false
+    },
+    "note": "local wrangler dev (workerd) on one machine; every hub shares one process. Not edge latency, not billing.",
+    "durationMs": 30906,
+    "accounts": {
+     "n": 100,
+     "signupMs": {
+      "n": 100,
+      "p50": 577,
+      "p95": 676,
+      "p99": 684,
+      "max": 684
+     }
+    },
+    "connect": {
+     "inMs": 536,
+     "perSocketMs": {
+      "n": 100,
+      "p50": 130,
+      "p95": 158,
+      "p99": 178,
+      "max": 178
+     },
+     "failures": 0,
+     "extraDeviceSockets": 120
+    },
+    "d1RowsPerRequest": [
+     {
+      "path": "/api/tables",
+      "status": 200,
+      "queries": null,
+      "rowsRead": null,
+      "rowsWritten": null,
+      "unmeasured": null
+     },
+     {
+      "path": "/api/tables/load-0",
+      "status": 200,
+      "queries": null,
+      "rowsRead": null,
+      "rowsWritten": null,
+      "unmeasured": null
+     },
+     {
+      "path": "/api/messages/unread-count",
+      "status": 200,
+      "queries": null,
+      "rowsRead": null,
+      "rowsWritten": null,
+      "unmeasured": null
+     },
+     {
+      "path": "/api/auth/me",
+      "status": 200,
+      "queries": null,
+      "rowsRead": null,
+      "rowsWritten": null,
+      "unmeasured": null
+     },
+     {
+      "path": "/api/service/status",
+      "status": 200,
+      "queries": null,
+      "rowsRead": null,
+      "rowsWritten": null,
+      "unmeasured": null
+     },
+     {
+      "path": "/api/friends",
+      "status": 200,
+      "queries": null,
+      "rowsRead": null,
+      "rowsWritten": null,
+      "unmeasured": null
+     },
+     {
+      "path": "/api/friends/presence",
+      "status": 200,
+      "queries": null,
+      "rowsRead": null,
+      "rowsWritten": null,
+      "unmeasured": null
+     },
+     {
+      "path": "/api/dm/e236a85b-eb54-4fbc-9e6e-47bc0e2ffcfe?afterSeq=0",
+      "status": 200,
+      "queries": null,
+      "rowsRead": null,
+      "rowsWritten": null,
+      "unmeasured": null
+     },
+     {
+      "path": "/api/tournaments?status=active&limit=20",
+      "status": 200,
+      "queries": null,
+      "rowsRead": null,
+      "rowsWritten": null,
+      "unmeasured": null
+     }
+    ],
+    "seats": {
+     "changes": 12,
+     "ackMs": {
+      "n": 12,
+      "p50": 9,
+      "p95": 12,
+      "p99": 12,
+      "max": 12
+     },
+     "deliveryMs": {
+      "n": 1200,
+      "p50": 16,
+      "p95": 21,
+      "p99": 22,
+      "max": 23
+     },
+     "missed": 0
+    },
+    "room": {
+     "createMs": 35,
+     "createdMs": {
+      "n": 100,
+      "p50": 49,
+      "p95": 51,
+      "p99": 51,
+      "max": 51
+     },
+     "closedMs": {
+      "n": 100,
+      "p50": 33,
+      "p95": 35,
+      "p99": 35,
+      "max": 35
+     },
+     "missed": 0,
+     "removedEventsPerViewer": {
+      "n": 100,
+      "p50": 1,
+      "p95": 1,
+      "p99": 1,
+      "max": 1
+     }
+    },
+    "burst": {
+     "spectators": 30,
+     "openedAllMs": 266,
+     "lastCountMs": {
+      "n": 100,
+      "p50": 1050,
+      "p95": 1053,
+      "p99": 1053,
+      "max": 1053
+     },
+     "emptiedMs": {
+      "n": 100,
+      "p50": 1060,
+      "p95": 1063,
+      "p99": 1063,
+      "max": 1063
+     },
+     "missed": 0,
+     "eventsPerViewer": {
+      "n": 100,
+      "p50": 4,
+      "p95": 4,
+      "p99": 4,
+      "max": 4
+     },
+     "tableSaysSpectators": {
+      "up": 30,
+      "down": 0
+     }
+    },
+    "grants": {
+     "members": 60,
+     "pagesEach": 3,
+     "grantMs": {
+      "n": 60,
+      "p50": 44,
+      "p95": 72,
+      "p99": 81,
+      "max": 81
+     },
+     "deliveryMs": {
+      "n": 180,
+      "p50": 42,
+      "p95": 71,
+      "p99": 78,
+      "max": 78
+     },
+     "missed": 0,
+     "walletEventsPerPage": {
+      "n": 180,
+      "p50": 1,
+      "p95": 1,
+      "p99": 1,
+      "max": 1
+     },
+     "eventsAfterRetry": 0,
+     "ledgerRowsPerMember": {
+      "n": 60,
+      "p50": 1,
+      "p95": 1,
+      "p99": 1,
+      "max": 1
+     },
+     "balances": {
+      "n": 60,
+      "p50": 10500,
+      "p95": 10500,
+      "p99": 10500,
+      "max": 10500
+     }
+    },
+    "events": {
+     "received": 2984,
+     "duplicates": 0
+    },
+    "lostSockets": [],
+    "errors": []
+   },
+   "r4": {
+    "at": "2026-12-30T06:19:42.807Z",
+    "config": {
+     "viewers": 100,
+     "changes": 6,
+     "burst": 30,
+     "grantees": 60,
+     "devices": 3,
+     "tablesListed": 10,
+     "d1Stats": false
+    },
+    "note": "local wrangler dev (workerd) on one machine; every hub shares one process. Not edge latency, not billing.",
+    "durationMs": 31056,
+    "accounts": {
+     "n": 100,
+     "signupMs": {
+      "n": 100,
+      "p50": 589,
+      "p95": 717,
+      "p99": 868,
+      "max": 868
+     }
+    },
+    "connect": {
+     "inMs": 575,
+     "perSocketMs": {
+      "n": 100,
+      "p50": 136,
+      "p95": 201,
+      "p99": 204,
+      "max": 204
+     },
+     "failures": 0,
+     "extraDeviceSockets": 120
+    },
+    "d1RowsPerRequest": [
+     {
+      "path": "/api/tables",
+      "status": 200,
+      "queries": null,
+      "rowsRead": null,
+      "rowsWritten": null,
+      "unmeasured": null
+     },
+     {
+      "path": "/api/tables/load-0",
+      "status": 200,
+      "queries": null,
+      "rowsRead": null,
+      "rowsWritten": null,
+      "unmeasured": null
+     },
+     {
+      "path": "/api/messages/unread-count",
+      "status": 200,
+      "queries": null,
+      "rowsRead": null,
+      "rowsWritten": null,
+      "unmeasured": null
+     },
+     {
+      "path": "/api/auth/me",
+      "status": 200,
+      "queries": null,
+      "rowsRead": null,
+      "rowsWritten": null,
+      "unmeasured": null
+     },
+     {
+      "path": "/api/service/status",
+      "status": 200,
+      "queries": null,
+      "rowsRead": null,
+      "rowsWritten": null,
+      "unmeasured": null
+     },
+     {
+      "path": "/api/friends",
+      "status": 200,
+      "queries": null,
+      "rowsRead": null,
+      "rowsWritten": null,
+      "unmeasured": null
+     },
+     {
+      "path": "/api/friends/presence",
+      "status": 200,
+      "queries": null,
+      "rowsRead": null,
+      "rowsWritten": null,
+      "unmeasured": null
+     },
+     {
+      "path": "/api/dm/800c2af3-753e-4a9c-97cb-97aa2cf8eaa4?afterSeq=0",
+      "status": 200,
+      "queries": null,
+      "rowsRead": null,
+      "rowsWritten": null,
+      "unmeasured": null
+     },
+     {
+      "path": "/api/tournaments?status=active&limit=20",
+      "status": 200,
+      "queries": null,
+      "rowsRead": null,
+      "rowsWritten": null,
+      "unmeasured": null
+     }
+    ],
+    "seats": {
+     "changes": 12,
+     "ackMs": {
+      "n": 12,
+      "p50": 8,
+      "p95": 12,
+      "p99": 12,
+      "max": 12
+     },
+     "deliveryMs": {
+      "n": 1200,
+      "p50": 14,
+      "p95": 22,
+      "p99": 23,
+      "max": 23
+     },
+     "missed": 0
+    },
+    "room": {
+     "createMs": 41,
+     "createdMs": {
+      "n": 100,
+      "p50": 55,
+      "p95": 58,
+      "p99": 58,
+      "max": 58
+     },
+     "closedMs": {
+      "n": 100,
+      "p50": 30,
+      "p95": 32,
+      "p99": 32,
+      "max": 32
+     },
+     "missed": 0,
+     "removedEventsPerViewer": {
+      "n": 100,
+      "p50": 1,
+      "p95": 1,
+      "p99": 1,
+      "max": 1
+     }
+    },
+    "burst": {
+     "spectators": 30,
+     "openedAllMs": 269,
+     "lastCountMs": {
+      "n": 100,
+      "p50": 1037,
+      "p95": 1039,
+      "p99": 1039,
+      "max": 1039
+     },
+     "emptiedMs": {
+      "n": 100,
+      "p50": 1069,
+      "p95": 1071,
+      "p99": 1071,
+      "max": 1071
+     },
+     "missed": 0,
+     "eventsPerViewer": {
+      "n": 100,
+      "p50": 4,
+      "p95": 4,
+      "p99": 4,
+      "max": 4
+     },
+     "tableSaysSpectators": {
+      "up": 30,
+      "down": 0
+     }
+    },
+    "grants": {
+     "members": 60,
+     "pagesEach": 3,
+     "grantMs": {
+      "n": 60,
+      "p50": 40,
+      "p95": 62,
+      "p99": 70,
+      "max": 70
+     },
+     "deliveryMs": {
+      "n": 180,
+      "p50": 38,
+      "p95": 62,
+      "p99": 68,
+      "max": 68
+     },
+     "missed": 0,
+     "walletEventsPerPage": {
+      "n": 180,
+      "p50": 1,
+      "p95": 1,
+      "p99": 1,
+      "max": 1
+     },
+     "eventsAfterRetry": 0,
+     "ledgerRowsPerMember": {
+      "n": 60,
+      "p50": 1,
+      "p95": 1,
+      "p99": 1,
+      "max": 1
+     },
+     "balances": {
+      "n": 60,
+      "p50": 10500,
+      "p95": 10500,
+      "p99": 10500,
+      "max": 10500
+     }
+    },
+    "events": {
+     "received": 2984,
+     "duplicates": 0
+    },
+    "lostSockets": [],
+    "errors": []
+   }
+  }
+ }
+}

@@ -95,7 +95,7 @@
 
 ## 데이터 모델 (D1)
 
-정의는 `packages/db/src/schema.ts`, 마이그레이션은 `packages/db/migrations/`(`0000`–`0047`, 배포 순서는 `docs/DEPLOYMENT.md` 3절).
+정의는 `packages/db/src/schema.ts`, 마이그레이션은 `packages/db/migrations/`(`0000`–`0049`, 배포 순서는 `docs/DEPLOYMENT.md` 3절).
 
 | 영역 | 테이블 |
 |---|---|
@@ -128,7 +128,7 @@
 | 출처 | 가져온 것 |
 |---|---|
 | Elite-Poker(MIT) | 카드·칩·좌석·타이머·액션바·테마·효과음 구조를 TypeScript로 재작성 |
-| poker-engine-ts(MIT) | 의존성으로 사용(최소 패치 1건) |
+| poker-engine-ts(MIT) | 의존성으로 사용(최소 패치 2건, 파일은 하나) |
 | Ai-Poker | 라이선스가 불명확해 코드는 쓰지 않음. 구조만 참고 |
 
 자세한 내용은 `THIRD_PARTY_NOTICES.md`와 `docs/INTEGRATION_ANALYSIS.md` 참고.
