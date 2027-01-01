@@ -2,7 +2,7 @@
  * Full privacy policy (/privacy) and terms of service (/terms). These are drafts: anything that needs a legal
  * decision is not settled here but listed in the section's `review` note (shown as "검토 필요" on the page and
  * collected in docs/PRIVACY_OPERATIONS.md). Every factual line describes what the code does today — keep them in
- * step with apps/api (routes/auth.ts /me/delete, lib/housekeeping.ts, routes/reports.ts, routes/admin.ts) and
+ * step with apps/api (routes/auth.ts /me/delete, lib/housekeeping.ts, lib/avatar.ts, routes/reports.ts, routes/admin.ts) and
  * with the signup notice in privacyNotice.ts.
  */
 export interface PolicySection {
@@ -21,7 +21,7 @@ export interface PolicyDoc {
 }
 
 /** Date this draft was written. The effective date is set only after legal review. */
-export const POLICY_DRAFT_DATE = '2026-12-29';
+export const POLICY_DRAFT_DATE = '2027-01-01';
 const [y, m, d] = POLICY_DRAFT_DATE.split('-').map(Number);
 
 export const LEGAL_DRAFT: Record<'ko' | 'en', string> = {
@@ -68,7 +68,7 @@ export const PRIVACY_POLICY: Record<'ko' | 'en', PolicyDoc> = {
       {
         heading: '3. 보유 기간과 파기',
         items: [
-          '회원 정보: 탈퇴할 때까지 보관합니다. 탈퇴하면 이메일 주소·닉네임·생년월일·프로필 이미지·비밀번호를 즉시 지우거나 복구할 수 없는 값으로 바꿉니다.',
+          '회원 정보: 탈퇴할 때까지 보관합니다. 탈퇴하면 이메일 주소·닉네임·생년월일·프로필 이미지·비밀번호를 즉시 지우거나 복구할 수 없는 값으로 바꿉니다. 화면에 보여 주려고 만든 프로필 이미지의 임시 사본은 최대 하루 안에 사라집니다.',
           '로그인 세션: 로그아웃하면 즉시 삭제합니다. 자동 로그인을 선택하면 마지막 이용 후 30일, 선택하지 않으면 1일이 지나 만료되며, 만료된 세션(IP 주소·브라우저 정보 포함)은 만료 1일 뒤 하루 한 번 실행하는 정리 작업에서 삭제합니다.',
           '인증번호, 비밀번호 재설정 링크, 요청 횟수 기록: 만료(또는 집계 기간이 끝난) 1일 뒤 같은 정리 작업에서 삭제합니다.',
           '1:1 대화: 따로 정한 보관 기한 없이 보관하며, 대화한 두 사람 중 한 명이라도 탈퇴하면 두 사람이 주고받은 메시지를 모두 삭제합니다.',
@@ -218,7 +218,7 @@ export const PRIVACY_POLICY: Record<'ko' | 'en', PolicyDoc> = {
       {
         heading: '3. Retention and deletion',
         items: [
-          'Member information: kept until you delete your account. On deletion, your email address, nickname, date of birth, profile image and password are removed immediately or replaced with values that cannot be restored.',
+          'Member information: kept until you delete your account. On deletion, your email address, nickname, date of birth, profile image and password are removed immediately or replaced with values that cannot be restored. Temporary copies of your profile image, made to display it, disappear within one day at most.',
           'Sign-in sessions: deleted immediately when you sign out. With "Stay signed in" a session expires 30 days after last use, otherwise after 1 day; expired sessions (including IP address and browser information) are deleted one day after expiry by a clean-up job that runs once a day.',
           'Verification codes, password reset links and request counters: deleted by the same job one day after they expire (or their counting window ends).',
           '1:1 messages: kept with no fixed retention period. When either person in a conversation deletes their account, every message between the two is deleted.',
