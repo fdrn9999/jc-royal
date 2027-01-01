@@ -57,11 +57,16 @@ describe('legal texts', () => {
     for (const w of ['1:1 messages', 'friends', 'block', 'report', 'Withdrawn member', 'clean-up job']) expect(en).toContain(w);
   });
 
-  it('the policy says how long a temporary copy of a profile image stays', () => {
+  it('the policy and the signup notice say how long a temporary copy of a profile image stays', () => {
     // lib/avatar.ts KEEP.picture: one day.
-    const [ko, en] = [PRIVACY_POLICY.ko, PRIVACY_POLICY.en].map((d) => d.sections[2]!.items[0]);
-    expect(ko).toContain('프로필 이미지의 임시 사본은 최대 하루 안에 사라집니다');
-    expect(en).toContain('Temporary copies of your profile image, made to display it, disappear within one day at most');
+    const copies = {
+      ko: '화면에 보여 주려고 만든 프로필 이미지의 임시 사본은 최대 하루 안에 사라집니다.',
+      en: 'Temporary copies of your profile image, made to display it, disappear within one day at most.',
+    };
+    for (const locale of ['ko', 'en'] as const) {
+      expect(PRIVACY_POLICY[locale].sections[2]!.items[0]).toContain(copies[locale]);
+      expect(PRIVACY_NOTICE[locale].sections[4]!.items[1]).toContain(copies[locale]);
+    }
   });
 
   it('chat retention matches the player report window', () => {
