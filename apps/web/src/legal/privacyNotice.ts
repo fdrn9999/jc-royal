@@ -5,7 +5,7 @@ import { PRIVACY_NOTICE_VERSION } from '@jc/types';
  * PRIVACY_NOTICE_VERSION in @jc/types so each signup records which text it accepted.
  * Keep it accurate: the "on deletion" and "admin export" sections describe what
  * apps/api actually does (routes/auth.ts /me/delete and /email-verification, routes/admin.ts /users/export,
- * lib/housekeeping.ts). The full policy is in policies.ts (/privacy) and must not contradict this text.
+ * lib/housekeeping.ts, lib/avatar.ts). The full policy is in policies.ts (/privacy) and must not contradict this text.
  */
 export interface NoticeSection {
   heading: string;
@@ -67,7 +67,7 @@ export const PRIVACY_NOTICE: Record<'ko' | 'en', PrivacyNotice> = {
         heading: '5. 보유·이용 기간',
         items: [
           '회원 탈퇴 시까지 보유·이용합니다.',
-          '탈퇴하면 이메일 주소, 닉네임, 생년월일, 프로필 이미지, 비밀번호를 즉시 삭제(복구할 수 없게 비식별 처리)하고, 로그인 세션, 친구·차단 목록, 주고받은 1:1 대화(상대방 쪽 포함), 쪽지함, 아카데미 진도를 삭제합니다.',
+          '탈퇴하면 이메일 주소, 닉네임, 생년월일, 프로필 이미지, 비밀번호를 즉시 삭제(복구할 수 없게 비식별 처리)하고, 로그인 세션, 친구·차단 목록, 주고받은 1:1 대화(상대방 쪽 포함), 쪽지함, 아카데미 진도를 삭제합니다. 화면에 보여 주려고 만든 프로필 이미지의 임시 사본은 최대 하루 안에 사라집니다.',
           '만료된 로그인 세션(IP 주소·브라우저 정보 포함), 가입을 마치지 않은 이메일 인증 요청(이메일 주소, 인증번호), 비밀번호 재설정 링크, 요청 횟수 기록은 만료 1일 뒤 하루 한 번 실행하는 정리 작업으로 삭제합니다.',
           '테이블 채팅은 테이블이 닫히고 24시간이 지나면 삭제합니다.',
           '게시글·댓글, 가상 칩 원장, 게임 기록, 신고 기록과 증거는 게임 무결성과 분쟁 대응을 위해 탈퇴 후에도 회원 번호(무작위 값)로 남으며, 게시글·댓글의 작성자는 "탈퇴한 회원"으로 표시합니다.',
@@ -127,7 +127,7 @@ export const PRIVACY_NOTICE: Record<'ko' | 'en', PrivacyNotice> = {
         heading: '5. How long we keep it',
         items: [
           'Until you delete your account.',
-          'When you delete your account, your email address, nickname, date of birth, profile image and password are removed immediately (irreversibly de-identified), and your sign-in sessions, friends and blocks, 1:1 messages you sent or received (for both sides), inbox and Academy progress are deleted.',
+          'When you delete your account, your email address, nickname, date of birth, profile image and password are removed immediately (irreversibly de-identified), and your sign-in sessions, friends and blocks, 1:1 messages you sent or received (for both sides), inbox and Academy progress are deleted. Temporary copies of your profile image, made to display it, disappear within one day at most.',
           'Expired sign-in sessions (including IP address and browser information), email verification requests that never became an account (email address, code), password reset links and request counters are deleted by a clean-up job that runs once a day, one day after they expire.',
           'Table chat is deleted 24 hours after the table closes.',
           'Posts and comments, virtual chip ledgers, game records, and reports with their evidence remain after account deletion under your member ID (a random value), to protect game integrity and resolve disputes; posts and comments show the author as "Withdrawn member".',

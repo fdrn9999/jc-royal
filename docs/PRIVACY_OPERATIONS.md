@@ -4,7 +4,7 @@
 
 | 문서 | 위치 | 상태 |
 |---|---|---|
-| 가입 동의 안내(개인정보 수집·이용) | `apps/web/src/legal/privacyNotice.ts`, 버전 `PRIVACY_NOTICE_VERSION` = `2026-10-16`(추천 기록 문구 추가, 이전 판 `2026-10-15`) | 가입 때 동의를 받고 버전·시각을 `users`에 기록 |
+| 가입 동의 안내(개인정보 수집·이용) | `apps/web/src/legal/privacyNotice.ts`, 버전 `PRIVACY_NOTICE_VERSION` = `2027-01-02`(프로필 이미지 임시 사본의 보관 기간 추가, 이전 판 `2026-10-16`, `2026-10-15`, `2026-10-14`) | 가입 때 동의를 받고 버전·시각을 `users`에 기록 |
 | 개인정보 처리방침 `/privacy` | `apps/web/src/legal/policies.ts` (`PRIVACY_POLICY`) | **법무 검토 전 초안**. 화면 상단에 초안 표시 |
 | 이용약관 `/terms` | `apps/web/src/legal/policies.ts` (`TERMS`) | **법무 검토 전 초안**. 가입 때 동의는 받지 않는다(9절) |
 
